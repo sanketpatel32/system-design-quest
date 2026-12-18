@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { SECTIONS, SECTION_BY_ID, questName, pageSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
 import { chapterForTopic, chapterPosition, chaptersFor } from '../content/chapters'
 import { topicLabel } from '../content/numbering'
@@ -53,9 +53,17 @@ function SectionSheet({ id }: { id: SectionId }) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const chapters = chaptersFor(id)
-  const [chapter, setChapter] = useState('')
+  const [params, setParams] = useSearchParams()
+  const chapter = chapters.find((c) => c.id === params.get('chapter'))?.id
+  const setChapter = (value: string) => {
+    const next = new URLSearchParams(params)
+    next.set('s', id)
+    if (value) next.set('chapter', value)
+    else next.delete('chapter')
+    setParams(next, { replace: true })
+  }
   const topics = sectionTopics(id).filter((t) => t.deep?.takeaways?.length && (!chapter || chapterForTopic(t.id)?.id === chapter))
-  const results = needle ? topics.filter((t) => [t.title, ...t.deep!.takeaways].some((text) => text.toLowerCase().includes(needle))) : topics
+  const results = needle ? topics.filter((t) => [t.title, chapterForTopic(t.id)?.title ?? '', ...t.deep!.takeaways].some((text) => text.toLowerCase().includes(needle))) : topics
   return (
     <div className="space-y-5">
       <PageHero meta="Reference card" title={`${questName(id)} cheat sheet`} icon="cheat" tone="purple">
@@ -63,7 +71,7 @@ function SectionSheet({ id }: { id: SectionId }) {
       </PageHero>
       <div>
         {chapters.length > 0 && (
-          <select className="field mb-3 w-full" value={chapter} aria-label="Chapter" onChange={(e) => setChapter(e.target.value)}>
+          <select className="field mb-3 w-full" value={chapter ?? ''} aria-label="Chapter" onChange={(e) => setChapter(e.target.value)}>
             <option value="">All chapters</option>
             {chapters.map((c) => <option key={c.id} value={c.id}>{c.number}. {c.title}</option>)}
           </select>

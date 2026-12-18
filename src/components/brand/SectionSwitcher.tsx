@@ -60,8 +60,9 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
   const { pathname, search } = useLocation()
   // On Review and the Cheat Sheet, switching keeps you on that page for the new section
   const pageMode = pathname === '/revision' || pathname === '/cheat-sheet' ? pathname : null
-  const hrefFor = (id: SectionId) => (pageMode ? `${pageMode}?s=${id}` : sectionPath(id))
-  const allHref = pageMode ? `${pageMode}?s=all` : '/'
+  const mode = pageMode === '/revision' && new URLSearchParams(search).get('mode') === 'missed' ? '&mode=missed' : ''
+  const hrefFor = (id: SectionId) => (pageMode ? `${pageMode}?s=${id}${mode}` : sectionPath(id))
+  const allHref = pageMode ? `${pageMode}?s=all${mode}` : '/'
   const allCurrent = !current
 
   const close = useCallback((refocus: boolean) => {

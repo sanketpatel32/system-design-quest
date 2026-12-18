@@ -167,4 +167,4 @@ export function touchTopic(id: number, where: 'lesson' | 'quiz', now = new Date(
 }
 
 export const todayCount = (p: Practice, now = new Date()) => p.days[kolkataDayKey(now)] ?? 0
-export const dueMistakes = (p: Practice, now = new Date()) => p.mistakes.filter((m) => new Date(m.dueAt) <= now)
+export const dueMistakes = (p: Pick<Practice, 'mistakes'>, now = new Date()) => p.mistakes.filter((m) => new Date(m.dueAt) <= now)

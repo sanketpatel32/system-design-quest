@@ -4,7 +4,7 @@ import { topicsById } from '../content/catalog'
 import { QuestionRenderer } from './QuestionRenderer'
 import { Mascot } from './art/Mascot'
 import { byteReaction } from '../lib/fun/fun'
-import { MISTAKE_STEPS, dueMistakes, recordAnswer, usePractice, type Mistake } from '../lib/fun/practice'
+import { MISTAKE_STEPS, recordAnswer, type Mistake } from '../lib/fun/practice'
 import { useGameStore } from '../stores/gameStore'
 
 const resolve = (m: Mistake) => {
@@ -14,17 +14,16 @@ const resolve = (m: Mistake) => {
 }
 
 /** Questions the learner got wrong before, asked again on later days. Right twice more and they retire. */
-export function MissedReview() {
-  const p = usePractice()
+export function MissedReview({ due, mistakes, playPath }: { due: Mistake[]; mistakes: Mistake[]; playPath: string }) {
   const markActive = useGameStore((s) => s.markActive)
   // Snapshot the queue: answering moves an item out of "due", but its feedback should stay on screen
-  const [queue] = useState(() => dueMistakes(p).map(resolve).filter((x): x is NonNullable<ReturnType<typeof resolve>> => Boolean(x)))
+  const [queue] = useState(() => due.map(resolve).filter((x): x is NonNullable<ReturnType<typeof resolve>> => Boolean(x)))
   const [i, setI] = useState(0)
   const [right, setRight] = useState(0)
   const [reaction, setReaction] = useState('')
   const [seed] = useState(() => Math.random().toString(36).slice(2))
   const [now] = useState(() => Date.now())
-  const later = p.mistakes.filter((m) => new Date(m.dueAt).getTime() > now)
+  const later = mistakes.filter((m) => new Date(m.dueAt).getTime() > now)
   const nextDue = later.map((m) => m.dueAt).sort()[0]
 
   if (i >= queue.length) {
@@ -36,7 +35,7 @@ export function MissedReview() {
           {queue.length ? 'Correct answers return less often. Missed questions return tomorrow. ' : 'Questions you miss in quizzes and quick play appear here the next day. '}
           {nextDue ? `Next review · ${new Date(nextDue).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}.` : ''}
         </p>
-        <Link to="/play" className="btn-quiet mt-4">Quick play</Link>
+        <Link to={playPath} className="btn-quiet mt-4">{playPath.includes('chapter=') ? 'Practice chapter' : 'Quick play'}</Link>
       </div>
     )
   }

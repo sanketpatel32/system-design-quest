@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
 import { Mascot } from '../components/art/Mascot'
 import { Link, useSearchParams } from 'react-router-dom'
-import { SECTION_BY_ID, isSectionId, questName, visitedSection, sectionOfTopic, type SectionId } from '../content/sections'
+import { SECTION_BY_ID, isSectionId, questName, sectionPath, visitedSection, sectionOfTopic, type SectionId } from '../content/sections'
 import { chaptersFor, chapterForTopic } from '../content/chapters'
 import { regions, topicsById } from '../content/catalog'
 import { studiedTopics } from '../lib/fun/today'
@@ -17,7 +17,13 @@ export function RevisionPage() {
   const sp = params.get('s') ?? undefined
   // The logo switcher picks the section (?s=…); without one, Review follows the last section visited. ?s=all reviews everything.
   const section: SectionId | 'all' = sp === 'all' ? 'all' : isSectionId(sp) ? sp : visitedSection() ?? 'all'
-  return <ReviewSession key={`${section}-${params.get('chapter') ?? ''}`} section={section} />
+  return <ReviewSession key={section} section={section} />
+}
+
+function matchesFilter(id: number, section: SectionId | 'all', filter: string) {
+  const topic = topicsById.get(id)
+  return topic && (section === 'all' || sectionOfTopic(id) === section) &&
+    (filter === 'all' || topic.region === filter || chapterForTopic(id)?.id === filter)
 }
 
 function ReviewSession({ section }: { section: SectionId | 'all' }) {
@@ -30,15 +36,29 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
   const [params, setParams] = useSearchParams()
   const mode = params.get('mode') === 'missed' ? 'missed' : 'cards'
   const practice = usePractice()
-  const missedDue = dueMistakes(practice).length
   const setMode = (m: 'cards' | 'missed') => setParams((prev) => {
     const n = new URLSearchParams(prev)
     if (m === 'missed') n.set('mode', 'missed'); else n.delete('mode')
     return n
   }, { replace: true })
-  const sectionName = section === 'all' ? 'All sections' : questName(section)
+  const title = mode === 'missed'
+    ? section === 'all' ? 'Missed questions: all sections' : `${questName(section)} · Missed questions`
+    : section === 'all' ? 'Review: all sections' : `${questName(section)} review`
   const chapters = section === 'all' ? [] : chaptersFor(section)
-  const [filter, setFilter] = useState(() => chapters.find((c) => c.id === params.get('chapter'))?.id ?? 'all')
+  const [unit, setUnit] = useState('all')
+  const requested = params.get('chapter') ?? ''
+  const chapter = chapters.find((c) => c.id === requested)
+  const filter = chapter ? requested : unit
+  const setFilter = (value: string) => {
+    setFlipped(false)
+    setLast(null)
+    if (!chapters.length) return setUnit(value)
+    const next = new URLSearchParams(params)
+    next.set('s', section)
+    if (value === 'all') next.delete('chapter')
+    else next.set('chapter', value)
+    setParams(next, { replace: true })
+  }
   const label = chapters.length ? 'chapter' : 'unit'
   const unitOptions = chapters.length ? chapters.map((c) => ({ id: c.id, name: `${c.number}. ${c.title}` })) : regions.filter((r) => r.id !== 'boss-arena' && (section === 'all' || SECTION_BY_ID.get(section)?.regionIds.includes(r.id)))
   const [flipped, setFlipped] = useState(false)
@@ -46,9 +66,13 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
   /** Cards rated Again this session: they return at the end of the queue (and are due in ~10 minutes anyway) */
   const [relearn, setRelearn] = useState<string[]>([])
 
-  const queue = useMemo(() => {
+  const mistakes = practice.mistakes.filter((m) => matchesFilter(m.topicId, section, filter))
+  const missedDue = dueMistakes({ mistakes })
+  const playPath = section === 'all' ? '/play' : `/play?s=${section}${chapter ? `&chapter=${chapter.id}` : ''}`
+
+  const { queue, hasCards } = useMemo(() => {
     const studied = studiedTopics({ topicProgress, lessonProgress, quizAttempts })
-    const cards = studied.flatMap((t) =>
+    const cards = studied.filter((t) => matchesFilter(t.id, section, filter)).flatMap((t) =>
       t.flashcards.map((f) => ({
         topicId: t.id,
         region: t.region,
@@ -57,10 +81,9 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
       })),
     )
     const key = (c: { topicId: number; flashcard: { id: string } }) => `${c.topicId}:${c.flashcard.id}`
-    const inFilter = cards.filter((c) => (section === 'all' || sectionOfTopic(c.topicId) === section) && (filter === 'all' || c.region === filter || chapterForTopic(c.topicId)?.id === filter))
-    const due = inFilter.filter((c) => !relearn.includes(key(c)) && (!c.state || isDue(c.state.dueAt)))
-    const again = relearn.map((k) => inFilter.find((c) => key(c) === k)).filter((c): c is (typeof inFilter)[number] => Boolean(c))
-    return [...due, ...again]
+    const due = cards.filter((c) => !relearn.includes(key(c)) && (!c.state || isDue(c.state.dueAt)))
+    const again = relearn.map((k) => cards.find((c) => key(c) === k)).filter((c): c is (typeof cards)[number] => Boolean(c))
+    return { queue: [...due, ...again], hasCards: cards.length > 0 }
   }, [srs, filter, section, topicProgress, lessonProgress, quizAttempts, relearn])
 
   const current = queue[0]
@@ -109,30 +132,30 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
     <div className="space-y-4 sm:space-y-6 max-w-3xl mx-auto">
       <PageHero
         meta={mode === 'missed' ? 'Answer correctly three times to finish a question.' : 'Reveal the answer, then rate your recall.'}
-        title={mode === 'missed' ? 'Missed questions: all sections' : section === 'all' ? 'Review: all sections' : `${sectionName} review`}
+        title={title}
         icon="review" tone="sky"
-        aside={<div className="hidden sm:block rounded-2xl bg-white px-4 py-2 text-center"><p className="font-display text-3xl text-teal tabular-nums">{mode === 'missed' ? missedDue : queue.length}</p><p className="text-xs font-extrabold text-dim">due now</p></div>}>
+        aside={<div className="hidden sm:block rounded-2xl bg-white px-4 py-2 text-center"><p className="font-display text-3xl text-teal tabular-nums">{mode === 'missed' ? missedDue.length : queue.length}</p><p className="text-xs font-extrabold text-dim">due now</p></div>}>
         {mode === 'missed'
           ? 'Missed questions return after a day. Answer one correctly three times to finish reviewing it.'
           : 'Your rating sets the next review date. Use the logo to switch sections.'}
       </PageHero>
       <div className="flex flex-wrap gap-2" role="group" aria-label="What to review">
         <button type="button" className={`play-pill ${mode === 'cards' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'cards'} onClick={() => setMode('cards')} data-testid="mode-cards">Flashcards · {queue.length}</button>
-        <button type="button" className={`play-pill ${mode === 'missed' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'missed'} onClick={() => setMode('missed')} data-testid="mode-missed">Missed questions · {missedDue}</button>
+        <button type="button" className={`play-pill ${mode === 'missed' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'missed'} onClick={() => setMode('missed')} data-testid="mode-missed">Missed questions · {missedDue.length}</button>
       </div>
-      {mode === 'missed' ? <MissedReview /> : <>
       {(unitOptions.length > 1 || reviewed > 0) && <div className="flex flex-wrap items-end justify-between gap-3">
         {unitOptions.length > 1 && <label className="min-w-0 max-w-full text-sm font-extrabold text-dim">
           {chapters.length ? 'Chapter' : 'Unit'}
-          <select className="field mt-1 block w-full" value={filter} onChange={(e) => { setFilter(e.target.value); setFlipped(false); setLast(null) }}>
+          <select className="field mt-1 block w-full" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="all">All {label}s</option>
             {unitOptions.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
             ))}
           </select>
         </label>}
-        {reviewed > 0 && <p className="text-sm font-extrabold text-[var(--color-hero-deep)] tabular-nums">{reviewed} reviewed this session</p>}
+        {mode === 'cards' && reviewed > 0 && <p className="text-sm font-extrabold text-[var(--color-hero-deep)] tabular-nums">{reviewed} reviewed this session</p>}
       </div>}
+      {mode === 'missed' ? <MissedReview key={filter} due={missedDue} mistakes={mistakes} playPath={playPath} /> : <>
       {last && (
         <p className="rounded-2xl bg-right-soft px-4 py-2 text-sm font-bold text-right-ink" role="status">
           {last.rating === 'again'
@@ -144,7 +167,10 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
         <div ref={card} className="panel scroll-mt-20 scroll-mb-24 p-8 text-center">
           <Mascot mood="happy" size={120} className="mx-auto" />
           <p tabIndex={-1} data-card-focus className="scroll-mt-20 font-display text-2xl text-chalk mt-2">{filter !== 'all' ? `No cards due in this ${label}` : reviewed ? 'All caught up!' : 'No cards due yet'}</p>
-          <p className="font-bold text-dim mt-1">{reviewed ? 'Your cards will return on their scheduled days.' : 'Finish a lesson or answer a quiz question to add flashcards.'}</p>
+          <p className="font-bold text-dim mt-1">{hasCards ? 'Your cards will return on their scheduled days.' : 'Finish a lesson or answer a quiz question to add flashcards.'}</p>
+          {chapter && section !== 'all' && (
+            <Link className="btn-cta mx-auto mt-4 block w-fit" to={sectionPath(section, chapter.id)}>Open chapter {chapter.number}</Link>
+          )}
           {filter !== 'all' ? <button type="button" className="btn-quiet mt-4" onClick={() => setFilter('all')}>Show all {label}s</button> :
           <Link to={section === 'all' ? '/' : `/s/${section}`} className="btn-quiet mt-4">{section === 'all' ? 'Choose a section' : 'Back to map'}</Link>}
         </div>

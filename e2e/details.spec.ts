@@ -42,7 +42,7 @@ test('deep links remember the section and short menus let focus reach the last i
   await page.goto('/topic/layers-and-encapsulation')
   await expect(page.getByTestId('topic-title')).toBeVisible()
   await expect(page.locator('.tab-active')).toHaveText('Learn')
-  await page.locator('.tab[href="/cheat-sheet"]').click()
+  await page.locator('.tab[href="/cheat-sheet?s=networking"]').click()
   await expect(page.getByTestId('cheat-networking')).toBeVisible()
   const search = page.getByRole('searchbox')
   await search.fill('no-such-lesson')

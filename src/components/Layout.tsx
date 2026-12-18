@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { chaptersFor } from '../content/chapters'
 import { rememberSection } from '../content/sections'
 import { Link, useLocation } from 'react-router-dom'
 import { useGameStore, useLevel, useStreak } from '../stores/gameStore'
@@ -35,11 +36,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
     if (xp > prevXp.current) setSparkle((k) => k + 1)
     prevXp.current = xp
   }, [xp])
-  const { pathname, key } = useLocation()
+  const { pathname, search, key } = useLocation()
   const activeTab = nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.to
     ?? (/^\/(s|topic|quiz|boss|play)\b/.test(pathname) ? '/' : null)
   const inQuiz = pathname.startsWith('/quiz/') || pathname === '/play'
   const currentSection = useCurrentSection()
+  const selection = new URLSearchParams(search)
+  const selectedId = selection.get('chapter')
+  const chapter = currentSection && chaptersFor(currentSection).find((c) => c.id === selectedId)
+  const tabPath = (to: string) => {
+    if (to !== '/revision' && to !== '/cheat-sheet') return to
+    const params = new URLSearchParams({ s: currentSection ?? 'all' })
+    if (chapter) params.set('chapter', chapter.id)
+    if (to === '/revision' && pathname === to && selection.get('mode') === 'missed') params.set('mode', 'missed')
+    return `${to}?${params}`
+  }
   // Tab title names the page and the section: "Quiz: TLS handshake · Networking Quest"
   useEffect(() => {
     if (currentSection) rememberSection(currentSection)
@@ -75,7 +86,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           {nav.map((item) => (
             <Link
               key={item.to}
-              to={item.to}
+              to={tabPath(item.to)}
               aria-current={item.to === activeTab ? 'page' : undefined}
               className={`nav-link ${activeTab === item.to ? 'nav-link-active' : ''}`}
             >
@@ -152,7 +163,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <GoalToast />
       <nav className={`tabbar lg:hidden ${inQuiz ? 'hidden' : ''}`} aria-label="Main">
         {nav.map((item) => (
-          <Link key={item.to} to={item.to} aria-current={item.to === activeTab ? 'page' : undefined} className={`tab ${activeTab === item.to ? 'tab-active' : ''}`}>
+          <Link key={item.to} to={tabPath(item.to)} aria-current={item.to === activeTab ? 'page' : undefined} className={`tab ${activeTab === item.to ? 'tab-active' : ''}`}>
             <span className="tab-icon"><NavIcon name={item.icon} size={24} /></span>
             <span className="short:sr-only">{item.label === 'Cheat sheet' ? 'Sheet' : item.label}</span>
           </Link>

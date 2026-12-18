@@ -47,7 +47,11 @@ test('chapter controls work with the keyboard and search reaches folded lessons'
   await expect(page.getByRole('heading', { name: 'Accessible forms' })).toBeVisible()
   await page.goto('/revision?s=frontend')
   await page.getByRole('combobox', { name: 'Chapter' }).selectOption('frontend-3')
+  await page.reload()
   await expect(page.getByText('No cards due in this chapter')).toBeVisible()
+  await page.getByRole('link', { name: 'Open chapter 3' }).click()
+  await expect(chapter.locator('h2 button')).toBeFocused()
+  await expect(chapter.getByTestId('station-802')).toBeVisible()
 })
 
 test('switching courses preserves an independent bookmark and chapter directory', async ({ page }) => {
@@ -66,6 +70,7 @@ test('switching courses preserves an independent bookmark and chapter directory'
   await expect(page.getByTestId('station-803')).toBeVisible()
   await page.goto('/cheat-sheet?s=backend')
   await page.getByRole('combobox', { name: 'Chapter' }).selectOption('backend-11')
+  await page.reload()
   await expect(page.getByTestId('cheat-backend').getByRole('heading')).toHaveCount(3)
   await page.goto('/s/frontend')
   await expect(page.getByTestId('continue-link')).toHaveAttribute('href', `/topic/${frontend.slug}`)
