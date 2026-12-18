@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ClerkProvider } from '@clerk/react'
 import './index.css'
+import { Mascot } from './components/art/Mascot'
 import { initCatalog } from './content/catalog'
 import { authEnabled, CLERK_KEY } from './lib/auth/clerk'
 
@@ -12,11 +13,20 @@ const appearance = {
   elements: { formButtonPrimary: { fontWeight: 900, fontSize: '1rem', textTransform: 'none' as const, letterSpacing: '0', boxShadow: '0 4px 0 #1f5600' } },
 }
 
-// Load the catalog chunk and the app code in parallel: every module that reads
-// catalog data at eval time (sections, numbering, pages) is behind the dynamic App
-// import, which only evaluates after initCatalog resolves.
-void Promise.all([initCatalog(), import('./App')]).then(([, { default: App }]) => {
-  createRoot(document.getElementById('root')!).render(
+const root = createRoot(document.getElementById('root')!)
+root.render(
+  <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 p-8 font-extrabold text-dim" role="status">
+    <Mascot size={110} />
+    Loading lessons…
+  </div>,
+)
+
+async function start() {
+  const response = await fetch(new URL('./content/generated/topics.json', import.meta.url))
+  if (!response.ok) throw new Error(`Lesson catalog returned HTTP ${response.status}`)
+  initCatalog(await response.json())
+  const { default: App } = await import('./App')
+  root.render(
     <StrictMode>
       {authEnabled ? (
         <ClerkProvider publishableKey={CLERK_KEY} appearance={appearance} afterSignOutUrl="/">
@@ -26,5 +36,17 @@ void Promise.all([initCatalog(), import('./App')]).then(([, { default: App }]) =
         <App />
       )}
     </StrictMode>,
+  )
+}
+
+void start().catch((error) => {
+  console.error('Unable to load the app', error)
+  root.render(
+    <main className="mx-auto max-w-lg px-4 py-12 text-center">
+      <Mascot mood="sad" size={110} className="mx-auto" />
+      <h1 role="alert" className="font-display text-3xl">We couldn’t load your lessons</h1>
+      <p className="mt-2 font-bold text-dim">Check your connection and try again.</p>
+      <button type="button" className="btn-cta mt-5" onClick={() => window.location.reload()}>Try again</button>
+    </main>,
   )
 })

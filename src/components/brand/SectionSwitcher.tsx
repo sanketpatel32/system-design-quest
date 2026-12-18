@@ -17,7 +17,7 @@ export function useCurrentSection(): SectionId | null {
   const m = /^\/(s|topic|quiz|boss)\/([^/]+)/.exec(pathname)
   if (!m) return null
   if (m[1] === 's') return isSectionId(m[2]) ? m[2] : null
-  const slug = decodeURIComponent(m[2]!)
+  const slug = m[2]!
   const t = allTopics.find((x) => x.slug === slug)
   return t ? sectionOfTopic(t.id) : null
 }
@@ -87,21 +87,22 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
     if (!open) return
     place()
     window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
+    window.addEventListener('scroll', place)
     return () => {
       window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('scroll', place)
     }
   }, [open, place])
 
+  const visible = open && !!pos
   // Focus the current section (or the first item) when the menu opens
   useEffect(() => {
-    if (!open || !pos) return
+    if (!visible) return
     const items = menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')
     if (!items?.length) return
     const cur = menuRef.current?.querySelector<HTMLElement>('[aria-current="page"]')
     ;(cur ?? items[0]!).focus()
-  }, [open, pos])
+  }, [visible])
 
   // Click or tap outside closes
   useEffect(() => {
@@ -164,7 +165,7 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
           data-testid="section-switcher-menu"
           data-sheet={pos.sheet ? 'true' : undefined}
           className={`switcher-menu ${pos.sheet ? 'switcher-sheet' : ''}`}
-          style={{ left: pos.left, top: pos.top, width: pos.width }}
+          style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: `min(560px, calc(100dvh - ${pos.top + 10}px))` }}
           onKeyDown={onMenuKey}
         >
           <p className="px-3 pb-1 pt-1 text-xs font-extrabold text-dim" aria-hidden>{pageMode === '/revision' ? 'Review a section' : pageMode === '/cheat-sheet' ? 'Cheat sheet for' : 'Switch section'}</p>

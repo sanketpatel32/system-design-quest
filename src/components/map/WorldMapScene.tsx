@@ -12,6 +12,7 @@ import { IconBook, IconCastle, IconCheck, IconStar } from '../icons/HudIcons'
 
 import { bosses as arenaTopics, BOSS_N, FUND_N, fundamentalRegions, LESSON_N as STATION_N, learningRegions, playbook, PLAYBOOK_ID, topicLabel } from '../../content/numbering'
 import { usePractice } from '../../lib/fun/practice'
+import { lessonTarget } from '../../lib/fun/today'
 
 import { SECTION_BY_ID, sectionPalette, sectionTopics, shortName, type SectionId, questName } from '../../content/sections'
 import { sectionXp } from '../../lib/progression/sectionXp'
@@ -68,12 +69,26 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   const trackIds = fund ? sectionTopics(sectionId).map((t) => t.id) : [...STATION_N.keys()]
   const sp = sectionPalette(sectionId)
   const xp = sectionXp(sectionId, topicProgress)
-  const [view, setView] = useState<'path' | 'list'>('path')
+  const [preferredView, setView] = useState<'path' | 'list'>('path')
   const [q, setQ] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const needle = q.trim().toLowerCase()
+  const view = needle ? 'list' : preferredView
   const [allBosses, setAllBosses] = useState(false)
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  const fold = (region: string, value: boolean) => setFolded((prev) => ({ ...prev, [region]: value }))
+  const jumpTo = (topic: Topic) => {
+    fold(topic.region, false)
+    requestAnimationFrame(() => {
+      const node = document.getElementById(`station-anchor-${topic.id}`)
+      node?.scrollIntoView({ block: 'center' })
+      node?.querySelector('button')?.focus({ preventScroll: true })
+    })
+  }
   const showBossList = () => {
     setView('path')
     setAllBosses(true)
+    fold('boss-arena', false)
     setQ('')
     // wait for the path view to render, then jump to the arena
     requestAnimationFrame(() => document.getElementById('arena')?.scrollIntoView({ block: 'start' }))
@@ -84,12 +99,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   /** Continue opens what the learner was last doing in this section, if it isn't cleared yet */
   const nextId = lastTouched && trackIds.includes(lastTouched) && !completed.has(lastTouched) ? lastTouched : trackIds.find((id) => !completed.has(id))
   const nextTopic = nextId ? topicsById.get(nextId) : undefined
-  /** Resume the quiz only when the learner has actually answered something */
-  const resume = Boolean(nextId && Object.keys((quizAttempts[`topic-${nextId}`] as { results?: object } | undefined)?.results ?? {}).length)
-  const lp = nextId ? lessonProgress[nextId] : undefined
-  /** Resume the lesson on the card the learner left (or the quiz, once they've answered something) */
-  const lessonStarted = Boolean(lp && (lp.card > 0 || lp.viewed))
-  const nextQuestion = nextTopic ? nextTopic.questions.findIndex((x) => !(x.id in (quizAttempts[`topic-${nextTopic.id}`]?.results ?? {}))) : -1
+  const target = nextTopic && lessonTarget({ topicProgress, lessonProgress, quizAttempts }, nextTopic)
   const total = trackIds.length
   const doneCount = trackIds.filter((id) => completed.has(id)).length
   const unitWord = (t: Topic) => (fund ? `${shortName(section)} ${FUND_N.get(t.id) ?? ''}`.trim() : `Unit ${learningRegions.findIndex((r) => r.id === t.region) + 1}`)
@@ -99,45 +109,38 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20.625rem] 2xl:grid-cols-[minmax(0,1fr)_23rem]">
       <section aria-labelledby="map-title" className="min-w-0">
-        {nextTopic && (
+        {nextTopic && target && (
           <div
             className="panel mb-6 flex flex-wrap items-center gap-4 p-4 sm:p-5"
             data-testid="continue-quest"
             style={{ borderColor: regionPalette(nextTopic.region).bright, boxShadow: `0 4px 0 ${regionPalette(nextTopic.region).bright}` }}
           >
             <Mascot mood="idle" size={64} className="shrink-0 hidden sm:block" />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-[1_1_14rem]">
               <p className="text-sm font-extrabold" style={{ color: regionPalette(nextTopic.region).deep }}>
-                {resume || lessonStarted ? 'Continue' : 'Up next'} · {unitWord(nextTopic)}
+                {target.resumed ? 'Continue' : 'Up next'} · {unitWord(nextTopic)}
               </p>
-              <p className="font-display text-xl text-chalk line-clamp-2">{nextTopic.title}</p>
+              <p className="font-display text-xl text-chalk [overflow-wrap:anywhere]">{nextTopic.title}</p>
               <p className="text-sm text-dim" data-testid="continue-detail">
-                {resume
-                  ? `Quiz in progress · question ${nextQuestion + 1} of ${nextTopic.questions.length} is next`
-                  : lessonStarted && lp
-                    ? lp.viewed && lp.card >= nextTopic.cards.length - 1
-                      ? 'Lesson read · the quiz is next'
-                      : `Lesson in progress · card ${lp.card + 1} of ${nextTopic.cards.length}`
-                    : fund
-                      ? `About ${topicMinutes(nextTopic.id)} min · ${doneCount} of ${total} ${shortName(section)} topics cleared`
-                      : `About ${topicMinutes(nextTopic.id)} min · lesson ${STATION_N.get(nextTopic.id)} of ${total}`}
+                {target.resumed ? target.detail : fund
+                  ? `About ${topicMinutes(nextTopic.id)} min · topic ${FUND_N.get(nextTopic.id)} of ${total}`
+                  : `About ${topicMinutes(nextTopic.id)} min · lesson ${STATION_N.get(nextTopic.id)} of ${total}`}
               </p>
             </div>
             <Link
-              to={resume || lp?.viewed ? `/quiz/${nextTopic.slug}` : `/topic/${nextTopic.slug}`}
+              to={target.to}
               data-testid="continue-link"
               className="btn-cta w-full sm:w-auto"
             >
-              {resume ? 'Continue quiz' : lp?.viewed ? 'Continue to the quiz' : lessonStarted ? 'Continue lesson' : 'Start lesson'}
+              {target.cta}
             </Link>
           </div>
         )}
-        <Onboarding />
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 id="map-title" className="font-display text-[1.75rem] max-[399px]:text-[1.5rem] sm:text-3xl md:text-4xl" style={{ color: sp.deep }}>{questName(section.id)}</h1>
             <p className="text-dim mt-1 max-sm:text-sm">
-              {fund ? `${doneCount} of ${total} topics cleared · ${xp} XP. ${section.blurb} Language-agnostic. Everything is open: follow the suggested order or jump to any topic.` : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track: {playbookDone + bossesDone} of {1 + arenaTopics.length} (Interview Playbook and {arenaTopics.length} bosses). Everything is open; the path is just the suggested order.</>}
+              {fund ? `${doneCount} of ${total} topics cleared · ${xp} XP` : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track {playbookDone + bossesDone} of {1 + arenaTopics.length}</>}
             </p>
             <Link to={`/play?s=${section.id}`} className="mt-1 inline-block min-h-[44px] py-3 text-sm leading-5 font-extrabold text-teal hover:underline" data-testid="section-quick-play">
               Quick play: {ROUND_SIZE} mixed {shortName(section)}{' '}
@@ -150,7 +153,10 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
                 key={v}
                 type="button"
                 aria-pressed={view === v}
-                onClick={() => setView(v)}
+                onClick={() => {
+                  if (v === 'path') setQ('')
+                  setView(v)
+                }}
                 className={`min-h-[44px] rounded-xl px-4 text-sm font-extrabold ${view === v ? 'bg-[var(--color-sky)] text-teal' : 'text-dim hover:bg-paper-3'}`}
               >
                 {v === 'path' ? 'Path' : 'List'}
@@ -158,40 +164,39 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             ))}
           </div>
         </div>
+        <Onboarding />
+        <label className="mb-4 block">
+          <span className="sr-only">Find a topic</span>
+          <input
+            ref={search}
+            type="search"
+            className="field w-full"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={`Search ${shortName(section)} topics`}
+          />
+        </label>
         {view === 'path' && nextTopic && (
           <button
             type="button"
             className="btn-quiet mb-4 w-full sm:w-auto"
             data-testid="jump-current"
-            onClick={() => document.getElementById(`station-anchor-${nextTopic.id}`)?.scrollIntoView({ block: 'center' })}
+            onClick={() => jumpTo(nextTopic)}
           >
             Jump to suggested lesson
           </button>
         )}
-        <label className="mb-6 block">
-          <span className="sr-only">Find a topic</span>
-          <input
-            type="search"
-            className="field w-full"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value)
-              if (e.target.value.trim()) setView('list')
-            }}
-            placeholder="Find a topic, e.g. caching, Kafka"
-          />
-        </label>
         {view === 'path' && fund ? (
           <div className="space-y-6 overflow-x-clip pb-4" data-testid="fundamentals-path">
             {areaRegions.map((r, i) => (
-              <Unit key={r.id} index={i} regionId={r.id} statusMap={statusMap} completed={completed} nextId={nextId} kicker={`${section.name} · ${r.subtitle}`} />
+              <Unit key={r.id} index={i} regionId={r.id} folded={folded[r.id]} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} kicker={r.subtitle} />
             ))}
           </div>
         ) : view === 'path' ? (
           <div className="space-y-6 overflow-x-clip pb-4">
             {learningRegions.map((r, i) => (
               <div key={r.id} className="space-y-6">
-                <Unit index={i} regionId={r.id} statusMap={statusMap} completed={completed} nextId={nextId} />
+                <Unit index={i} regionId={r.id} folded={folded[r.id]} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} />
                 {i === 0 && (
                   <a href="#arena" onClick={(e) => { e.preventDefault(); showBossList() }} className="flex items-center gap-3 rounded-2xl border-2 border-dashed border-gold-edge bg-gold-wash-2 px-4 py-3 text-sm font-bold text-gold-ink-2" data-testid="practice-track-signpost">
                     <IconCastle size={28} />
@@ -201,10 +206,13 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
                 )}
               </div>
             ))}
-            <ArenaUnit statusMap={statusMap} completed={completed} all={allBosses} onShowAll={() => setAllBosses(true)} />
+            <ArenaUnit collapsed={!!folded['boss-arena']} onToggle={() => fold('boss-arena', !folded['boss-arena'])} statusMap={statusMap} completed={completed} all={allBosses} onShowAll={() => setAllBosses(true)} />
           </div>
         ) : (
-          <Curriculum statusMap={statusMap} needle={q.trim().toLowerCase()} fund={fund} areas={areaRegions} />
+          <Curriculum statusMap={statusMap} needle={needle} fund={fund} areas={areaRegions} onClear={() => {
+            setQ('')
+            search.current?.focus()
+          }} />
         )}
       </section>
 
@@ -219,7 +227,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             </div>
           </div>
           <div className="progress-track mt-4" aria-hidden>
-            <div className="progress-fill" style={{ ['--fill' as string]: `${Math.max(4, (doneCount / total) * 100)}%` }} />
+            <div className="progress-fill" style={{ ['--fill' as string]: `${total ? (doneCount / total) * 100 : 0}%` }} />
           </div>
         </section>
         {!fund && <section className="panel p-5" aria-labelledby="arena-title" data-testid="boss-sidebar">
@@ -290,7 +298,7 @@ function UnitBanner({ regionId, index, done, total, title, collapsed, onToggle, 
   )
 }
 
-function Unit({ regionId, index, statusMap, completed, nextId, kicker }: { regionId: string; index: number; statusMap: Map<number, Status>; completed: Set<number>; nextId?: number; kicker?: string }) {
+function Unit({ regionId, index, statusMap, completed, nextId, kicker, folded, onFold }: { folded?: boolean; onFold: (region: string, value: boolean) => void; regionId: string; index: number; statusMap: Map<number, Status>; completed: Set<number>; nextId?: number; kicker?: string }) {
   const region = regions.find((r) => r.id === regionId)!
   const topics = orderedTopicsInRegion(regionId as Topic['region'])
   const done = topics.filter((t) => completed.has(t.id)).length
@@ -298,14 +306,13 @@ function Unit({ regionId, index, statusMap, completed, nextId, kicker }: { regio
   const notStarted = topics.every((t) => (statusMap.get(t.id) ?? 'available') === 'available')
   // Shorter path: finished units and units not started yet start folded (one tap opens them); the suggested unit is always open
   const foldByDefault = !hasCurrent && (done === topics.length || notStarted)
-  const [collapsed, setCollapsed] = useState(foldByDefault)
-  useEffect(() => setCollapsed(foldByDefault), [foldByDefault])
-  const note = collapsed ? (done === topics.length ? `All ${topics.length} lessons cleared` : notStarted ? `${topics.length} lessons · open, tap Show` : `${topics.length} lessons`) : undefined
+  const collapsed = folded ?? foldByDefault
+  const note = collapsed ? (done === topics.length ? 'All lessons cleared' : `${topics.length - done} lessons left`) : undefined
   return (
     <section aria-label={kicker ? `${region.name} fundamentals` : `Unit ${index + 1}: ${region.name}`} id={`unit-${regionId}`} className="scroll-mt-24" data-testid={kicker ? `area-${regionId}` : `unit-${index + 1}`} data-collapsed={collapsed}>
-      <UnitBanner regionId={regionId} index={index} done={done} total={topics.length} title={region.name} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} note={note} kicker={kicker} />
+      <UnitBanner regionId={regionId} index={index} done={done} total={topics.length} title={region.name} collapsed={collapsed} onToggle={() => onFold(regionId, !collapsed)} note={note} kicker={kicker} />
       {!collapsed && (
-        <ol className="relative mx-auto mt-6 flex max-w-[26.25rem] flex-col items-center gap-6">
+        <ol className="lesson-path relative mx-auto mt-6 flex max-w-[26.25rem] flex-col items-center gap-6">
           {topics.map((t, j) => (
             <PathNode key={t.id} topic={t} offset={WIND[(j + index * 3) % WIND.length]!} status={statusMap.get(t.id) ?? 'available'} current={t.id === nextId} completed={completed} first={j === 0} />
           ))}
@@ -315,11 +322,9 @@ function Unit({ regionId, index, statusMap, completed, nextId, kicker }: { regio
   )
 }
 
-function ArenaUnit({ statusMap, completed, all, onShowAll }: { statusMap: Map<number, Status>; completed: Set<number>; all: boolean; onShowAll: () => void }) {
+function ArenaUnit({ statusMap, completed, all, onShowAll, collapsed, onToggle }: { collapsed: boolean; onToggle: () => void; statusMap: Map<number, Status>; completed: Set<number>; all: boolean; onShowAll: () => void }) {
   const done = arenaTopics.filter((t) => completed.has(t.id)).length
-  const [collapsed, setCollapsed] = useState(false)
   const shown = all ? arenaTopics : arenaTopics.slice(0, 6)
-  const isCollapsed = collapsed && !all
   return (
     <section id="arena" aria-label="Practice track: Architecture Colosseum" className="scroll-mt-24">
       <UnitBanner
@@ -329,12 +334,12 @@ function ArenaUnit({ statusMap, completed, all, onShowAll }: { statusMap: Map<nu
         total={arenaTopics.length}
         title="Boss fights"
         note="Full design problems, scored stage by stage. Open any time."
-        collapsed={isCollapsed}
-        onToggle={() => setCollapsed((c) => !c)}
+        collapsed={collapsed}
+        onToggle={onToggle}
       />
-      {!isCollapsed && (
+      {!collapsed && (
         <>
-          <ol className="relative mx-auto mt-6 flex max-w-[26.25rem] flex-col items-center gap-6">
+          <ol className="lesson-path relative mx-auto mt-6 flex max-w-[26.25rem] flex-col items-center gap-6">
             {playbook && (
               <PathNode topic={playbook} offset={0} status={statusMap.get(playbook.id) ?? 'available'} current={false} completed={completed} />
             )}
@@ -359,10 +364,12 @@ function PathNode({ topic, offset, status, current, completed, first, boss }: { 
   const btnRef = useRef<HTMLButtonElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
   const pos = usePopoverPosition(open, btnRef, popRef)
+  const quizAnswers = useGameStore((s) => s.quizAttempts[`topic-${topic.id}`]?.results)
+  const answered = Object.keys(quizAnswers ?? {}).length
   // The popover lives in a portal at the end of <body>: move focus into it on open, and keep Tab order
   // in map order (Shift+Tab returns to this node, Tab past the end goes on to the next node).
   useEffect(() => {
-    if (open && pos.ready) (popRef.current?.querySelector<HTMLElement>('a[href],button') ?? popRef.current)?.focus({ preventScroll: true })
+    if (open && pos.ready) (popRef.current?.querySelector<HTMLElement>('a[href]') ?? popRef.current)?.focus({ preventScroll: true })
   }, [open, pos.ready])
   const onPopKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Tab') return
@@ -372,9 +379,9 @@ function PathNode({ topic, offset, status, current, completed, first, boss }: { 
     if (e.shiftKey && (active === first || active === popRef.current)) {
       e.preventDefault(); setOpen(false); btnRef.current?.focus()
     } else if (!e.shiftKey && (active === last || !items.length)) {
-      e.preventDefault(); setOpen(false)
-      const all = [...document.querySelectorAll<HTMLElement>('.path-node')]
-      ;(all[all.indexOf(btnRef.current!) + 1] ?? btnRef.current)?.focus()
+      // Resume native tab order from the trigger, including intervening unit controls.
+      btnRef.current?.focus({ preventScroll: true })
+      setOpen(false)
     }
   }
   const p = regionPalette(topic.region)
@@ -391,10 +398,15 @@ function PathNode({ topic, offset, status, current, completed, first, boss }: { 
         if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus() }
       } else if (!ref.current?.contains(e.target as Node) && !popRef.current?.contains(e.target as Node)) setOpen(false)
     }
-    document.addEventListener('mousedown', close)
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry && !entry.isIntersecting) setOpen(false)
+    })
+    if (btnRef.current) observer.observe(btnRef.current)
+    document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', close)
     return () => {
-      document.removeEventListener('mousedown', close)
+      observer.disconnect()
+      document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', close)
     }
   }, [open])
@@ -403,17 +415,17 @@ function PathNode({ topic, offset, status, current, completed, first, boss }: { 
     <IconCastle size={40} />
   ) : status === 'completed' ? (
     <IconCheck size={34} />
-  ) : first ? (
+  ) : first || status === 'in_progress' ? (
     <IconBook size={32} />
   ) : (
     <IconStar size={32} />
   )
-  const labelSide = offset > 0 ? 'right-[calc(100%+14px)] text-right' : 'left-[calc(100%+14px)] text-left'
+  const labelSide = offset > 0 ? 'path-label-left' : ''
 
   return (
-    <li ref={ref} id={`station-anchor-${topic.id}`} className={`relative scroll-mt-32 ${current ? 'mt-7' : ''}`} style={{ transform: `translateX(${offset}px)` }}>
+    <li ref={ref} id={`station-anchor-${topic.id}`} className={`path-stop relative scroll-mt-32 ${current ? 'mt-14' : ''}`} style={{ ['--wind' as string]: `${offset}px` }}>
       {current && !open && (
-        <span className="pointer-events-none absolute bottom-[calc(100%+14px)] left-1/2 -translate-x-1/2" aria-hidden>
+        <span className="path-callout pointer-events-none absolute bottom-[calc(100%+14px)] -translate-x-1/2" aria-hidden>
           <span className="bubble-bob block">
             <span className="bubble" style={{ color: p.deep }}>{status === 'in_progress' ? 'Continue' : 'Up next'}</span>
           </span>
@@ -427,49 +439,51 @@ function PathNode({ topic, offset, status, current, completed, first, boss }: { 
         aria-label={`${nodeLabel}: ${topic.title}, ${STATUS_WORD[status]}`}
         aria-expanded={open}
         className={`station path-node ${boss ? 'path-node-boss' : ''}`}
-        style={{ background: fill, boxShadow: `0 7px 0 ${shadow}${current ? `, 0 0 0 8px ${p.soft}` : ''}` }}
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen((shown) => !shown)}
       >
-        {icon}
+        <span className="path-disc" style={{ background: fill, boxShadow: `0 7px 0 ${shadow}${current ? `, 0 0 0 8px ${p.soft}` : ''}` }}>
+          {icon}
+        </span>
+        <span className={`path-label font-extrabold leading-tight text-chalk ${labelSide}`}>{topic.title}</span>
       </button>
-      <span className={`pointer-events-none absolute top-1/2 w-[7rem] sm:w-[8.25rem] -translate-y-1/2 text-[0.8125rem] font-extrabold leading-tight ${labelSide} text-chalk`}>
-        {topic.title}
-      </span>
       {open && createPortal(
         <div
           ref={popRef}
           data-testid="node-popover"
           data-placement={pos.placement}
-          className="fixed z-50 w-[min(290px,86vw)] rounded-2xl p-4 text-white"
+          className="fixed z-[65] w-[min(300px,92vw)] rounded-2xl text-white"
           style={{ left: pos.left, top: pos.top, visibility: pos.ready ? 'visible' : 'hidden', opacity: 1, background: boss ? 'var(--color-gold-deep)' : p.deep, boxShadow: `0 5px 0 ${boss ? 'var(--color-gold-shadow)' : p.shadow}, 0 12px 28px var(--color-shade-pop)` }}
           role="dialog"
           aria-label={topic.title}
           tabIndex={-1}
           onKeyDown={onPopKey}
         >
-          <span aria-hidden className={`absolute h-4 w-4 -translate-x-1/2 rotate-45 ${pos.placement === 'below' ? '-top-2' : '-bottom-2'}`} style={{ left: pos.arrow, background: boss ? 'var(--color-gold-deep)' : p.deep }} />
-          <p className="font-display text-lg leading-snug">{topic.title}</p>
-          <p className="text-sm font-bold text-white">
-            {nodeLabel}, {STATUS_WORD[status].toLowerCase()}<br />About {topicMinutes(topic.id)} min
-          </p>
-          {hint && <p className="mt-2 text-sm font-bold" data-testid="suggestion-hint">{hint}</p>}
-          <div className="mt-3 flex flex-col gap-2">
-            <Link
-              to={`/topic/${topic.slug}`}
-              data-testid={boss ? undefined : 'start-topic'}
-              className="btn-quiet btn-block"
-              style={{ color: boss ? 'var(--color-gold-deep)' : p.deep, ['--b-sh' as string]: 'var(--color-shade-press)', ['--b-bd' as string]: 'var(--color-card)' }}
-            >
-              {status === 'completed' ? 'Review lesson' : status === 'in_progress' ? 'Continue lesson' : boss ? 'Read the brief' : 'Start lesson'}
-            </Link>
-            <Link
-              to={boss ? `/boss/${topic.slug}` : `/quiz/${topic.slug}`}
-              data-testid={boss ? undefined : 'quiz-topic'}
-              className="btn-quiet btn-block"
-              style={{ color: boss ? 'var(--color-gold-deep)' : p.deep, ['--b-sh' as string]: 'var(--color-shade-press)', ['--b-bd' as string]: 'var(--color-card)' }}
-            >
-              {boss ? 'Fight the boss' : status === 'completed' ? 'Quiz me again' : 'Straight to the quiz'}
-            </Link>
+          {pos.attached && <span aria-hidden className={`absolute h-4 w-4 -translate-x-1/2 rotate-45 ${pos.placement === 'below' ? '-top-2' : '-bottom-2'}`} style={{ left: pos.arrow, background: boss ? 'var(--color-gold-deep)' : p.deep }} />}
+          <div className="max-h-[calc(100dvh-24px)] overflow-y-auto overscroll-contain rounded-2xl p-4">
+            <button type="button" aria-label="Close lesson details" className="float-right -mr-3 -mt-3 grid size-11 place-items-center rounded-xl text-2xl" onClick={() => { setOpen(false); btnRef.current?.focus() }}>×</button>
+            <p className="font-display text-lg leading-snug">{topic.title}</p>
+            <p className="text-sm font-bold text-white">
+              {nodeLabel}, {STATUS_WORD[status].toLowerCase()}<br />About {topicMinutes(topic.id)} min
+            </p>
+            {hint && <p className="mt-2 text-sm font-bold" data-testid="suggestion-hint">{hint}</p>}
+            <div className="mt-3 flex flex-col gap-2">
+              <Link
+                to={`/topic/${topic.slug}`}
+                data-testid={boss ? undefined : 'start-topic'}
+                className="btn-quiet btn-block"
+                style={{ color: boss ? 'var(--color-gold-deep)' : p.deep, ['--b-sh' as string]: 'var(--color-shade-press)', ['--b-bd' as string]: 'var(--color-card)' }}
+              >
+                {status === 'completed' ? 'Review lesson' : status === 'in_progress' ? 'Continue lesson' : boss ? 'Read the brief' : 'Start lesson'}
+              </Link>
+              <Link
+                to={boss ? `/boss/${topic.slug}` : `/quiz/${topic.slug}`}
+                data-testid={boss ? undefined : 'quiz-topic'}
+                className="btn-quiet btn-block"
+                style={{ color: boss ? 'var(--color-gold-deep)' : p.deep, ['--b-sh' as string]: 'var(--color-shade-press)', ['--b-bd' as string]: 'var(--color-card)' }}
+              >
+                {boss ? 'Fight the boss' : answered === topic.questions.length ? 'View quiz results' : answered ? 'Resume quiz' : 'Straight to the quiz'}
+              </Link>
+            </div>
           </div>
         </div>,
         document.body,
@@ -500,23 +514,15 @@ function Onboarding() {
     setOpen(false)
   }
   return (
-    <section className="panel mb-6 p-4" aria-labelledby="onboard-title" data-testid="onboarding">
-      <div className="flex flex-wrap items-center gap-3">
-        <Mascot mood="happy" size={52} className="shrink-0" />
-        <div className="min-w-0 flex-[1_1_16rem]">
-          <h2 id="onboard-title" className="font-display text-lg text-chalk">Hi, I’m Byte! Everything here is open.</h2>
-          <p className="text-sm font-bold text-dim">Each node is a short lesson, then a quiz. Hearts never stop you, and misses come back in Review.</p>
-        </div>
-        <button type="button" className="btn-cta !min-h-[44px] max-sm:w-full" onClick={close}>Got it</button>
-      </div>
-      <details className="mt-2">
-        <summary className="tap-link cursor-pointer text-sm font-extrabold text-teal">How it works</summary>
-        <ul className="mt-3 grid gap-3 text-[0.9375rem] sm:grid-cols-2">
+    <div className="mb-4 flex items-start gap-3 rounded-2xl bg-sky-wash px-4 py-1" data-testid="onboarding">
+      <details className="min-w-0 flex-1">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-extrabold text-teal">How lessons and quizzes work</summary>
+        <ul className="mb-3 grid gap-3 text-[0.9375rem] sm:grid-cols-2">
           {[
-            ['Lessons', 'Each node is a short lesson, then a quiz. Everything is open: follow the path or jump straight to any quiz.', 'var(--color-hero)'],
-            ['Hearts', 'You get 3 per quiz. A wrong answer costs one, but running out never stops you: keep going and finish the quiz.', 'var(--color-heart)'],
-            ['Review', 'Cleared topics come back as flashcards on a schedule, and questions you miss come back on later days, so they stick.', 'var(--color-gem)'],
-            ['Bosses', `${arenaTopics.length} full design problems, open any time and scored stage by stage (requirements, estimates, design on a canvas, deep dive). Switch between bosses and lessons whenever you like.`, 'var(--color-gold)'],
+            ['Lessons', 'Choose any topic. Read the lesson or go straight to its quiz.', 'var(--color-hero)'],
+            ['Hearts', 'Each quiz starts with 3 hearts. You lose one per miss and can keep playing at zero.', 'var(--color-heart)'],
+            ['Review', 'Finish a lesson or answer a quiz question to add flashcards. Missed questions return the next day.', 'var(--color-gem)'],
+            ['Bosses', `Try any of ${arenaTopics.length} design problems in System Design. Each stage gets its own score.`, 'var(--color-gold)'],
           ].map(([h, b, c]) => (
             <li key={h} className="flex gap-3 rounded-2xl bg-paper-2 p-3">
               <span aria-hidden className="mt-1 h-4 w-4 shrink-0 rounded-full" style={{ background: c }} />
@@ -525,19 +531,31 @@ function Onboarding() {
           ))}
         </ul>
       </details>
-    </section>
+      <button type="button" className="btn-text shrink-0 text-sm text-dim" onClick={close}>Dismiss</button>
+    </div>
   )
 }
 
-function Curriculum({ statusMap, needle, fund, areas }: { statusMap: Map<number, Status>; needle: string; fund?: boolean; areas: typeof fundamentalRegions }) {
+function Curriculum({ statusMap, needle, fund, areas, onClear }: { statusMap: Map<number, Status>; needle: string; fund?: boolean; areas: typeof fundamentalRegions; onClear: () => void }) {
   const groups = fund ? areas : [...learningRegions, ...regions.filter((r) => r.id === 'boss-arena')]
+  const matches = groups.map((r) => {
+    const all = orderedTopicsInRegion(r.id)
+    return { r, all, topics: needle ? all.filter((t) => t.title.toLowerCase().includes(needle)) : all }
+  })
+  const count = matches.reduce((sum, group) => sum + group.topics.length, 0)
   return (
     <section aria-labelledby="curriculum-title">
-      <h2 id="curriculum-title" className="font-display text-2xl text-chalk mb-3">{fund ? 'All topics' : 'All lessons and bosses'}</h2>
+      <h2 id="curriculum-title" aria-live="polite" className="font-display text-2xl text-chalk mb-3">
+        {needle ? count ? `${count} result${count === 1 ? '' : 's'}` : 'No matching topics' : fund ? 'All topics' : 'All lessons and bosses'}
+      </h2>
+      {needle && !count && (
+        <>
+          <p className="text-dim">Try a shorter search or choose another section.</p>
+          <button type="button" className="btn-quiet btn-sm mt-3" onClick={onClear}>Clear search</button>
+        </>
+      )}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {groups.map((r, i) => {
-          const all = orderedTopicsInRegion(r.id)
-          const topics = needle ? all.filter((t) => t.title.toLowerCase().includes(needle)) : all
+        {matches.map(({ r, all, topics }, i) => {
           if (!topics.length) return null
           const done = all.filter((t) => statusMap.get(t.id) === 'completed').length
           const p = regionPalette(r.id)
@@ -558,13 +576,13 @@ function Curriculum({ statusMap, needle, fund, areas }: { statusMap: Map<number,
                       <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-extrabold" style={{ background: p.soft, color: p.deep }}>
                         {STATION_N.get(t.id) ?? FUND_N.get(t.id) ?? (BOSS_N.has(t.id) ? `B${BOSS_N.get(t.id)}` : <IconStar size={14} color="currentColor" />)}
                       </span>
-                      <span className="flex-1 truncate text-chalk">{t.title}</span>
+                      <span className="min-w-0 flex-1 text-chalk [overflow-wrap:anywhere]">{t.title}</span>
                       <span className={`status-chip status-${st}`}>{STATUS_WORD[st]}</span>
                     </>
                   )
                   return (
                     <li key={t.id}>
-                      <Link to={`/topic/${t.slug}`} className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-bold hover:bg-paper-3">
+                      <Link to={`/topic/${t.slug}`} className="flex min-h-11 items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-bold hover:bg-paper-3">
                         {body}
                       </Link>
                     </li>
@@ -581,7 +599,7 @@ function Curriculum({ statusMap, needle, fund, areas }: { statusMap: Map<number,
 
 /** Fixed-position popover anchored to a map node: kept inside the viewport, flipped above the node when there is no room below. */
 function usePopoverPosition(open: boolean, anchor: React.RefObject<HTMLElement | null>, pop: React.RefObject<HTMLElement | null>) {
-  const [pos, setPos] = useState({ left: 0, top: 0, arrow: 0, placement: 'below' as 'below' | 'above', ready: false })
+  const [pos, setPos] = useState({ left: 0, top: 0, arrow: 0, attached: true, placement: 'below' as 'below' | 'above', ready: false })
   useLayoutEffect(() => {
     if (!open) { setPos((p) => ({ ...p, ready: false })); return }
     const GAP = 16, MARGIN = 8
@@ -593,10 +611,11 @@ function usePopoverPosition(open: boolean, anchor: React.RefObject<HTMLElement |
       const w = el.offsetWidth, h = el.offsetHeight
       const cx = r.left + r.width / 2
       const left = Math.min(Math.max(cx - w / 2, MARGIN), Math.max(MARGIN, vw - w - MARGIN))
-      const below = r.bottom + GAP + h + MARGIN <= vh || r.top - GAP - h < MARGIN
-      const top = below ? r.bottom + GAP : r.top - GAP - h
+      const below = vh - r.bottom >= GAP + h + MARGIN || vh - r.bottom > r.top
+      const desired = below ? r.bottom + GAP : r.top - GAP - h
+      const top = Math.max(MARGIN, Math.min(desired, vh - h - MARGIN))
       const arrow = Math.min(Math.max(cx - left, 18), w - 18)
-      setPos({ left, top, arrow, placement: below ? 'below' : 'above', ready: true })
+      setPos({ left, top, arrow, attached: desired === top, placement: below ? 'below' : 'above', ready: true })
     }
     place()
     window.addEventListener('scroll', place, true)

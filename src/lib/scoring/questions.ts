@@ -29,7 +29,7 @@ export function gradeMultipleChoice(
     correct,
     feedback: correct
       ? 'Correct.'
-      : `Not quite. The answer is “${q.choices.filter((c) => q.correctChoiceIds.includes(c.id)).map((c) => c.label).join('” and “')}”.`,
+      : `The answer is “${q.choices.filter((c) => q.correctChoiceIds.includes(c.id)).map((c) => c.label).join('” and “')}”.`,
   }
 }
 
@@ -43,8 +43,8 @@ export function gradeSpotBottleneck(
   return {
     correct,
     feedback: correct
-      ? 'Right node — that is where latency or saturation shows up first.'
-      : `That one scales more easily. The first to saturate is “${q.diagramNodes.filter((n) => q.correctNodeIds.includes(n.id)).map((n) => n.label).join(', ')}”.`,
+      ? 'Correct.'
+      : `The bottleneck is “${q.diagramNodes.filter((n) => q.correctNodeIds.includes(n.id)).map((n) => n.label).join(', ')}”.`,
   }
 }
 
@@ -55,7 +55,7 @@ export function gradeDragOrder(q: DragOrderQuestion, order: string[]): GradeResu
     correct,
     feedback: correct
       ? q.alternativeOrders?.length ? 'Right order (more than one order is valid here).' : 'Right order.'
-      : `${order.filter((id, i) => id !== q.correctOrder[i]).length} of ${q.correctOrder.length} steps are out of place. The correct sequence is shown below.`,
+      : `${order.filter((id, i) => id !== q.correctOrder[i]).length} of ${q.correctOrder.length} steps are out of place.`,
   }
 }
 
@@ -75,7 +75,7 @@ export function gradeEstimationQuestion(
     correct,
     feedback: correct
       ? `${describeTolerance(q.tolerance)} of the target (${q.target} ${q.unit}).`
-      : `Off target. Assumptions: ${q.assumptions.join('; ')}`,
+      : `The target is ${q.target} ${q.unit}.`,
   }
 }
 

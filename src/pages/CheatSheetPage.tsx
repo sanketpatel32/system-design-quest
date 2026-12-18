@@ -1,8 +1,7 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
-import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { SECTION_BY_ID, questName, pageSection, rememberSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
+import { SECTION_BY_ID, questName, pageSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
 import { topicLabel } from '../content/numbering'
 import { topicsById } from '../content/catalog'
 
@@ -27,9 +26,10 @@ const SOURCES: [string, string][] = [
 ]
 
 function Sheet({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
+  const heading = useId()
   return (
-    <section className={`panel min-w-0 p-5 ${className}`} aria-labelledby={`cs-${title}`}>
-      <h2 id={`cs-${title}`} className="font-display text-xl text-chalk mb-3">{title}</h2>
+    <section className={`panel min-w-0 p-5 ${className}`} aria-labelledby={heading}>
+      <h2 id={heading} className="font-display text-xl text-chalk mb-3">{title}</h2>
       {children}
     </section>
   )
@@ -48,14 +48,27 @@ function Row({ k, v, approx }: { k: ReactNode; v: ReactNode; approx?: boolean })
 function SectionSheet({ id }: { id: SectionId }) {
   const s = SECTION_BY_ID.get(id)!
   const pal = sectionPalette(id)
+  const search = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
   const topics = sectionTopics(id).filter((t) => t.deep?.takeaways?.length)
+  const results = needle ? topics.filter((t) => [t.title, ...t.deep!.takeaways].some((text) => text.toLowerCase().includes(needle))) : topics
   return (
     <div className="space-y-5">
       <PageHero meta="Reference card" title={`${questName(id)} cheat sheet`} icon="cheat" tone="purple">
         The key takeaways from every {s.name} lesson on one page. Open a lesson for the reasoning and sources.
       </PageHero>
+      <div>
+        <input ref={search} type="search" className="field w-full" aria-label="Search lessons and takeaways" placeholder="Search lessons and takeaways" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="mt-1 flex min-h-11 items-center justify-between gap-2">
+          <p role="status" className="text-sm font-bold text-dim">
+            {results.length ? `${results.length} ${results.length === 1 ? 'lesson' : 'lessons'}` : 'No matches. Try a shorter phrase.'}
+          </p>
+          {query && <button type="button" className="btn-text shrink-0" onClick={() => { setQuery(''); search.current?.focus() }}>Clear search</button>}
+        </div>
+      </div>
       <div className="grid gap-4 md:grid-cols-2" data-testid={`cheat-${id}`}>
-        {topics.map((t) => (
+        {results.map((t) => (
           <section key={t.id} className="panel min-w-0 p-5" style={{ borderTop: `4px solid ${pal.bright}` }}>
             <h2 className="font-display text-lg text-chalk mb-2">
               <Link to={`/topic/${t.slug}`} className="-my-2.5 block py-2.5 hover:underline"><span style={{ color: pal.deep }}>{topicLabel(t.id)}</span> {t.title}</Link>
@@ -73,7 +86,6 @@ function SectionSheet({ id }: { id: SectionId }) {
 export function CheatSheetPage() {
   // The logo switcher picks the section (?s=…); without one, the sheet follows the last section visited
   const id = pageSection(useLocation().search)
-  useEffect(() => { rememberSection(id) }, [id])
   if (id !== 'system-design') return <SectionSheet key={id} id={id} />
   return (
     <div className="space-y-5">

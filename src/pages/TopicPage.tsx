@@ -1,10 +1,12 @@
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { touchTopic } from '../lib/fun/practice'
+import { readingMinutes } from '../lib/fun/fun'
 import type { Topic } from '../content/types'
 import { SECTION_BY_ID, sectionOfTopic, sectionPath } from '../content/sections'
 import { topicLabel } from '../content/numbering'
 import { allTopics, regions, topicsById } from '../content/catalog'
+import { PASS_PERCENT } from '../lib/scoring/quiz'
 import { LessonDeck } from '../components/LessonDeck'
 import { DeepLessonView } from '../components/DeepLessonView'
 import { BossDeepView } from '../components/BossDeepView'
@@ -42,11 +44,14 @@ export function TopicPage() {
 
   const pal = regionPalette(topic.region)
   const regionName = topic.region === 'boss-arena' ? 'Boss fights' : regions.find((r) => r.id === topic.region)?.track === 'fundamentals' ? 'Fundamentals' : regions.find((r) => r.id === topic.region)?.name ?? ''
+  const attempt = state.quizAttempts[`topic-${topic.id}`]
+  const answered = Object.keys(attempt?.results ?? {}).length
+  const quizAction = answered === topic.questions.length ? 'View results' : answered ? 'Resume quiz' : 'Take the quiz'
   const finalAction =
     topic.kind === 'boss' ? (
-      <Link to={`/boss/${topic.slug}`} className="btn-cta flex-1 sm:flex-none">Enter the boss fight</Link>
+      <Link to={`/boss/${topic.slug}`} className="btn-cta flex-1 sm:flex-none">Start boss fight</Link>
     ) : (
-      <Link to={`/quiz/${topic.slug}`} className="btn-cta flex-1 sm:flex-none">Take the quiz</Link>
+      <Link to={`/quiz/${topic.slug}`} className="btn-cta flex-1 sm:flex-none">{quizAction}</Link>
     )
 
   const prereqLinks = (topic.boss?.prerequisiteTopicIds ?? topic.prereqIds)
@@ -60,7 +65,7 @@ export function TopicPage() {
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-[1.75rem] sm:text-4xl text-white mt-1 leading-tight" data-testid="topic-title">{topic.title}</h1>
             <p className="text-sm font-extrabold text-white">
-              {regionName} · {topicLabel(topic.id)} · <span data-testid="reading-time">About {topic.durationMinutes} min</span>
+              {regionName} · {topicLabel(topic.id)} · <span className="inline-block" data-testid="reading-time">{readingMinutes(topic)} min read</span>
             </p>
             {topic.objectives.length > 0 && (
               <>
@@ -89,10 +94,12 @@ export function TopicPage() {
           interactive={topic.interactive}
           accent={accent}
           finalAction={finalAction}
+          finalHint={topic.kind === 'boss' ? 'Start with the requirements, then work through the design one stage at a time.'
+            : answered ? undefined : `Get ${Math.ceil(topic.questions.length * PASS_PERCENT / 100)} of ${topic.questions.length} questions right to clear this lesson. You can retry anytime.`}
           recap
           skipAction={
             <Link to={topic.kind === 'boss' ? `/boss/${topic.slug}` : `/quiz/${topic.slug}`} className="inline-flex min-h-[44px] items-center gap-1 text-sm font-extrabold text-teal hover:underline" data-testid="skip-to-quiz">
-              {topic.kind === 'boss' ? 'Skip to boss fight' : 'Skip to quiz'}
+              {topic.kind === 'boss' ? 'Skip to boss fight' : answered ? quizAction : 'Skip to quiz'}
               <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </Link>
           }

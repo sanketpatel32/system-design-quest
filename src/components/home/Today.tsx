@@ -4,7 +4,7 @@ import { useGameStore, useStreak } from '../../stores/gameStore'
 import { GOALS, dismissWelcome, dueMistakes, setGoal, todayCount, usePractice } from '../../lib/fun/practice'
 import { continueTarget, dueCardCount, suggestedOrder } from '../../lib/fun/today'
 import { Mascot } from '../art/Mascot'
-import { IconFlame } from '../icons/HudIcons'
+import { IconCheck, IconFlame } from '../icons/HudIcons'
 
 export function GoalRing({ count, goal, size = 64 }: { count: number; goal: number; size?: number }) {
   const r = 30, c = 2 * Math.PI * r, f = goal ? Math.min(1, count / goal) : 0
@@ -22,10 +22,11 @@ export function GoalRing({ count, goal, size = 64 }: { count: number; goal: numb
 
 export function GoalPicker({ goal, onPick, compact = false }: { goal: number; onPick: (n: number) => void; compact?: boolean }) {
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Daily goal">
+    <div className={compact ? 'grid grid-cols-3 gap-2' : 'flex flex-wrap gap-2'} role="group" aria-label="Daily goal">
       {GOALS.map((g) => (
-        <button key={g.n} type="button" className={`play-pill ${goal === g.n ? 'play-pill-on' : ''}`} aria-pressed={goal === g.n} onClick={() => onPick(g.n)} data-testid={`goal-${g.n}`}>
-          {g.label}{compact ? '' : <span className="font-bold"> · {g.n}/day</span>}
+        <button key={g.n} type="button" className={`play-pill inline-flex items-center justify-center gap-1 ${compact ? 'px-1 sm:px-3' : ''} ${goal === g.n ? 'play-pill-on' : ''}`} aria-pressed={goal === g.n} onClick={() => onPick(g.n)} data-testid={`goal-${g.n}`}>
+          {goal === g.n && <IconCheck size={16} color="currentColor" />}
+          {compact ? <>{g.n}<span className="sr-only"> questions a day</span></> : <>{g.label} · {g.n}/day</>}
         </button>
       ))}
     </div>
@@ -37,20 +38,28 @@ function Welcome() {
   const p = usePractice()
   const first = suggestedOrder('system-design')[0]
   return (
-    <section className="panel welcome-card relative p-5 sm:p-6" aria-labelledby="welcome-title" data-testid="welcome">
-      <button type="button" className="btn-text absolute right-2 top-2 min-h-[44px] px-3 text-sm font-extrabold text-dim" onClick={dismissWelcome} data-testid="welcome-dismiss">Not now</button>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <Mascot mood="happy" size={96} className="shrink-0 max-sm:hidden" />
+    <section className="panel welcome-card p-4 sm:p-6" aria-labelledby="welcome-title" data-testid="welcome">
+      <div className="flex items-center gap-5">
+        <Mascot mood="happy" size={112} className="shrink-0 max-md:hidden" />
         <div className="min-w-0 flex-1">
-          <h1 id="welcome-title" className="font-display text-3xl text-chalk sm:text-4xl pr-20">Learn by answering, not by reading</h1>
-          <p className="mt-1 font-bold text-dim">Try three quick questions first. Wrong answers are fine; each one explains itself and comes back later so it sticks.</p>
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <Link to="/play?warmup=1" className="btn-cta sm:min-w-[220px]" data-testid="welcome-try">Try 3 questions</Link>
-            {first && <Link to={`/topic/${first.slug}`} className="btn-quiet sm:min-w-[200px]">Start lesson 1</Link>}
+          <div className="flex items-center gap-3">
+            <Mascot mood="happy" size={58} className="shrink-0 md:hidden" />
+            <h1 id="welcome-title" className="font-display text-2xl leading-tight text-chalk sm:text-4xl">Practice system design</h1>
           </div>
-          <div className="mt-5">
-            <p className="mb-2 text-sm font-extrabold text-dim">How much a day? You can change this any time.</p>
-            <GoalPicker goal={p.goal} onPick={setGoal} />
+          <p className="mt-2 max-w-prose font-bold text-dim">Try a short warm-up with explanations, or learn how to approach a design interview.</p>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Link to="/play?warmup=1" className="btn-cta" data-testid="welcome-try">Try 3 questions</Link>
+            {first && <Link to={`/topic/${first.slug}`} className="btn-quiet">Start lesson 1</Link>}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p className="text-sm font-extrabold text-dim">Questions per day</p>
+            <div className="w-full sm:w-56">
+              <GoalPicker goal={p.goal} onPick={setGoal} compact />
+            </div>
+            <button type="button" className="btn-text max-sm:mx-auto sm:ms-auto text-sm text-teal" onClick={() => {
+              dismissWelcome()
+              document.getElementById('sections-title')?.focus()
+            }} data-testid="welcome-dismiss">Browse sections</button>
           </div>
         </div>
       </div>
@@ -68,6 +77,8 @@ function TodayPanel() {
   const missed = dueMistakes(p).length
   const cards = dueCardCount(state)
   const due = missed + cards
+  const cardCount = `${cards} flashcard${cards === 1 ? '' : 's'}`
+  const missedCount = `${missed} missed question${missed === 1 ? '' : 's'}`
   const pal = target ? sectionPalette(sectionOfTopic(target.topic.id)) : sectionPalette('system-design')
   const left = Math.max(0, p.goal - count)
   const nudge = p.goal === 0
@@ -82,9 +93,9 @@ function TodayPanel() {
       {target && (
         <section className="panel flex flex-wrap items-center gap-4 p-4 sm:p-5" aria-labelledby="continue-title" style={{ borderColor: pal.bright, boxShadow: `0 4px 0 ${pal.bright}` }} data-testid="home-continue">
           <Mascot mood="idle" size={64} className="shrink-0 max-sm:hidden" />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-[1_1_15rem]">
             <p className="text-sm font-extrabold" style={{ color: pal.deep }}>{target.resumed ? 'Pick up where you left off' : 'Up next'}</p>
-            <h1 id="continue-title" className="font-display text-2xl text-chalk line-clamp-2">{target.topic.title}</h1>
+            <h1 id="continue-title" className="font-display text-2xl leading-tight text-chalk [overflow-wrap:anywhere]">{target.topic.title}</h1>
             <p className="text-sm font-bold text-dim" data-testid="home-continue-detail">{target.detail}</p>
           </div>
           <Link to={target.to} className="btn-cta w-full sm:w-auto" data-testid="home-continue-link">{target.cta}</Link>
@@ -93,18 +104,24 @@ function TodayPanel() {
       <section className="panel p-4 sm:p-5" aria-labelledby="today-title" data-testid="today-goal">
         {target ? <h2 id="today-title" className="sr-only">Today</h2> : <h1 id="today-title" className="sr-only">Today</h1>}
         <div className="flex items-center gap-4">
-          <GoalRing count={count} goal={p.goal} />
+          {p.goal > 0 && <GoalRing count={count} goal={p.goal} />}
           <div className="min-w-0 flex-1">
-            <p className="font-display text-xl text-chalk tabular-nums" data-testid="today-count">{p.goal ? `${Math.min(count, p.goal)} of ${p.goal} today` : `${count} answered today`}</p>
+            <p className="font-display text-xl text-chalk tabular-nums" data-testid="today-count">{p.goal && count <= p.goal ? `${count} of ${p.goal} today` : `${count} answered today`}</p>
             <p className="text-sm font-bold text-dim">{nudge}</p>
           </div>
           <span className="flex shrink-0 items-center gap-1 font-display text-xl text-flame-ink tabular-nums" title={`${streak}-day streak`}>
             <IconFlame lit={streak > 0} size={24} /><span className="sr-only">Streak: </span>{streak}
           </span>
         </div>
-        <Link to={missed && !cards ? '/revision?mode=missed' : '/revision'} className="today-review mt-4" data-testid="today-review">
-          <span className="font-extrabold text-chalk">{due ? `${due} to review` : 'Review is clear'}</span>
-          <span className="text-sm font-bold text-dim">{due ? [cards && `${cards} card${cards === 1 ? '' : 's'}`, missed && `${missed} missed question${missed === 1 ? '' : 's'}`].filter(Boolean).join(' · ') : 'Missed questions come back here'}</span>
+        <Link to={missed && !cards ? '/revision?s=all&mode=missed' : '/revision?s=all'} className="today-review mt-4" data-testid="today-review">
+          <span className="font-extrabold text-chalk">
+            {due ? `${cards && missed ? due : cards ? cardCount : missedCount} to review` : 'Review is clear'}
+          </span>
+          <span className="text-sm font-bold text-dim">
+            {cards && missed ? `${cardCount} · ${missedCount}`
+              : cards ? 'Test your recall' : missed ? 'Try these questions again'
+                : p.mistakes.length ? 'Missed questions will appear when they’re due.' : 'Finish a lesson to add flashcards.'}
+          </span>
         </Link>
       </section>
     </div>

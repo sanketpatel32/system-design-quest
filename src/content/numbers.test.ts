@@ -5,7 +5,8 @@ import { allTopics } from './catalog'
  * Recomputes the arithmetic written in lesson text, explanations and worked answers.
  * Fails when a sentence claims e.g. "2,800,000 / 86,400 ≈ 28" (it is ≈ 32.4).
  */
-const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)\s*([KMB]|k|million|billion|lakh|crore)?`
+// A scale suffix ends at a word boundary. In "1,000 KB", KB is a unit.
+const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)(?:\s*([KMBk]|million|billion|lakh|crore)\b)?`
 const SCALE: Record<string, number> = { K: 1e3, k: 1e3, M: 1e6, million: 1e6, B: 1e9, billion: 1e9, lakh: 1e5, crore: 1e7 }
 const num = (n: string, u?: string) => Number(n.replace(/,/g, '')) * (u ? SCALE[u] ?? 1 : 1)
 
@@ -46,11 +47,18 @@ export function arithmeticErrors(text: string): string[] {
     const actual = a / d
     if (Math.abs(actual - claimed) / actual > 0.1) errors.push(`"${m[0]}" but ${a}/${d} = ${actual.toFixed(2)}`)
   }
-  const mul = new RegExp(`${NUM}\\s*×\\s*${NUM}\\s*=\\s*${NUM}`, 'g')
-  for (const m of text.matchAll(mul)) {
-    const product = num(m[1]!, m[2]) * num(m[3]!, m[4])
-    const claimed = num(m[5]!, m[6])
-    if (Math.abs(product - claimed) / product > 0.1) errors.push(`"${m[0]}" but the product is ${product}`)
+  // Match the entire left side, including any divisions before the final multiplication.
+  const product = new RegExp(String.raw`(${NUM}(?:\s*[×÷/]\s*${NUM})*)\s*×\s*${NUM}\s*=\s*${NUM}`, 'g')
+  for (const m of text.matchAll(product)) {
+    const [expression, result] = m[0].split('=')
+    let actual = 1
+    for (const operand of expression!.matchAll(new RegExp(String.raw`([×÷/]?)\s*${NUM}`, 'g'))) {
+      const value = num(operand[2]!, operand[3])
+      actual = operand[1] === '÷' || operand[1] === '/' ? actual / value : actual * value
+    }
+    const claim = new RegExp(NUM).exec(result!)!
+    const claimed = num(claim[1]!, claim[2])
+    if (Math.abs(actual - claimed) / actual > 0.1) errors.push(`"${m[0]}" but the product is ${actual}`)
   }
   return errors
 }
@@ -63,6 +71,18 @@ describe('content arithmetic', () => {
     expect(arithmeticErrors('2.8M reads/day ÷ 86,400 ≈ 28')).toHaveLength(1)
     expect(arithmeticErrors('50M × 40 = 2B/day')).toHaveLength(0)
     expect(arithmeticErrors('40M × 6 = 300M')).toHaveLength(1)
+  })
+
+  it('evaluates chained multiplication and division without treating KB as thousand', () => {
+    expect(arithmeticErrors('16 × 16 × 4,000 = 1,024,000 requests')).toHaveLength(0)
+    expect(arithmeticErrors('16 × 16 × 4,000 = 64,000 requests')).toHaveLength(1)
+    expect(arithmeticErrors('12,000 ÷ 1,000 × 0.5 = 6 expected bugs')).toHaveLength(0)
+    expect(arithmeticErrors('12,000 ÷ 1,000 × 0.5 = 12 expected bugs')).toHaveLength(1)
+    expect(arithmeticErrors('3 × 200 × 50 = 30,000 series')).toHaveLength(0)
+    expect(arithmeticErrors('5,000 ÷ 250 × 1.2 = 24 replicas')).toHaveLength(0)
+    expect(arithmeticErrors('5,000 ÷ 250 × 1.2 = 20 replicas')).toHaveLength(1)
+    expect(arithmeticErrors('500 × 2 = 1,000 KB')).toHaveLength(0)
+    expect(arithmeticErrors('500 × 2 = 1 KB')).toHaveLength(1)
   })
 
   it('every worked answer and explanation agrees with its own numbers', () => {

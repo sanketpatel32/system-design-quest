@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
+import { rememberSection } from '../content/sections'
+import { Link, useLocation } from 'react-router-dom'
 import { useGameStore, useLevel, useStreak } from '../stores/gameStore'
 import { BADGE_LABELS } from '../lib/progression/badges'
 import { IconBadge, IconFlame, IconGem, NavIcon } from './icons/HudIcons'
@@ -34,11 +35,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
     if (xp > prevXp.current) setSparkle((k) => k + 1)
     prevXp.current = xp
   }, [xp])
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
+  const activeTab = nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.to
+    ?? (/^\/(s|topic|quiz|boss|play)\b/.test(pathname) ? '/' : null)
   const inQuiz = pathname.startsWith('/quiz/') || pathname === '/play'
   const currentSection = useCurrentSection()
   // Tab title names the page and the section: "Quiz: TLS handshake · Networking Quest"
   useEffect(() => {
+    if (currentSection) rememberSection(currentSection)
     document.title = pageTitle(pathname, currentSection)
   }, [currentSection, pathname])
   // The XP popover closes on Escape or a click outside it
@@ -54,8 +58,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
     return () => {
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onDown)
+      setHudOpen(false)
     }
-  }, [hudOpen])
+  }, [hudOpen, key])
 
   // The in-app setting applies the same rules as the OS-level prefers-reduced-motion
   useEffect(() => {
@@ -68,15 +73,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="flex"><SectionSwitcher variant="sidebar" /></div>
         <nav className="mt-4 flex flex-col gap-1.5" aria-label="Main">
           {nav.map((item) => (
-            <NavLink
+            <Link
               key={item.to}
               to={item.to}
-              end={item.to === '/'}
-              className={({ isActive }) => `nav-link ${isActive ? 'nav-link-active' : ''}`}
+              aria-current={item.to === activeTab ? 'page' : undefined}
+              className={`nav-link ${activeTab === item.to ? 'nav-link-active' : ''}`}
             >
               <NavIcon name={item.icon} size={30} />
               {item.label}
-            </NavLink>
+            </Link>
           ))}
         </nav>
       </aside>
@@ -115,7 +120,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               )}
             </button>
             {hudOpen && (
-              <div id="hud-explainer" className="panel anim-pop absolute right-0 top-full mt-2 w-80 p-4 text-[0.9375rem] z-50 space-y-3">
+              <div id="hud-explainer" className="panel anim-pop absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain p-4 text-[0.9375rem] z-50 space-y-3">
                 <div>
                   <div className="flex justify-between font-extrabold"><span>Level {level}</span><span className="text-dim tabular-nums">{xp % 500}/500</span></div>
                   <div className="xp-track mt-1.5">
@@ -123,8 +128,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
                 <p className="text-dim">XP comes from clearing quizzes and boss fights. Every 500 XP is a level.</p>
-                <p><span className="font-extrabold">{streak}-day streak.</span> <span className="text-dim">Days in a row you studied; any quiz, quick play or review counts.</span></p>
-                <p data-testid="hud-goal"><span className="font-extrabold tabular-nums">{practice.goal ? `${Math.min(todayCount(practice), practice.goal)} of ${practice.goal} questions today.` : `${todayCount(practice)} answered today.`}</span> <span className="text-dim">{practice.goal ? 'Your daily goal; change it in Settings.' : 'No daily goal set.'}</span></p>
+                <p><span className="font-extrabold">{streak}-day streak.</span> <span className="text-dim">Answer a quiz question, play a round or review a card each day to keep it going.</span></p>
+                <p data-testid="hud-goal"><span className="font-extrabold tabular-nums">{todayCount(practice)} answered today.</span> <span className="text-dim">{practice.goal ? `Daily goal of ${practice.goal}. Change it in Settings.` : 'No daily goal set.'}</span></p>
                 {badges.length > 0 && (
                   <p><span className="font-extrabold">Badges:</span> <span className="text-dim">{badges.map((b) => BADGE_LABELS[b as keyof typeof BADGE_LABELS] ?? b).join(', ')}</span></p>
                 )}
@@ -147,10 +152,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <GoalToast />
       <nav className={`tabbar lg:hidden ${inQuiz ? 'hidden' : ''}`} aria-label="Main">
         {nav.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) => `tab ${isActive ? 'tab-active' : ''}`}>
+          <Link key={item.to} to={item.to} aria-current={item.to === activeTab ? 'page' : undefined} className={`tab ${activeTab === item.to ? 'tab-active' : ''}`}>
             <span className="tab-icon"><NavIcon name={item.icon} size={24} /></span>
             <span className="short:sr-only">{item.label === 'Cheat sheet' ? 'Sheet' : item.label}</span>
-          </NavLink>
+          </Link>
         ))}
       </nav>
       <HelpShortcuts />

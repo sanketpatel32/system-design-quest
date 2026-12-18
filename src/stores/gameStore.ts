@@ -1,3 +1,4 @@
+import { initialSrs, scheduleNext, type SrsRating } from '../lib/srs/scheduler'
 import { create } from 'zustand'
 import { topicsById } from '../content/catalog'
 import { badgeAfterStreak, badgesAfterTopicClear } from '../lib/progression/badges'
@@ -32,7 +33,7 @@ interface GameStore extends PersistedState {
   importProgress: (json: string) => Promise<void>
   resetProgress: () => Promise<void>
   upsertInterview: (session: PersistedState['interviews'][number]) => void
-  rateFlashcard: (topicId: number, flashcardId: string, rating: 'again' | 'hard' | 'good' | 'easy') => void // triggers activity
+  rateFlashcard: (topicId: number, flashcardId: string, rating: SrsRating) => string
 }
 
 function attemptKey(topicId: number) {
@@ -279,9 +280,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     void saveState(get())
   },
 
-  rateFlashcard(_topicId, _flashcardId, _rating) {
-    get().recordActivity()
-    void saveState(get())
+  rateFlashcard(topicId, flashcardId, rating) {
+    const { srs } = get()
+    const previous = srs.find((card) => card.topicId === topicId && card.flashcardId === flashcardId)
+    const now = new Date()
+    const next = scheduleNext(previous ?? initialSrs(), rating, now)
+    const history = [...(previous?.history ?? []), { at: now.toISOString(), rating }]
+    set({ srs: [...srs.filter((card) => card !== previous), { topicId, flashcardId, ...next, history }] })
+    get().markActive()
+    return next.dueAt
   },
 }))
 

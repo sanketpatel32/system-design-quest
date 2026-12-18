@@ -173,6 +173,7 @@ test('phone held sideways: header scrolls away and the tab bar is icon-only but 
 test('phone header controls are full-size tap targets', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/s/system-design')
+  await expect(page.getByTestId('app-header')).toBeVisible()
   expect(await smallTargets(page, '[data-testid=app-header]')).toEqual([])
 })
 

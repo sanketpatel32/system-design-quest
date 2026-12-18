@@ -1,3 +1,4 @@
+import { seed } from './helpers'
 import { expect, test } from '@playwright/test'
 
 test('map to lesson navigation', async ({ page }) => {
@@ -106,11 +107,17 @@ test('boss canvas submit shows score breakdown', async ({ page }) => {
   await expect(page.getByText(/Score:/i)).toBeVisible({ timeout: 15000 })
 })
 
-test('revision rating schedules next due date', async ({ page }) => {
+test('revision rating schedules the next due date and survives a reload', async ({ page }) => {
+  await seed(page, { extra: { lessonProgress: { 1: { card: 2, viewed: true } } } })
   await page.goto('/revision')
+  const first = page.locator('.panel p.font-display').first()
+  const front = await first.innerText()
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: /^Good/ }).click()
-  await expect(page.getByText(/Next due|Queue empty|Topic/i).first()).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Next due')
+  await page.reload()
+  await expect(first).toBeVisible()
+  await expect(first).not.toHaveText(front)
 })
 
 test('interview reload preserves timer and notes draft', async ({ page }) => {

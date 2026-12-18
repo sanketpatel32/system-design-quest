@@ -12,7 +12,7 @@ import { TopicPage } from './pages/TopicPage'
 import { useGameStore } from './stores/gameStore'
 import { SectionsPage } from './pages/SectionsPage'
 import { PlayPage } from './pages/PlayPage'
-import { isSectionId, rememberSection } from './content/sections'
+import { isSectionId } from './content/sections'
 
 import { Mascot } from './components/art/Mascot'
 
@@ -30,18 +30,17 @@ function NotFound() {
 
 /** A new page starts at the top (Back keeps the browser's restored position). Runs before the map's own scroll-to-node effect. */
 function ScrollToTop() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const nav = useNavigationType()
   useLayoutEffect(() => {
     if (nav !== 'POP') window.scrollTo(0, 0)
-  }, [pathname, nav])
+  }, [pathname, search, nav])
   return null
 }
 
 /** /s/:section, one map per section */
 function SectionMap() {
   const { section } = useParams()
-  useEffect(() => { if (isSectionId(section)) rememberSection(section) }, [section])
   if (!isSectionId(section)) return <NotFound />
   return <WorldMap key={section} sectionId={section} />
 }

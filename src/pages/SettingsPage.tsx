@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { parseImportedJson } from '../lib/storage/migrate'
 import { Mascot } from '../components/art/Mascot'
 import { PageHero } from '../components/ui/PageHero'
 import { SaveWhere } from '../components/SaveWhere'
@@ -29,18 +30,37 @@ export function SettingsPage() {
   const resetProgress = useGameStore((s) => s.resetProgress)
   const [importText, setImportText] = useState('')
   const [notice, setNotice] = useState<Notice>(null)
+  const [backup, setBackup] = useState<{ text: string; xp: number; cleared: number } | null>(null)
+  const [resetDone, setResetDone] = useState(false)
+  const restoreRef = useRef<HTMLDialogElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [notice])
+
+  const previewBackup = (text: string) => {
+    setNotice(null)
+    try {
+      const data = parseImportedJson(text)
+      const cleared = Object.values(data.topicProgress).filter((t) => t.completed).length
+      setBackup({ text, xp: data.xp, cleared })
+      restoreRef.current?.showModal()
+    } catch {
+      setNotice({ tone: 'error', text: 'This backup is invalid or unsupported. Check the file or paste the full backup text. Your progress is unchanged.' })
+    }
+  }
+
   const restoreFile = async (file: File | undefined) => {
     if (!file) return
-    try {
-      await importProgress(await file.text())
-      setNotice({ tone: 'ok', text: `Restored progress from ${file.name}.` })
-    } catch {
-      setNotice({ tone: 'error', text: 'That file is not a DesignQuest backup. Nothing was changed.' })
-    }
     if (fileRef.current) fileRef.current.value = ''
+    try {
+      previewBackup(await file.text())
+    } catch {
+      setNotice({ tone: 'error', text: 'Couldn’t read that file. Choose a different backup.' })
+    }
   }
 
   const copy = async () => {
@@ -63,12 +83,16 @@ export function SettingsPage() {
   }
 
   const doImport = async () => {
+    if (!backup) return
     try {
-      await importProgress(importText)
+      await importProgress(backup.text)
+      setResetDone(false)
       setImportText('')
-      setNotice({ tone: 'ok', text: 'Progress imported.' })
+      setNotice({ tone: 'ok', text: 'Progress restored.' })
     } catch {
-      setNotice({ tone: 'error', text: 'That does not look like a System Design Quest export. Nothing was changed.' })
+      setNotice({ tone: 'error', text: 'Couldn’t restore this backup. Try again.' })
+    } finally {
+      restoreRef.current?.close()
     }
   }
 
@@ -79,12 +103,6 @@ export function SettingsPage() {
         {c.text}
       </PageHero>
       )}</SaveWhere>
-
-      {notice && (
-        <p className={`feedback ${notice.tone === 'ok' ? 'feedback-ok' : 'feedback-miss'} text-sm`} role={notice.tone === 'ok' ? 'status' : 'alert'}>
-          {notice.text}
-        </p>
-      )}
 
       <section className="panel px-5 py-2" aria-labelledby="prefs">
         <h2 id="prefs" className="sr-only">Preferences</h2>
@@ -104,7 +122,7 @@ export function SettingsPage() {
 
       <section className="panel p-5 space-y-3" aria-labelledby="goal" data-testid="settings-goal">
         <h2 id="goal" className="font-display text-lg font-bold text-chalk">Daily goal</h2>
-        <p className="text-sm text-dim">Questions a day across quizzes, quick play and review. It only sets the ring on home; nothing is locked if you miss it.</p>
+        <p className="text-sm text-dim">Quiz answers, quick play and reviews count toward your daily goal. You can change it anytime.</p>
         <div className="flex flex-wrap gap-2">
           <GoalPicker goal={practice.goal} onPick={setGoal} />
           <button type="button" className={`play-pill ${practice.goal === 0 ? 'play-pill-on' : ''}`} aria-pressed={practice.goal === 0} onClick={() => setGoal(0)} data-testid="goal-0">No goal</button>
@@ -113,7 +131,7 @@ export function SettingsPage() {
 
       <section className="panel p-5 space-y-3" aria-labelledby="backup">
         <h2 id="backup" className="font-display text-lg font-bold text-chalk">Back up or move your progress</h2>
-        <p className="text-sm text-dim">A backup is a small .json file. Restoring one replaces the progress in this browser.</p>
+        <p className="text-sm text-dim">Save your lessons, XP, flashcards and drafts as a JSON file. Your daily goal and quick play history stay on this device.</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-cta" onClick={download}>Download backup</button>
           <button type="button" className="btn-quiet" onClick={() => fileRef.current?.click()}>Restore from file</button>
@@ -121,13 +139,13 @@ export function SettingsPage() {
             ref={fileRef}
             type="file"
             accept="application/json,.json"
-            className="sr-only"
+            hidden
             aria-label="Backup file to restore"
             onChange={(e) => restoreFile(e.target.files?.[0])}
           />
         </div>
         <details className="pt-1">
-          <summary className="flex min-h-[44px] cursor-pointer items-center text-sm text-dim">Move between devices by copy and paste instead</summary>
+          <summary className="min-h-[44px] cursor-pointer py-3 text-sm font-extrabold text-teal">Use copy and paste instead</summary>
           <div className="mt-3 space-y-2">
             <button type="button" className="btn-quiet" onClick={copy}>Copy backup text</button>
             <label htmlFor="import-json" className="block text-sm text-dim">Paste backup text to restore it</label>
@@ -135,13 +153,29 @@ export function SettingsPage() {
               id="import-json"
               className="field w-full h-24 font-mono text-xs"
               value={importText}
-              onChange={(e) => setImportText(e.target.value)}
+              onChange={(e) => { setImportText(e.target.value); setNotice(null) }}
             />
-            <button type="button" className="btn-quiet" disabled={!importText.trim()} onClick={doImport}>
+            <button type="button" className="btn-quiet" disabled={!importText.trim()} onClick={() => previewBackup(importText)}>
               Restore backup
             </button>
           </div>
         </details>
+        {notice && (
+          <p ref={noticeRef} className={`scroll-mt-20 feedback ${notice.tone === 'ok' ? 'feedback-ok' : 'feedback-miss'} text-sm`} role={notice.tone === 'ok' ? 'status' : 'alert'}>
+            {notice.text}
+          </p>
+        )}
+        <dialog ref={restoreRef} className="confirm-dialog" aria-labelledby="restore-title" aria-describedby="restore-details" onClose={() => setBackup(null)}>
+          <h3 id="restore-title" className="font-display text-2xl text-chalk">Replace your progress?</h3>
+          <p id="restore-details" className="my-4 text-chalk">
+            This backup contains <strong>{backup?.xp} XP</strong> and {backup?.cleared} cleared {backup?.cleared === 1 ? 'topic' : 'topics'}.
+            Restoring it will replace your current progress and drafts. You can’t undo this.
+          </p>
+          <div className="flex flex-col gap-3">
+            <button type="button" className="btn-quiet" autoFocus onClick={() => restoreRef.current?.close()}>Cancel</button>
+            <button type="button" className="btn-danger" onClick={doImport}>Replace progress</button>
+          </div>
+        </dialog>
       </section>
 
       <section className="panel p-5 space-y-2 border-wrong-edge-soft" aria-labelledby="danger">
@@ -150,6 +184,7 @@ export function SettingsPage() {
         <button type="button" className="btn-danger" onClick={() => dialogRef.current?.showModal()}>
           Reset all progress
         </button>
+        {resetDone && <p className="feedback feedback-ok text-sm" role="status">Progress reset. You can start again from Learn.</p>}
         <dialog ref={dialogRef} className="confirm-dialog" aria-labelledby="reset-title">
           <Mascot mood="sad" size={90} className="mx-auto" />
           <h3 id="reset-title" className="font-display text-2xl text-chalk text-center mt-1">Reset all progress?</h3>
@@ -162,7 +197,8 @@ export function SettingsPage() {
               onClick={async () => {
                 await resetProgress()
                 dialogRef.current?.close()
-                setNotice({ tone: 'ok', text: 'Progress reset. Launchpad is open again.' })
+                setNotice(null)
+                setResetDone(true)
               }}
             >
               Yes, reset everything

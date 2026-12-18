@@ -7,6 +7,18 @@ const kolkataDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolk
 const setPractice = (page: Page, v: Record<string, unknown>) =>
   page.evaluate((v) => localStorage.setItem('sdq-practice-v1', JSON.stringify({ goal: 10, days: {}, mistakes: [], last: null, welcomeDone: true, goalCelebrated: null, ...v })), v)
 
+test('a failed catalog request can be retried without leaving an empty course', async ({ page }) => {
+  await page.route(/\/src\/content\/generated\/topics\.json(?:\?.*)?$/, async (route) => {
+    await route.fulfill({ status: 503 })
+  }, { times: 1 })
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toContainText('load your lessons')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('list', { name: 'Sections' }).getByRole('listitem')).toHaveCount(8)
+  await page.getByTestId('welcome-try').click()
+  await expect(page.getByText(/^Question 1 of 3/)).toBeVisible()
+})
+
 test('first visit: welcome card, goal picker and a 3-question warm-up with a shareable result', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/')
@@ -30,7 +42,7 @@ test('first visit: welcome card, goal picker and a 3-question warm-up with a sha
   await page.getByTestId('share-btn').click()
   await expect(page.getByTestId('share-status')).toContainText('Copied')
   const clip = await page.evaluate(() => navigator.clipboard.readText())
-  expect(clip).toMatch(/System Design Quest · Warm-up\n[🟩🟥]{3} \d\/3\n/u)
+  expect(clip).toMatch(/System Design Quest · Warm-up\r?\n[🟩🟥]{3} \d\/3\r?\n/u)
 
   // Back home: the welcome is gone, today's goal shows 3 of 5, and quick play kept the streak alive
   await page.goto('/')
@@ -40,14 +52,40 @@ test('first visit: welcome card, goal picker and a 3-question warm-up with a sha
   await expect(page.getByTestId('hud-streak')).toContainText('1')
 })
 
-test('welcome is optional: "Not now" hides it and nothing is locked', async ({ page }) => {
+test('skipping the intro focuses the sections and leaves the review queue clear', async ({ page }) => {
   await page.goto('/')
   await page.getByTestId('welcome-dismiss').click()
   await expect(page.getByTestId('welcome')).toHaveCount(0)
   await expect(page.getByTestId('today')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Choose a section' })).toBeFocused()
+  await expect(page.getByTestId('today-review')).toContainText('Review is clear')
   await page.reload()
   await expect(page.getByTestId('welcome')).toHaveCount(0)
   await expect(page.getByTestId('section-card-system-design')).toBeVisible()
+})
+
+test('phone warm-up starts each question at the top, and Enter follows the exit link', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/play?warmup=1')
+  await page.getByRole('radio').first().check()
+  await page.getByRole('button', { name: 'Submit' }).click()
+  await page.getByTestId('feedback-sheet').waitFor()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText(/^Question 2 of/)).toBeInViewport()
+  await page.getByRole('link', { name: 'Leave quick play' }).press('Enter')
+  await expect(page.getByTestId('today-count')).toHaveText('1 of 10 today')
+})
+
+test('map search shows an empty state and restores the path when cleared', async ({ page }) => {
+  await page.goto('/s/frontend')
+  const search = page.getByRole('searchbox')
+  await search.fill('zzzzzzzz')
+  await expect(page.getByRole('heading', { name: 'No matching topics' })).toBeVisible()
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
+  await expect(page.getByTestId('fundamentals-path')).toBeVisible()
 })
 
 test('home Continue opens the topic you were last in, and the map agrees', async ({ page }) => {

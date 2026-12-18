@@ -13,9 +13,11 @@ export function migrateState(raw: unknown): PersistedState {
     return defaultPersistedState()
   }
 
-  let state: PersistedState = {
-    ...defaultPersistedState(),
-    ...raw,
+  // Store data only. Zustand actions cannot be cloned into IndexedDB or restored from a backup.
+  const defaults = defaultPersistedState()
+  const state: PersistedState = {
+    ...defaults,
+    ...Object.fromEntries(Object.keys(defaults).filter((key) => Object.hasOwn(raw, key)).map((key) => [key, raw[key]])),
     version: typeof raw.version === 'number' ? raw.version : 0,
   } as PersistedState
 
@@ -54,10 +56,22 @@ export function migrateState(raw: unknown): PersistedState {
 }
 
 export function parseImportedJson(text: string): PersistedState {
-  try {
-    const parsed = JSON.parse(text) as unknown
-    return migrateState(parsed)
-  } catch {
-    return defaultPersistedState()
+  const raw: unknown = JSON.parse(text)
+  if (!isRecord(raw) || typeof raw.version !== 'number' || !Number.isInteger(raw.version)
+    || raw.version < 1 || raw.version > STORAGE_VERSION || typeof raw.xp !== 'number'
+    || !Number.isFinite(raw.xp) || raw.xp < 0 || !isRecord(raw.topicProgress)) {
+    throw new Error('Unrecognized progress backup')
   }
+  const state = migrateState(raw)
+  if (!Object.values(state.topicProgress).every((t) => isRecord(t) && typeof t.completed === 'boolean')
+    || !Array.isArray(state.badges) || !state.badges.every((badge) => typeof badge === 'string')
+    || !isRecord(state.streak) || !Array.isArray(state.streak.history)
+    || !isRecord(state.preferences) || !isRecord(state.bossProgress)
+    || !isRecord(state.quizAttempts) || !Object.values(state.quizAttempts).every((q) => isRecord(q) && isRecord(q.answers) && isRecord(q.results))
+    || !Object.values(state.lessonProgress).every((lesson) => isRecord(lesson) && Number.isInteger(lesson.card))
+    || !Array.isArray(state.interviews) || !state.interviews.every(isRecord)
+    || !Array.isArray(state.srs) || !state.srs.every((card) => isRecord(card) && typeof card.dueAt === 'string' && Array.isArray(card.history))) {
+    throw new Error('Invalid progress data')
+  }
+  return state
 }

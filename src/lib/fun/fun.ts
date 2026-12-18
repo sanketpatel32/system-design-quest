@@ -33,14 +33,12 @@ export function bestRun(results: boolean[]) {
 }
 
 const RIGHT = ['Nice one.', 'Spot on.', 'Clean.', 'You’ve got it.', 'Exactly right.', 'Sharp.']
-const WRONG = ['Close. Read the why, it sticks better next time.', 'Good miss: now you know the trap.', 'Not quite. This one fools a lot of people.', 'Shake it off, next one.']
 
 /** Byte's one-line reaction after a submit; combo is the run length including this answer */
 export function byteReaction(correct: boolean, combo: number, key: string) {
   if (correct && combo >= 5) return `${combo} in a row. You’re on fire.`
   if (correct && combo >= 3) return `${combo} in a row!`
-  const pool = correct ? RIGHT : WRONG
-  return pool[Math.floor(rng(key)() * pool.length)]!
+  return correct ? RIGHT[Math.floor(rng(key)() * RIGHT.length)]! : ''
 }
 
 /** Questions in a quick-play round */

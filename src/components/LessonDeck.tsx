@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Interactive, LessonCard } from '../content/types'
 import { InteractiveBlock } from './InteractiveBlock'
@@ -24,6 +24,7 @@ export function LessonDeck({
   interactive,
   accent = 'var(--color-amber)',
   finalAction,
+  finalHint,
   skipAction,
   recap = false,
   initialIndex = 0,
@@ -33,6 +34,7 @@ export function LessonDeck({
   accent?: string
   /** Rendered instead of the Next button on the last card */
   finalAction?: ReactNode
+  finalHint?: string
   /** Always-available shortcut past the cards (e.g. Skip to quiz); hidden on the last card, where finalAction shows */
   skipAction?: ReactNode
   /** On the last card, list what the lesson covered before the quiz */
@@ -47,6 +49,15 @@ export function LessonDeck({
     ? [...baseCards, { id: 'try-it', kind: 'text', title: interactive.title, body: '', accent: interactive.kind === 'slider' ? 'Try it' : interactive.kind === 'tradeoff' ? 'Your call' : 'Predict' }]
     : baseCards
   const [index, setIndex] = useState(() => Math.min(Math.max(0, initialIndex), Math.max(0, cards.length - 1)))
+  const deck = useRef<HTMLDivElement>(null)
+  const previousIndex = useRef(index)
+  useLayoutEffect(() => {
+    const el = deck.current
+    if (el && previousIndex.current !== index && el.getBoundingClientRect().top < parseFloat(getComputedStyle(el).scrollMarginTop)) {
+      el.scrollIntoView({ block: 'start' })
+    }
+    previousIndex.current = index
+  }, [index])
   useEffect(() => {
     onIndexChange?.(index)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,7 +71,8 @@ export function LessonDeck({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || t.isContentEditable ||
+          t.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="tablist"]')) return
       if (e.key === 'ArrowRight') next()
       if (e.key === 'ArrowLeft') prev()
     }
@@ -71,13 +83,13 @@ export function LessonDeck({
   if (!card) return <p className="text-[var(--color-muted)]">No lesson cards.</p>
 
   return (
-    <div className="panel" style={{ ['--accent' as string]: accent }}>
+    <div ref={deck} className="panel scroll-mt-20 short:scroll-mt-2" style={{ ['--accent' as string]: accent }}>
       <div className="p-5 sm:p-7">
-        <div className="flex justify-between items-center gap-4 mb-3">
+        <div className="flex flex-wrap justify-between items-center gap-x-3 mb-1">
           <span className="text-sm font-extrabold text-dim tabular-nums" aria-live="polite">
             Card {index + 1} of {cards.length}
           </span>
-          <span className="flex items-center gap-3">
+          <span className="flex flex-wrap items-center gap-x-3">
             {card.accent && (
               <span className="text-xs font-extrabold rounded-full px-3 py-1" style={{ color: accent, border: `2px solid ${accent}` }}>
                 {card.accent}
@@ -87,7 +99,7 @@ export function LessonDeck({
           </span>
         </div>
         {/* Each dot is a 44px-tall tap target around a slim bar; the negative margin keeps the visual spacing */}
-        <div className="flex gap-1.5 -mt-4 mb-2">
+        <div className="flex gap-1.5 mb-2">
           {cards.map((_, i) => (
             <button
               key={i}
@@ -150,9 +162,9 @@ export function LessonDeck({
             </ul>
           </div>
         )}
-        {index === cards.length - 1 && finalAction && (
+        {index === cards.length - 1 && finalHint && (
           <div className="mt-6">
-            <MascotSays mood="happy" size={72}>You’ve got this! 70% clears it, and running out of hearts never ends the quiz.</MascotSays>
+            <MascotSays mood="happy" size={72}>{finalHint}</MascotSays>
           </div>
         )}
         <div className="flex gap-3 mt-6 border-t-2 border-[var(--color-rail)] pt-5">

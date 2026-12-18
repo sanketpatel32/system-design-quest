@@ -267,7 +267,20 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
   const [result, setResult] = useState<ReturnType<typeof gradeQuestion> | null>(null)
   const submitted = locked || result !== null
   const shown: { correct: boolean; feedback: string } | null =
-    result ?? (reveal ? { correct: reveal.correct, feedback: reveal.correct ? 'You answered this one correctly.' : 'You missed this one; the right answer is marked.' } : null)
+    result ?? (reveal ? {
+      correct: reveal.correct,
+      feedback: !reveal.correct && initialAnswer != null ? gradeQuestion(question, initialAnswer).feedback : '',
+    } : null)
+  const correction = question.type === 'drag_order' && shown && !shown.correct && (
+    <div className="rounded-2xl border border-right-edge bg-right-wash p-3">
+      <p className="text-sm font-semibold text-[var(--color-clear)] mb-1.5">{question.alternativeOrders?.length ? 'One correct sequence' : 'Correct sequence'}</p>
+      <ol className="list-decimal pl-5 text-sm text-chalk space-y-0.5">
+        {question.correctOrder.map((id) => (
+          <li key={id}>{question.items.find((i) => i.id === id)?.label}</li>
+        ))}
+      </ol>
+    </div>
+  )
   const orderUntouched = question.type === 'drag_order' && !(Array.isArray(answer) && answer.length === question.items.length)
   // An untouched reorder list is a blank answer: Submit stays disabled, so it can never cost a heart
   const pending = orderUntouched ? 'Move at least one step to set your order.' : incompleteReason(question, answer)
@@ -291,7 +304,8 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
     if (!hotkeys || question.type !== 'multiple_choice' || submitted) return
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return
+      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || t.isContentEditable ||
+          t.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return
       const n = Number(e.key)
       if (n >= 1 && n <= 4) {
         const choice = shownChoices[n - 1]
@@ -299,7 +313,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
         e.preventDefault()
         setAnswer([choice.id])
       }
-      if (e.key === 'Enter' && !e.repeat) {
+      if (e.key === 'Enter' && !e.repeat && !t.closest('button, a, summary')) {
         e.preventDefault()
         submit()
       }
@@ -316,7 +330,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
           {total ? ` of ${total}` : ''} · {TYPE_LABEL[question.type]}
         </p>
       )}
-      <p className={`font-display text-chalk leading-snug ${sheet ? 'text-2xl short:text-lg' : 'text-lg'}`}>{question.prompt}</p>
+      <p className={`font-display text-chalk leading-snug [overflow-wrap:anywhere] ${sheet ? 'text-xl sm:text-2xl short:text-lg' : 'text-lg'}`}>{question.prompt}</p>
       {question.type === 'multiple_choice' && (
         <div className="space-y-2">
           {shownChoices.map((c, idx) => {
@@ -368,16 +382,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
           onChange={setAnswer}
         />
       )}
-      {question.type === 'drag_order' && shown && !shown.correct && (
-        <div className="rounded-2xl border border-right-edge bg-right-wash p-3">
-          <p className="text-sm font-semibold text-[var(--color-clear)] mb-1.5">{question.alternativeOrders?.length ? 'One correct sequence' : 'Correct sequence'}</p>
-          <ol className="list-decimal pl-5 text-sm text-chalk space-y-0.5">
-            {question.correctOrder.map((id) => (
-              <li key={id}>{question.items.find((i) => i.id === id)?.label}</li>
-            ))}
-          </ol>
-        </div>
-      )}
+      {!sheet && correction}
       {question.type === 'estimation' && (
         <div className="space-y-3">
           <label className="block">
@@ -507,9 +512,9 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
       )}
       {!submitted && sheet && (
         <div className="quizbar">
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-4 short:py-2">
-            <span className="text-sm font-bold text-dim">{pending ?? 'Ready when you are.'}</span>
-            <button type="button" onClick={submit} className="btn-cta min-w-[160px]" disabled={pending !== null}>
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4 short:py-2">
+            <span className="min-w-0 text-sm font-bold text-dim">{pending ?? 'Ready when you are.'}</span>
+            <button type="button" onClick={submit} className="btn-cta shrink-0 sm:min-w-[160px]" disabled={pending !== null}>
               Submit
             </button>
           </div>
@@ -521,7 +526,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
             <FeedbackMark ok={shown.correct} />
             {shown.correct ? 'Correct' : 'Not this time'}
           </p>
-          <p className="text-sm mt-1">{shown.feedback}</p>
+          {shown.feedback && shown.feedback !== 'Correct.' && <p className="text-sm mt-1">{shown.feedback}</p>}
         </div>
       )}
       {submitted && !sheet && (
@@ -534,31 +539,31 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
       {shown && sheet && (
         <>
           <div aria-hidden className="h-72" />
-          <div className={`sheet ${shown.correct ? 'sheet-ok' : 'sheet-miss'}`} role="status" data-testid="feedback-sheet">
-            <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5 sm:flex-row sm:items-end">
-              <div className="flex min-w-0 flex-1 gap-3">
-                <Mascot mood={shown.correct ? 'happy' : 'sad'} size={76} className={`shrink-0 ${shown.correct ? 'anim-pop' : 'anim-wiggle'}`} />
-                <div className="min-w-0">
+          <div className={`sheet overscroll-contain ${shown.correct ? 'sheet-ok' : 'sheet-miss'}`} role="status" data-testid="feedback-sheet">
+            <div className="mx-auto flex max-h-[inherit] max-w-3xl flex-col sm:flex-row sm:items-end">
+              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-2 sm:max-h-[inherit] sm:py-5" tabIndex={0} role="region" aria-label="Answer explanation">
+                <div className="flex items-center gap-2">
                   <p className="sheet-title flex items-center gap-2">
                     <FeedbackMark ok={shown.correct} />
                     {shown.correct ? 'Correct' : 'Not this time'}
                   </p>
-                  {result && sheet.reaction && <p className="text-sm font-extrabold" data-testid="byte-reaction">{sheet.reaction}</p>}
-                  {!/^correct\.?$/i.test(shown.feedback.trim()) && <p className="font-bold">{shown.feedback}</p>}
-                  <p className="mt-1 text-[0.9375rem] leading-relaxed text-chalk">
-                    <span className="font-extrabold">Why: </span>
-                    {question.explanation}
-                  </p>
+                  {result && sheet.reaction && <span className="text-sm font-extrabold" data-testid="byte-reaction">{sheet.reaction}</span>}
+                  <Mascot mood={shown.correct ? 'happy' : 'sad'} size={44} className={`ml-auto shrink-0 short:hidden ${shown.correct ? 'anim-pop' : 'anim-wiggle'}`} />
+                </div>
+                <div className="mt-1 space-y-2 [overflow-wrap:anywhere]">
+                  {shown.feedback && shown.feedback !== 'Correct.' && <p className="font-extrabold">{shown.feedback}</p>}
+                  {correction}
+                  <p className="text-[0.9375rem] leading-relaxed text-chalk"><strong>Why: </strong>{question.explanation}</p>
                   <WhyNotOthers question={question} />
                 </div>
               </div>
-              <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+              <div className="flex shrink-0 flex-col items-stretch gap-1 px-4 pt-2 pb-3 sm:max-w-[40%] sm:py-5">
                 <button
                   type="button"
                   autoFocus
                   // A held-down Enter (auto-repeat) must not skip straight past the feedback
                   onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault() }}
-                  className={`${shown.correct ? 'btn-cta' : 'btn-danger'} min-w-[180px]`}
+                  className="btn-cta min-w-[180px]"
                   onClick={sheet.onContinue}
                 >
                   {sheet.continueLabel}

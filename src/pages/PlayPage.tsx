@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { allTopics } from '../content/catalog'
 import { SECTIONS, isSectionId, sectionTopics, shortName } from '../content/sections'
@@ -38,6 +38,8 @@ export function PlayPage() {
   const [results, setResults] = useState<boolean[]>([])
   const [reaction, setReaction] = useState('')
 
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [step, seed])
+
   const restart = (next?: string) => {
     setSeed(newSeed())
     setStep(0)
@@ -55,7 +57,12 @@ export function PlayPage() {
   })()
   const item = round[Math.min(step, round.length - 1)]
 
-  if (!item) return <p className="py-10 text-center font-bold text-dim">No questions here yet.</p>
+  if (!item) return (
+    <div className="py-10 text-center">
+      <h1 className="font-display text-2xl">No questions available for this round</h1>
+      <Link to="/" className="btn-quiet mt-4">Back to learning</Link>
+    </div>
+  )
 
   return (
     <div className="mx-auto max-w-3xl pb-24">
@@ -117,6 +124,7 @@ export function PlayPage() {
               <>
                 <Link to={`/topic/${suggestedOrder('system-design')[0]?.slug ?? ''}`} className="btn-cta min-w-[220px]" data-testid="warmup-next">Start lesson 1</Link>
                 <button type="button" className="btn-quiet min-w-[220px]" onClick={() => { setParams({}, { replace: true }); restart() }}>Play a full round</button>
+                <Link to="/" className="btn-text text-teal">Choose a section</Link>
               </>
             ) : (
               <>

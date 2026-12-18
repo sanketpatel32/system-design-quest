@@ -33,8 +33,8 @@ export function MissedReview() {
         <Mascot mood="happy" size={120} className="mx-auto" />
         <p className="font-display text-2xl text-chalk mt-2">{queue.length ? `${right} of ${queue.length} right this time` : 'No missed questions due'}</p>
         <p className="font-bold text-dim mt-1">
-          {queue.length ? 'Right answers come back less often; misses come back tomorrow. ' : 'Questions you miss in quizzes and quick play come back here on later days. '}
-          {nextDue ? `${later.length} waiting; the next is due ${new Date(nextDue).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}.` : ''}
+          {queue.length ? 'Correct answers return less often. Missed questions return tomorrow. ' : 'Questions you miss in quizzes and quick play appear here the next day. '}
+          {nextDue ? `Next review · ${new Date(nextDue).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}.` : ''}
         </p>
         <Link to="/play" className="btn-quiet mt-4">Quick play</Link>
       </div>
@@ -45,7 +45,7 @@ export function MissedReview() {
     <div data-testid="missed-review">
       <p className="mb-2 text-sm font-extrabold text-dim">
         You missed this before · from <Link to={`/topic/${cur.topic.slug}`} className="text-teal hover:underline">{cur.topic.title}</Link>
-        {' · '}{cur.m.step + 1} of {MISTAKE_STEPS.length} to retire it
+        {' · '}{cur.m.step + 1} of {MISTAKE_STEPS.length} reviews
       </p>
       <QuestionRenderer
         key={`${cur.question.id}-${i}`}
@@ -53,7 +53,7 @@ export function MissedReview() {
         question={cur.question}
         number={i + 1}
         total={queue.length}
-        sheet={{ onContinue: () => { setI((x) => x + 1); setReaction('') }, continueLabel: i === queue.length - 1 ? 'Finish' : 'Next', reaction }}
+        sheet={{ onContinue: () => { setI((x) => x + 1); setReaction(''); window.scrollTo(0, 0) }, continueLabel: i === queue.length - 1 ? 'Finish' : 'Next', reaction }}
         onSubmit={(_, r) => {
           recordAnswer(cur.topic.id, cur.question.id, r.correct)
           markActive()

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { sectionOfTopic, sectionPath } from '../content/sections'
-import { allTopics, orderedTopicsInRegion } from '../content/catalog'
+import { suggestedOrder } from '../lib/fun/today'
+import { allTopics } from '../content/catalog'
 import { QuestionRenderer } from '../components/QuestionRenderer'
 import { HeartsHud } from '../components/ui/Hud'
 import { Mascot } from '../components/art/Mascot'
@@ -27,6 +28,7 @@ export function QuizPage() {
   const resetQuizAttempt = useGameStore((s) => s.resetQuizAttempt)
   const recordQuizAnswer = useGameStore((s) => s.recordQuizAnswer)
   const finishQuizIfReady = useGameStore((s) => s.finishQuizIfReady)
+  const xp = useGameStore((s) => s.xp)
   const alreadyCleared = useGameStore((s) => (topicId ? Boolean(s.topicProgress[topicId]?.completed) : false))
   const attempt = useGameStore((s) =>
     attemptKey ? s.quizAttempts[attemptKey] : undefined,
@@ -89,8 +91,9 @@ export function QuizPage() {
   const showResult = finished && (index === null || index >= total)
   const passed = allDone && correctCount >= need
 
-  const line = orderedTopicsInRegion(topic.region)
-  const next = line[line.findIndex((t) => t.id === topic.id) + 1]
+  const line = suggestedOrder(sectionOfTopic(topic.id))
+  const position = line.findIndex((t) => t.id === topic.id)
+  const next = position >= 0 ? line[position + 1] : undefined
 
   const claimProgress = () => {
     if (claimedRef.current) return
@@ -104,7 +107,9 @@ export function QuizPage() {
   }
 
   const retry = () => {
+    window.scrollTo(0, 0)
     resetQuizAttempt(topic.id)
+    setHeartsNudgeHidden(false)
     setIndex(0)
     setPractice(0)
     setClaim(null)
@@ -126,6 +131,7 @@ export function QuizPage() {
     return total
   })()
   const goNext = () => {
+    window.scrollTo(0, 0)
     setPractice(0)
     setIndex(answered ? nextOpen : current < total - 1 ? current + 1 : nextOpen)
   }
@@ -152,7 +158,7 @@ export function QuizPage() {
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 sm:mb-5 short:mb-1">
         <p className="text-sm font-extrabold" style={{ color: p.deep }}>{topic.title}</p>
-        <nav aria-label="Questions" className="-my-3 flex items-center gap-1">
+        <nav aria-label="Questions" className="-my-3 flex flex-wrap items-center gap-1">
           {topic.questions.map((x, i) => {
             const state = !(x.id in results) ? 'open' : results[x.id] ? 'right' : 'wrong'
             return (
@@ -187,7 +193,7 @@ export function QuizPage() {
               {correctCount}/{total} correct{bestCombo >= 2 ? ` · best run ${bestCombo} in a row` : ''}
             </p>
             <div className="mx-auto mt-6 grid max-w-md grid-cols-3 gap-3">
-              <StatTile label="Total XP" color="var(--color-gold)" deep="var(--color-gold-deep)" value={claim ? `+${claim.xpGained}` : 'Saved'} icon={<IconGem size={28} />} />
+              <StatTile label="Total XP" color="var(--color-gold)" deep="var(--color-gold-deep)" value={String(xp)} icon={<IconGem size={28} />} />
               <StatTile label="Accuracy" color="var(--color-hero)" deep="var(--color-hero-deep)" value={`${Math.round((correctCount / total) * 100)}%`} icon={<Target />} />
               <StatTile label="Streak" color="var(--color-flame)" deep="var(--color-flame-deep)" value={`${streak}`} icon={<IconFlame size={28} />} />
             </div>
@@ -195,14 +201,14 @@ export function QuizPage() {
               <div className="mt-6 space-y-3">
                 <p className="text-[1.0625rem] font-bold text-chalk">
                   {claim.xpGained > 0 ? `+${claim.xpGained} XP earned. ` : 'Already cleared before, so no new XP. '}
-                  {next ? `Up next: ${next.title}.` : 'Unit complete!'}
+                  {next ? `Up next · ${next.title}` : 'Choose another topic on the map.'}
                 </p>
                 {claim.newBadges.length > 0 && (
                   <p className="inline-flex items-center gap-2 rounded-2xl bg-gold-wash px-4 py-2 font-extrabold text-gold-deep">
                     <IconBadge /> New badge: {claim.newBadges.map((b) => BADGE_LABELS[b as keyof typeof BADGE_LABELS] ?? b).join(', ')}
                   </p>
                 )}
-                <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+                <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
                   {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">Continue</Link>}
                   <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
                   <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">Back to map</Link>
@@ -210,8 +216,8 @@ export function QuizPage() {
               </div>
             ) : (
               <div className="mt-6 space-y-3">
-                <p className="font-bold text-dim">Progress saved. You can retake this quiz for practice at any time; it won’t change your XP.</p>
-                <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+                <p className="font-bold text-dim">Progress saved. Practicing again won’t change your XP.</p>
+                <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
                   {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">Next: {next.title}</Link>}
                   <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
                   <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">Back to map</Link>
@@ -230,7 +236,7 @@ export function QuizPage() {
                 {correctCount}/{total} correct, you need {need}
               </h1>
               <p className="mt-2 text-sm font-extrabold text-[var(--color-fault)]">Not cleared yet</p>
-              <p className="font-bold text-dim mt-1">Every miss is a clue. Have a look, then try again, or move on: the questions you missed come back in Review tomorrow.</p>
+              <p className="font-bold text-dim mt-1">You need {need} of {total} correct to pass. Try again now or revisit missed questions in Review tomorrow.</p>
             </div>
             {missed.length > 0 && (
               <div>
@@ -256,14 +262,14 @@ export function QuizPage() {
         <>
           {answeredCount === 0 && !alreadyCleared && !lessonViewed && !skipLessonHint && (
             <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold text-dim short:mb-2" data-testid="lesson-first">
-              <span className="min-w-0">Quiz first? Go for it. The lesson is one tap away if you get stuck.</span>
+              <span className="min-w-0">Need a refresher?</span>
               <Link to={`/topic/${topic.slug}`} className="inline-flex min-h-[44px] items-center font-extrabold text-teal hover:underline">Read the lesson</Link>
               <button type="button" className="min-h-[44px] px-1 font-extrabold text-dim hover:text-chalk" onClick={() => setSkipLessonHint(true)}>Hide</button>
             </p>
           )}
           {heartsOut && !heartsNudgeHidden && (
             <div className="mb-3 flex items-center gap-2 rounded-2xl bg-flame-wash-2 py-1 pl-4 pr-1 text-sm font-bold text-chalk" role="status" data-testid="hearts-nudge">
-              <p className="min-w-0 flex-1"><span className="font-extrabold">Out of hearts, and that’s fine.</span> <span className="text-dim">Finish the quiz; 70% still clears it.</span></p>
+              <p className="min-w-0 flex-1"><span className="font-extrabold">Out of hearts.</span> <span className="text-dim">You can still finish and review your answers.</span></p>
               <button type="button" className="btn-text min-h-[44px] shrink-0 px-3 font-extrabold text-dim" onClick={() => setHeartsNudgeHidden(true)}>Keep going</button>
             </div>
           )}
@@ -294,11 +300,11 @@ export function QuizPage() {
               reaction,
               extra:
                 answered && !results[q.id] && practice === 0 ? (
-                  <button type="button" className="btn-text text-sm" onClick={() => setPractice((x) => x + 1)}>
+                  <button type="button" className="btn-text justify-center text-sm" onClick={() => { window.scrollTo(0, 0); setPractice((x) => x + 1) }}>
                     Try again for practice
                   </button>
                 ) : practice > 0 ? (
-                  <span className="text-sm font-bold">Practice only: score and hearts don’t change.</span>
+                  <span className="text-sm font-bold">Practice keeps your score and hearts unchanged.</span>
                 ) : undefined,
             }}
           />

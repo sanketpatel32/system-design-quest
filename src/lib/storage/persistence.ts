@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { defaultPersistedState, type PersistedState } from './schema'
-import { migrateState as runMigrate } from './migrate'
+import { migrateState as runMigrate, parseImportedJson } from './migrate'
 
 const LOCAL_KEY = 'sdq-progress-v3'
 
@@ -68,7 +68,6 @@ export function exportStateJson(state: PersistedState): string {
 }
 
 export async function importStateJson(text: string): Promise<PersistedState> {
-  const { parseImportedJson } = await import('./migrate')
   const next = parseImportedJson(text)
   await saveState(next)
   return next

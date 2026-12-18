@@ -39,7 +39,10 @@ test('bug 3: a finished quiz can be retaken for practice', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Lesson complete!' })).toBeVisible()
   await page.reload()
   await expect(page.getByText('Total XP')).toBeVisible()
-  await expect(page.getByText(/^Saved$/)).toBeVisible()
+  await expect(page.getByText(/^Progress saved/)).toBeVisible()
+  const xp = await page.evaluate(() => JSON.parse(localStorage.getItem('sdq-progress-v3')!).xp)
+  expect(xp).toBeGreaterThan(0)
+  await expect(page.getByText('Total XP').locator('..')).toContainText(String(xp))
   await page.getByTestId('practice-again').click()
   await expect(page.getByText(/Question 1 of 6/)).toBeVisible()
   // Progress stays saved
@@ -92,8 +95,12 @@ test('bug 5: one numbering scheme, and nothing is locked for a new guest', async
 })
 
 test('review: Again brings the card back in the same session', async ({ page }) => {
-  await seed(page)
-  await page.goto('/revision')
+  await page.goto('/topic/the-system-design-interview')
+  await page.getByRole('button', { name: /^Go to card/ }).last().click()
+  await page.getByRole('link', { name: 'Learn', exact: true }).click()
+  await expect(page.getByTestId('today-review')).toContainText('to review')
+  await page.getByTestId('today-review').click()
+  await expect(page.getByRole('heading', { name: 'Review: all sections' })).toBeVisible()
   const front = page.locator('.panel p.font-display').first()
   const first = (await front.textContent())!
   await page.getByRole('button', { name: 'Show answer' }).click()

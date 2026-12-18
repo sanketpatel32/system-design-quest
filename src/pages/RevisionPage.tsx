@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
 import { Mascot } from '../components/art/Mascot'
 import { Link, useSearchParams } from 'react-router-dom'
-import { SECTION_BY_ID, isSectionId, questName, lastSection, rememberSection, sectionOfTopic, type SectionId } from '../content/sections'
-import { allTopics, regions, topicsById } from '../content/catalog'
+import { SECTION_BY_ID, isSectionId, questName, lastSection, sectionOfTopic, type SectionId } from '../content/sections'
+import { regions, topicsById } from '../content/catalog'
+import { studiedTopics } from '../lib/fun/today'
 import { transitLineColor } from '../lib/design/transitTheme'
 import { AGAIN_MINUTES, isDue, scheduleNext, initialSrs } from '../lib/srs/scheduler'
 import { useGameStore } from '../stores/gameStore'
@@ -11,8 +12,15 @@ import { MissedReview } from '../components/MissedReview'
 import { dueMistakes, recordReview, usePractice } from '../lib/fun/practice'
 
 export function RevisionPage() {
-  const srs = useGameStore((s) => s.srs)
+  const [params] = useSearchParams()
+  const sp = params.get('s') ?? undefined
+  // The logo switcher picks the section (?s=…); without one, Review follows the last section visited. ?s=all reviews everything.
+  const section: SectionId | 'all' = sp === 'all' ? 'all' : isSectionId(sp) ? sp : lastSection()
+  return <ReviewSession key={section} section={section} />
+}
 
+function ReviewSession({ section }: { section: SectionId | 'all' }) {
+  const srs = useGameStore((s) => s.srs)
   const topicProgress = useGameStore((s) => s.topicProgress)
   const lessonProgress = useGameStore((s) => s.lessonProgress)
   const quizAttempts = useGameStore((s) => s.quizAttempts)
@@ -27,11 +35,7 @@ export function RevisionPage() {
     if (m === 'missed') n.set('mode', 'missed'); else n.delete('mode')
     return n
   }, { replace: true })
-  const sp = params.get('s') ?? undefined
-  // The logo switcher picks the section (?s=…); without one, Review follows the last section visited. ?s=all reviews everything.
-  const section: SectionId | 'all' = sp === 'all' ? 'all' : isSectionId(sp) ? sp : lastSection()
   const [filter, setFilter] = useState<string>('all')
-  useEffect(() => { setFilter('all'); if (section !== 'all') rememberSection(section) }, [section])
   const sectionName = section === 'all' ? 'All sections' : questName(section)
   const unitOptions = regions.filter((r) => r.id !== 'boss-arena' && (section === 'all' || SECTION_BY_ID.get(section)?.regionIds.includes(r.id)))
   const [flipped, setFlipped] = useState(false)
@@ -40,8 +44,7 @@ export function RevisionPage() {
   const [relearn, setRelearn] = useState<string[]>([])
 
   const queue = useMemo(() => {
-    // Anything the learner has reached, read or tried (topics can be taken in any order)
-    const studied = allTopics.filter((t) => topicProgress[t.id]?.completed || lessonProgress[t.id]?.viewed || Object.keys(quizAttempts[`topic-${t.id}`]?.results ?? {}).length > 0)
+    const studied = studiedTopics({ topicProgress, lessonProgress, quizAttempts })
     const cards = studied.flatMap((t) =>
       t.flashcards.map((f) => ({
         topicId: t.id,
@@ -58,42 +61,35 @@ export function RevisionPage() {
   }, [srs, filter, section, topicProgress, lessonProgress, quizAttempts, relearn])
 
   const current = queue[0]
+  const card = useRef<HTMLDivElement>(null)
+  const moveFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!moveFocus.current || !card.current) return
+    moveFocus.current = false
+    // Reveal the answer from the top, even when it is longer than the screen.
+    const target = card.current.querySelector<HTMLElement>('[data-card-focus]')
+    target?.focus({ preventScroll: true })
+    card.current.scrollIntoView({ block: 'nearest' })
+    if (target && target.getBoundingClientRect().top < 64) target.scrollIntoView({ block: 'start' })
+  }, [flipped, reviewed])
 
   const rate = (rating: 'again' | 'hard' | 'good' | 'easy') => {
     if (!current) return
-    rateFlashcard(current.topicId, current.flashcard.id, rating)
+    const dueAt = rateFlashcard(current.topicId, current.flashcard.id, rating)
     recordReview()
-    const base = current.state ?? { ...initialSrs(), topicId: current.topicId, flashcardId: current.flashcard.id, history: [] }
-    const next = scheduleNext({ ease: base.ease, intervalDays: base.intervalDays, dueAt: base.dueAt }, rating)
-    useGameStore.setState((s) => {
-      const others = s.srs.filter((x) => !(x.topicId === current.topicId && x.flashcardId === current.flashcard.id))
-      return {
-        srs: [
-          ...others,
-          {
-            topicId: current.topicId,
-            flashcardId: current.flashcard.id,
-            ease: next.ease,
-            intervalDays: next.intervalDays,
-            dueAt: next.dueAt,
-            history: [...(base.history ?? []), { at: new Date().toISOString(), rating }],
-          },
-        ],
-      }
-    })
     const k = `${current.topicId}:${current.flashcard.id}`
     setRelearn((list) => (rating === 'again' ? [...list.filter((x) => x !== k), k] : list.filter((x) => x !== k)))
-    setLast({ front: current.flashcard.front, rating, dueAt: next.dueAt })
+    setLast({ front: current.flashcard.front, rating, dueAt })
+    moveFocus.current = true
     setFlipped(false)
     setReviewed((n) => n + 1)
   }
 
   const intervalFor = (rating: 'again' | 'hard' | 'good' | 'easy') => {
     if (!current) return ''
-    const base = current.state ?? { ...initialSrs(), topicId: current.topicId, flashcardId: current.flashcard.id, history: [] }
-    const next = scheduleNext({ ease: base.ease, intervalDays: base.intervalDays, dueAt: base.dueAt }, rating)
+    const next = scheduleNext(current.state ?? initialSrs(), rating)
     if (rating === 'again') return `in ${AGAIN_MINUTES} min`
-    const days = Math.round((new Date(next.dueAt).getTime() - Date.now()) / 86_400_000)
+    const days = next.intervalDays
     return days < 1 ? 'today' : days === 1 ? 'in 1 day' : `in ${days} days`
   }
 
@@ -107,57 +103,58 @@ export function RevisionPage() {
   const accent = current ? transitLineColor(current.region) : 'var(--color-amber)'
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto">
+    <div className="space-y-4 sm:space-y-6 max-w-3xl mx-auto">
       <PageHero
-        meta={mode === 'missed' ? 'Missed questions come from every section' : 'Spaced repetition · switch section from the logo'}
+        meta={mode === 'missed' ? 'Answer correctly three times to finish a question.' : 'Reveal the answer, then rate your recall.'}
         title={mode === 'missed' ? 'Missed questions: all sections' : section === 'all' ? 'Review: all sections' : `${sectionName} review`}
         icon="review" tone="sky"
-        aside={<div className="rounded-2xl bg-white px-4 py-2 text-center"><p className="font-display text-3xl text-teal tabular-nums">{mode === 'missed' ? missedDue : queue.length}</p><p className="text-xs font-extrabold text-dim">due now</p></div>}>
+        aside={<div className="hidden sm:block rounded-2xl bg-white px-4 py-2 text-center"><p className="font-display text-3xl text-teal tabular-nums">{mode === 'missed' ? missedDue : queue.length}</p><p className="text-xs font-extrabold text-dim">due now</p></div>}>
         {mode === 'missed'
-          ? 'Questions you got wrong come back on later days. Answer right to space them out; three right answers retire one.'
-          : 'Recall the answer, reveal it, then rate yourself. The rating decides when the card comes back.'}
+          ? 'Missed questions return after a day. Answer one correctly three times to finish reviewing it.'
+          : 'Your rating sets the next review date. Use the logo to switch sections.'}
       </PageHero>
       <div className="flex flex-wrap gap-2" role="group" aria-label="What to review">
         <button type="button" className={`play-pill ${mode === 'cards' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'cards'} onClick={() => setMode('cards')} data-testid="mode-cards">Flashcards · {queue.length}</button>
         <button type="button" className={`play-pill ${mode === 'missed' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'missed'} onClick={() => setMode('missed')} data-testid="mode-missed">Missed questions · {missedDue}</button>
       </div>
       {mode === 'missed' ? <MissedReview /> : <>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="text-sm font-extrabold text-dim">
+      {(unitOptions.length > 1 || reviewed > 0) && <div className="flex flex-wrap items-end justify-between gap-3">
+        {unitOptions.length > 1 && <label className="min-w-0 max-w-full text-sm font-extrabold text-dim">
           Unit
-          <select className="field mt-1 block min-w-[240px]" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <select className="field mt-1 block w-full" value={filter} onChange={(e) => { setFilter(e.target.value); setFlipped(false); setLast(null) }}>
             <option value="all">All units</option>
             {unitOptions.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
             ))}
           </select>
-        </label>
+        </label>}
         {reviewed > 0 && <p className="text-sm font-extrabold text-[var(--color-hero-deep)] tabular-nums">{reviewed} reviewed this session</p>}
-      </div>
+      </div>}
       {last && (
         <p className="rounded-2xl bg-right-soft px-4 py-2 text-sm font-bold text-right-ink" role="status">
           {last.rating === 'again'
             ? `“${last.front}” comes back at the end of this session (due again in ${AGAIN_MINUTES} minutes).`
-            : `Next due ${new Date(last.dueAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} for the card you rated ${last.rating}.`}
+            : `Last card · ${last.rating}. Next due ${new Date(last.dueAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}.`}
         </p>
       )}
       {!current ? (
-        <div className="panel p-8 text-center">
+        <div ref={card} className="panel scroll-mt-20 scroll-mb-24 p-8 text-center">
           <Mascot mood="happy" size={120} className="mx-auto" />
-          <p className="font-display text-2xl text-chalk mt-2">Queue empty</p>
-          <p className="font-bold text-dim mt-1">Cards from stations you have opened appear here. Rated cards come back on their scheduled day.</p>
-          <Link to={section === 'all' ? '/' : `/s/${section}`} className="btn-quiet mt-4">Back to map</Link>
+          <p tabIndex={-1} data-card-focus className="scroll-mt-20 font-display text-2xl text-chalk mt-2">{filter !== 'all' ? 'No cards due in this unit' : reviewed ? 'All caught up!' : 'No cards due yet'}</p>
+          <p className="font-bold text-dim mt-1">{reviewed ? 'Your cards will return on their scheduled days.' : 'Finish a lesson or answer a quiz question to add flashcards.'}</p>
+          {filter !== 'all' ? <button type="button" className="btn-quiet mt-4" onClick={() => setFilter('all')}>Show all units</button> :
+          <Link to={section === 'all' ? '/' : `/s/${section}`} className="btn-quiet mt-4">{section === 'all' ? 'Choose a section' : 'Back to map'}</Link>}
         </div>
       ) : (
-        <div className="panel p-6 sm:p-8 text-center" style={{ ['--accent' as string]: accent }}>
+        <div ref={card} className="panel scroll-mt-20 scroll-mb-24 p-4 sm:p-8 text-center [overflow-wrap:anywhere]" style={{ ['--accent' as string]: accent }}>
           <p className="text-sm font-extrabold" style={{ color: accent }}>
             {topicsById.get(current.topicId)?.title}
           </p>
-          <p className="font-display text-3xl text-chalk mt-4 leading-snug">{current.flashcard.front}</p>
+          <p className="font-display text-2xl sm:text-3xl text-chalk mt-4 leading-snug">{current.flashcard.front}</p>
           {flipped ? (
-            <p className="anim-pop mt-5 rounded-2xl bg-[var(--color-sky)] p-5 text-[1.125rem] font-bold text-chalk leading-relaxed">{current.flashcard.back}</p>
+            <p data-card-focus tabIndex={-1} className="scroll-mt-20 anim-pop mt-4 rounded-2xl bg-[var(--color-sky)] p-4 sm:text-[1.125rem] font-bold text-chalk leading-relaxed">{current.flashcard.back}</p>
           ) : (
-            <button type="button" className="btn-sky mt-6 w-full sm:w-auto sm:min-w-[240px]" onClick={() => setFlipped(true)}>
+            <button type="button" data-card-focus className="btn-sky mt-5 scroll-mt-20 w-full sm:w-auto sm:min-w-[240px]" onClick={() => { moveFocus.current = true; setFlipped(true) }}>
               Show answer
             </button>
           )}
@@ -167,7 +164,7 @@ export function RevisionPage() {
               <button key={r} type="button" onClick={() => rate(r)} className={`rate-btn rate-${r}`}>
                 <span className="font-display text-lg">{label}</span>
                 <span className="block text-sm text-dim">{hint}</span>
-                <span className="block text-xs font-extrabold text-chalk mt-1">Next: {intervalFor(r)}</span>
+                <span className="block text-xs font-extrabold text-chalk mt-1">{intervalFor(r)}</span>
               </button>
             ))}
           </div>
