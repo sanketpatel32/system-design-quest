@@ -4,7 +4,7 @@ import { seed } from './helpers'
 test('the suggested lesson reopens its unit and long titles stay on the path', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 480 })
   await page.goto('/s/databases')
-  await page.getByRole('button', { name: 'Hide', exact: true }).click()
+  await page.getByTestId('chapter-1').locator('h2 button').click()
   await page.getByTestId('jump-current').click()
   const first = page.locator('.path-node').first()
   await expect(first).toBeFocused()

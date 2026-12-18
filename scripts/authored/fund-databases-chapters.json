@@ -1,0 +1,357 @@
+[
+  {
+    "id": 806,
+    "slug": "point-in-time-recovery",
+    "region": "f4-databases",
+    "order": 37,
+    "title": "Backups and Point-in-Time Recovery",
+    "kind": "lesson",
+    "objectives": [
+      "Choose a recovery point before an accidental change.",
+      "Explain why a replica can repeat the same mistake.",
+      "Measure how much data and time a recovery costs."
+    ],
+    "difficulty": 3,
+    "durationMinutes": 12,
+    "prereqIds": [
+      269,
+      270
+    ],
+    "cards": [
+      {
+        "id": "t806-c1",
+        "kind": "text",
+        "title": "The deletion reached both servers",
+        "body": "An operator meant to remove one test order. A missing filter removed every order at noon. The replica looks healthy because it faithfully applied the same transaction. To recover the rows you need access to an earlier state.",
+        "teaches": [
+          "replica-loss"
+        ]
+      },
+      {
+        "id": "t806-c2",
+        "kind": "diagram",
+        "title": "Rebuild a moment in time",
+        "body": "PostgreSQL can restore a physical base backup and replay archived write-ahead log (WAL) records. Choose a backup completed before the target. Keep the required sequence of log segments intact from the start of that backup through the target.",
+        "teaches": [
+          "wal-archive"
+        ],
+        "steps": [
+          "Find the last good transaction",
+          "Restore a suitable base in isolation",
+          "Replay through the last good commit",
+          "Check the recovered records"
+        ]
+      },
+      {
+        "id": "t806-c3",
+        "kind": "text",
+        "title": "Worked example · Five missing minutes",
+        "body": "The latest recoverable change is at 11:55 when a disk fails at noon. Five minutes of changes are at risk. If the recovery point objective (RPO) allows two minutes, that gap exceeds the target. The recovery time objective (RTO) measures how long service can be unavailable.",
+        "teaches": [
+          "recovery-budget"
+        ]
+      },
+      {
+        "id": "t806-c4",
+        "kind": "text",
+        "title": "Prove the recovery works",
+        "body": "A backup verification tool checks files against a manifest. A recovery drill goes further. Start a separate copy, check recent orders and totals against independent evidence, and time the process through the first successful application request.",
+        "teaches": [
+          "restore-check"
+        ]
+      },
+      {
+        "id": "t806-c5",
+        "kind": "text",
+        "title": "Trap: overwriting later orders",
+        "body": "An isolated copy from 11:59 omits purchases accepted at 12:05. Compare records by stable order ID. Decide how to reconcile later edits and payments before merging recovered rows. Keep automated messages disabled on the copy.",
+        "teaches": [
+          "repair-scope"
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "id": "t806-a1",
+        "concept": "replica-loss",
+        "type": "multiple_choice",
+        "prompt": "An accidental update has already reached both synchronous replicas. What would a normal failover show?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "The state at the last base backup"
+          },
+          {
+            "id": "b",
+            "label": "The same incorrect values"
+          },
+          {
+            "id": "c",
+            "label": "The rows before the latest transaction"
+          }
+        ],
+        "correctChoiceIds": [
+          "b"
+        ],
+        "explanation": "The replica has applied the same committed update. Failover changes the serving machine while preserving that state."
+      },
+      {
+        "id": "t806-a2",
+        "concept": "wal-archive",
+        "type": "multiple_choice",
+        "prompt": "An archived segment between a base backup and the target is missing. What could restore the required continuity?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "Replaying only the final segment"
+          },
+          {
+            "id": "b",
+            "label": "Increasing the replay rate"
+          },
+          {
+            "id": "c",
+            "label": "Retrieving the missing segment from another archive"
+          }
+        ],
+        "correctChoiceIds": [
+          "c"
+        ],
+        "explanation": "A verified copy from the same history supplies the missing records. Later records can depend on changes in that segment."
+      },
+      {
+        "id": "t806-a3",
+        "concept": "restore-check",
+        "type": "multiple_choice",
+        "prompt": "Which observation gives the strongest evidence that a restore meets the service deadline?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "A timed restore through a successful checkout test"
+          },
+          {
+            "id": "b",
+            "label": "A full set of backup files with matching sizes"
+          },
+          {
+            "id": "c",
+            "label": "An archive that receives new segments every minute"
+          }
+        ],
+        "correctChoiceIds": [
+          "a"
+        ],
+        "explanation": "A timed drill includes the application checks that determine when users can safely return."
+      },
+      {
+        "id": "t806-a4",
+        "concept": "repair-scope",
+        "type": "multiple_choice",
+        "prompt": "Orders arrived after a mistaken deletion. Why compare an isolated restore with the live database?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "To reduce the size of the original archive"
+          },
+          {
+            "id": "b",
+            "label": "To preserve legitimate later purchases"
+          },
+          {
+            "id": "c",
+            "label": "To advance the target to the latest commit"
+          }
+        ],
+        "correctChoiceIds": [
+          "b"
+        ],
+        "explanation": "A full rewind would also discard later valid activity. Comparing identifiers and versions helps distinguish missing orders from legitimate changes."
+      },
+      {
+        "id": "t806-a5",
+        "concept": "wal-archive",
+        "type": "drag_order",
+        "prompt": "Arrange a recovery drill once the last good commit has been identified.",
+        "items": [
+          {
+            "id": "s3",
+            "label": "Replay archived changes to the selected point"
+          },
+          {
+            "id": "s1",
+            "label": "Select a base backup completed before the target"
+          },
+          {
+            "id": "s4",
+            "label": "Compare the recovered totals with expected totals"
+          },
+          {
+            "id": "s2",
+            "label": "Restore its files into an isolated environment"
+          }
+        ],
+        "correctOrder": [
+          "s1",
+          "s2",
+          "s3",
+          "s4"
+        ],
+        "explanation": "The base supplies the initial files, replay reconstructs the target state and validation tests whether the recovered copy is usable."
+      },
+      {
+        "id": "t806-a6",
+        "type": "estimation",
+        "concept": "recovery-budget",
+        "prompt": "An outage begins at 09:00. Copying files takes 18 minutes, replay takes 7 and application checks take 5. How long until service returns?",
+        "unit": "minutes",
+        "target": 30,
+        "assumptions": [
+          "The stages run one after another and start immediately."
+        ],
+        "formula": "Copy time + replay time + validation time",
+        "workedAnswer": "18 + 7 + 5 = 30 minutes.",
+        "explanation": "A 25-minute recovery deadline would be missed even though replay finishes on time. Include validation in the rehearsal.",
+        "tolerance": 0,
+        "trapAnswers": [
+          18,
+          25,
+          12
+        ]
+      }
+    ],
+    "flashcards": [
+      {
+        "id": "t806-f1",
+        "front": "What does a recovery point objective limit?",
+        "back": "How much recent history the business can afford to lose, expressed as time."
+      },
+      {
+        "id": "t806-f2",
+        "front": "Why keep archived logs alongside a physical base backup?",
+        "back": "They let the database reconstruct changes after the base was taken."
+      },
+      {
+        "id": "t806-f3",
+        "front": "Why isolate a restore drill?",
+        "back": "To test recovery without changing live records or triggering real external actions."
+      }
+    ],
+    "sources": [
+      {
+        "title": "PostgreSQL · Continuous archiving and point-in-time recovery",
+        "url": "https://www.postgresql.org/docs/current/continuous-archiving.html"
+      },
+      {
+        "title": "PostgreSQL · Checking a base backup",
+        "url": "https://www.postgresql.org/docs/current/app-pgverifybackup.html"
+      }
+    ],
+    "deep": {
+      "teaches": [
+        "replica-loss",
+        "wal-archive",
+        "recovery-budget",
+        "restore-check",
+        "repair-scope"
+      ],
+      "mechanism": {
+        "title": "Rehearse the loss of one hour of orders",
+        "steps": [
+          "Start with the incident timeline. A support ticket might arrive half an hour after the first bad change. Compare audit entries with the database clock and record the time zone. Choose a target that excludes the unwanted commit and includes the last known good order.",
+          "Check the backup inventory against that target. A physical backup that finished after the deletion cannot rewind its own files. Select an earlier completed base and locate the WAL required to reach the chosen point on the correct timeline.",
+          "Prepare an isolated environment with compatible software, enough disk space and controlled access to the backup keys. Block outbound jobs before starting the application. A recovered queue could otherwise send a second dispatch request for a parcel that has already left.",
+          "Inspect the recovered state from both sides of the boundary. Find the known good order and confirm that the incorrect change is absent. Compare totals by merchant and currency so that a missing group of small orders cannot hide behind a matching overall count.",
+          "Keep a record of the chosen base, the target, the actual replay endpoint and the time each step took. If the exercise missed a deadline, those measurements tell the team whether to improve archive delivery, copying speed or the checks that follow."
+        ]
+      },
+      "useWhen": [
+        "A valid transaction damaged many related tables and the team needs a consistent historical view to understand the scope of the damage.",
+        "A service has a short data loss allowance and can retain a continuous archive between periodic physical backups."
+      ],
+      "avoidWhen": [
+        "A server has failed but another healthy replica already contains the correct current state. Switching to it can restore service sooner.",
+        "An application keeps a complete version history for the one record that needs repair. Check that history before rebuilding a whole cluster."
+      ],
+      "tradeoffs": {
+        "columns": [
+          "Approach",
+          "Useful property",
+          "Cost or limitation"
+        ],
+        "rows": [
+          [
+            "Ready replica",
+            "Can take over rapidly after a machine failure",
+            "May have applied every unwanted write already"
+          ],
+          [
+            "Periodic snapshot",
+            "Gives a fixed historical copy to inspect",
+            "Changes between snapshots need another source"
+          ],
+          [
+            "Base and continuous archive",
+            "Offers a choice of recovery targets inside the retained window",
+            "Recovery depends on a complete log chain and takes time to replay"
+          ]
+        ]
+      },
+      "numbers": {
+        "title": "Can the shop meet a 45-minute deadline?",
+        "assumptions": [
+          "The drill copies 180 GB at a steady 100 MB per second. Use decimal units and allow another 12 minutes for replay and 8 minutes for checks."
+        ],
+        "result": "Repeat with a closer backup location and measure again. A faster copy can help even if the amount of WAL stays the same.",
+        "steps": [
+          "Convert the base to 180,000 MB. At the measured transfer rate the copy alone takes 1,800 seconds, or 30 minutes.",
+          "Replay brings the elapsed time to 42 minutes. That leaves only three minutes for the application checks needed to reopen checkout.",
+          "The checks take eight minutes, bringing the observed recovery to 50 minutes. The team needs to save at least five minutes under these conditions."
+        ]
+      },
+      "india": {
+        "title": "A ticket counter in Pune",
+        "label": "Illustrative example",
+        "body": "A theatre discovers that a batch correction removed reservations for the evening show. Meanwhile the box office has continued selling seats. An engineer restores a separate copy from just before the correction. Staff compare the old reservation IDs with current sales and payment receipts. They find two seats that someone has since bought. Those conflicts need individual resolution before the remaining bookings can be restored."
+      },
+      "pitfalls": [
+        {
+          "trap": "The newest backup is the safest one to use.",
+          "say": "Check where it falls relative to the incident. A newer copy can contain the entire mistake that prompted the recovery."
+        },
+        {
+          "trap": "A successful verification report proves the service is ready.",
+          "say": "Rehearse the full restore using the access and resources available during an incident. A valid backup can still take hours to retrieve."
+        }
+      ],
+      "takeaways": [
+        "Match the recovery method to the failure that actually occurred.",
+        "Measure data loss and service interruption separately.",
+        "Validate business records before routing traffic to a recovered database."
+      ]
+    },
+    "interactive": {
+      "kind": "predict",
+      "title": "Pick a recovery base",
+      "prompt": "A bad change commits at 15:10. You need the state at 15:09. Which available backup can reach it?",
+      "correctId": "b",
+      "reveal": "An earlier base is useful only when its matching log history reaches the target without a gap.",
+      "choices": [
+        {
+          "id": "a",
+          "label": "A base completed at 15:12",
+          "feedback": "This base already contains changes beyond the target."
+        },
+        {
+          "id": "b",
+          "label": "A 14:00 base with continuous logs through 15:15",
+          "feedback": "Replay can stop at the requested point before the bad change."
+        },
+        {
+          "id": "c",
+          "label": "A 13:00 base with a gap at 14:30",
+          "feedback": "The missing records interrupt replay before the requested point."
+        }
+      ]
+    }
+  }
+]

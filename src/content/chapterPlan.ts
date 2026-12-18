@@ -44,6 +44,19 @@ export const chapterPlan: Partial<Record<RegionId, Plan[]>> = {
     { title: 'From data centres to the edge', goal: 'Identify where capacity runs out between a server rack and a nearby edge.', ids: [602, 718] },
     { title: 'Trust and availability', goal: 'Distinguish name authenticity, mail identity and resilience to traffic floods.', ids: [603, 546, 547] },
   ],
+  'f4-databases': [
+    { title: 'A reliable schema', goal: 'Turn business rules into tables, types and constraints that prevent invalid data.', ids: [261, 559, 263] },
+    { title: 'Reading related data', goal: 'Combine related rows, find repeated queries and traverse a hierarchy.', ids: [262, 273, 553] },
+    { title: 'Choosing a data model', goal: 'Decide when to use documents, JSON columns or shared relational tables.', ids: [271, 560, 557] },
+    { title: 'Indexes and keys', goal: 'Choose keys and indexes for the queries an application needs to run.', ids: [264, 552, 551, 720] },
+    { title: 'Reading a query plan', goal: 'Explain why the planner chose a scan and how statistics and cached plans affect it.', ids: [265, 722, 621, 724] },
+    { title: 'Tracking down slow reads', goal: 'Measure a slow query, estimate its working set and decide when to precompute results.', ids: [624, 625, 558, 556] },
+    { title: 'Concurrent transactions', goal: 'Predict which updates can interfere and what each reader can see.', ids: [266, 267, 268] },
+    { title: 'Keeping work moving', goal: 'Handle contention, bound waits and let several workers claim jobs safely.', ids: [721, 626, 623, 274] },
+    { title: 'Managing growing tables', goal: 'Load a large dataset, reclaim space and retire old partitions.', ids: [622, 723, 554] },
+    { title: 'Changing live data', goal: 'Roll out a schema change and keep a history of important records.', ids: [272, 555] },
+    { title: 'Durability and recovery', goal: 'Distinguish what a log, a replica and a restorable backup protect.', ids: [269, 270, 725, 806] },
+  ],
 }
 
 export function chapterIds(region: RegionId) {
