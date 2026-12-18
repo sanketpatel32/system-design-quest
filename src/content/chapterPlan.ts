@@ -71,6 +71,20 @@ export const chapterPlan: Partial<Record<RegionId, Plan[]>> = {
     { title: 'Container boundaries', goal: 'Explain what a container can see and how resource limits affect it.', ids: [649, 565, 731] },
     { title: 'Finding a bottleneck', goal: 'Use machine metrics and process profiles to explain where time went.', ids: [569, 650] },
   ],
+  'f6-security': [
+    { title: 'Threats and trust', goal: 'Identify what needs protection and choose the right cryptographic tool.', ids: [301, 302, 735] },
+    { title: 'Protecting sign-in', goal: 'Store passwords safely and plan for sign-in abuse and recovery.', ids: [303, 310, 573, 665] },
+    { title: 'Sessions and identity', goal: 'Follow an identity from sign-in through a token to an active session.', ids: [304, 305, 732] },
+    { title: 'Permissions over time', goal: 'Grant only required permissions and verify that obsolete access ends.', ids: [306, 670, 666, 808] },
+    { title: 'Isolating users and systems', goal: 'Keep tenants separate and contain failures when a policy check cannot run.', ids: [576, 737, 736] },
+    { title: 'Protecting sensitive data', goal: 'Limit the personal data collected and protect stored values and keys.', ids: [579, 572, 307] },
+    { title: 'Service identities', goal: 'Choose credentials for a service and plan how to rotate them.', ids: [662, 571, 574] },
+    { title: 'Untrusted input', goal: 'Define boundaries for outbound requests, file parsing and upstream API data.', ids: [308, 664, 663] },
+    { title: 'Browser protections', goal: 'Check browser policies and guard sensitive actions against misleading interfaces.', ids: [734, 733, 580] },
+    { title: 'Abuse prevention', goal: 'Protect business rules under automation and simultaneous requests.', ids: [577, 667] },
+    { title: 'Software delivery', goal: 'Evaluate dependencies, test releases and prioritise fixes.', ids: [309, 669, 661, 578] },
+    { title: 'Detection and response', goal: 'Connect useful security evidence to an incident response plan.', ids: [575, 668] },
+  ],
 }
 
 export function chapterIds(region: RegionId) {
