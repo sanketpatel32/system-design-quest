@@ -97,12 +97,14 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
     requestAnimationFrame(() => document.getElementById('arena')?.scrollIntoView({ block: 'start' }))
   }
 
-  const target = continueTarget({ topicProgress, lessonProgress, quizAttempts }, courseBookmark(practice, sectionId), sectionId)
+  const bookmark = courseBookmark(practice, sectionId)
+  // The System Design map tracks numbered lessons separately from the practice arena.
+  const target = continueTarget({ topicProgress, lessonProgress, quizAttempts }, bookmark && trackIds.includes(bookmark.id) ? bookmark : null, sectionId)
   const nextTopic = target?.topic
   const nextId = nextTopic?.id
   const total = trackIds.length
   const doneCount = trackIds.filter((id) => completed.has(id)).length
-  const unitWord = (t: Topic) => chapterPosition(t) ?? (fund ? `${shortName(section)} ${FUND_N.get(t.id) ?? ''}`.trim() : `Unit ${learningRegions.findIndex((r) => r.id === t.region) + 1}`)
+  const unitWord = (t: Topic) => chapterPosition(t) ?? `Unit ${learningRegions.findIndex((r) => r.id === t.region) + 1}`
   const bossesDone = arenaTopics.filter((t) => completed.has(t.id)).length
   const playbookDone = completed.has(PLAYBOOK_ID) ? 1 : 0
 
@@ -122,8 +124,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
               </p>
               <p className="font-display text-xl text-chalk [overflow-wrap:anywhere]">{nextTopic.title}</p>
               <p className="text-sm text-dim" data-testid="continue-detail">
-                {target.resumed ? target.detail : chapters.length ? `${readingMinutes(nextTopic)} min read · ${nextTopic.questions.length} questions` : fund
-                  ? `About ${topicMinutes(nextTopic.id)} min · topic ${FUND_N.get(nextTopic.id)} of ${total}`
+                {target.resumed ? target.detail : chapters.length ? `${readingMinutes(nextTopic)} min read · ${nextTopic.questions.length} questions`
                   : `About ${topicMinutes(nextTopic.id)} min · lesson ${STATION_N.get(nextTopic.id)} of ${total}`}
               </p>
             </div>
@@ -140,7 +141,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
           <div>
             <h1 id="map-title" className="font-display text-[1.75rem] max-[399px]:text-[1.5rem] sm:text-3xl md:text-4xl" style={{ color: sp.deep }}>{questName(section.id)}</h1>
             <p className="text-dim mt-1 max-sm:text-sm">
-              {chapters.length ? `${chaptersDone} of ${chapters.length} chapters complete · ${doneCount}/${total} lessons · ${xp} XP` : fund ? `${doneCount} of ${total} topics cleared · ${xp} XP` : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track {playbookDone + bossesDone} of {1 + arenaTopics.length}</>}
+              {chapters.length ? `${chaptersDone} of ${chapters.length} chapters complete · ${doneCount}/${total} lessons · ${xp} XP` : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track {playbookDone + bossesDone} of {1 + arenaTopics.length}</>}
             </p>
             <Link to={`/play?s=${section.id}`} className="mt-1 inline-block min-h-[44px] py-3 text-sm leading-5 font-extrabold text-teal hover:underline" data-testid="section-quick-play">
               Quick play: {ROUND_SIZE} mixed {shortName(section)}{' '}
@@ -185,14 +186,12 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
         </label>
         {view === 'path' && fund ? (
           <div className="space-y-6 overflow-x-clip pb-4" data-testid="fundamentals-path">
-            {areaRegions.map((r, i) => chapters.length ? (
+            {areaRegions.map((r) => (
               <div key={r.id} data-testid={`area-${r.id}`} className="space-y-4">
                 {chapters.map((chapter) => (
                   <Unit key={chapter.id} chapter={chapter} index={chapter.number - 1} regionId={r.id} folded={folded[chapter.id]} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} />
                 ))}
               </div>
-            ) : (
-              <Unit key={r.id} index={i} regionId={r.id} folded={folded[r.id]} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} kicker={r.subtitle} />
             ))}
           </div>
         ) : view === 'path' ? (

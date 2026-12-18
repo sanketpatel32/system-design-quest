@@ -55,6 +55,9 @@ test('every page has its own tab title', async ({ page }) => {
 test('a new page starts at the top', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
   await page.goto('/cheat-sheet')
+  await expect(page.getByRole('heading', { name: 'Choose a cheat sheet' })).toBeVisible()
+  await page.getByRole('link', { name: 'Frontend', exact: true }).click()
+  await expect(page.getByTestId('cheat-frontend')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect.poll(async () => { await page.evaluate(() => window.scrollTo(0, 3000)); return page.evaluate(() => window.scrollY) }).toBeGreaterThan(500)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()

@@ -7,7 +7,7 @@ import { continueTarget } from '../lib/fun/today'
 import { defaultPersistedState } from '../lib/storage/schema'
 
 describe('course chapters', () => {
-  for (const s of SECTIONS.filter((s) => s.regionIds.some((r) => chapterPlan[r]))) {
+  for (const s of SECTIONS.filter((s) => s.id !== 'system-design')) {
     it(`${s.name} covers every published lesson once and respects prerequisites`, () => {
       const chapters = chaptersFor(s.id)
       const ids = chapters.flatMap((c) => c.topics.map((t) => t.id))

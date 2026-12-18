@@ -1,6 +1,6 @@
 # System Design Quest
 
-Interactive, game-style system design practice for SDE interviews — India-market examples, deterministic grading, no backend.
+Choose a course, try a short lesson and check your understanding with a quiz. System Design includes interview practice and boss fights. The other seven courses are organised into short chapters with optional practice rounds.
 
 ## Setup
 
@@ -46,26 +46,22 @@ bosses: it re-templates boss questions and re-shuffles choices, which is why `op
 ## Architecture
 
 - **UI**: React 19 + TypeScript (strict) + Tailwind 4 + React Router SPA (`vercel.json` + `public/_redirects` for direct loads).
-- **Content**: `src/content/generated/topics.json` (120 fixed IDs), typed in `src/content/types.ts`, indexed by `src/content/catalog.ts`.
+- **Content**: `src/content/generated/topics.json`, typed in `src/content/types.ts`, indexed by `src/content/catalog.ts`.
 - **Scoring**: `src/lib/scoring/*` — MCQ, bottleneck, ordering, estimation (±50%), trade-off, boss rubric + graph semantics (`src/lib/scoring/graph.ts`).
-- **Progression**: hearts, 70% pass, XP, badges, region unlocks — `src/lib/progression/*` + `src/stores/gameStore.ts`.
+- **Progression**: hearts, 70% pass, XP, badges, chapter milestones — `src/lib/progression/*` + `src/stores/gameStore.ts`.
 - **Persistence**: versioned schema v3 in `src/lib/storage/schema.ts`, migrations, localStorage + IndexedDB (`idb`), export/import/reset on Settings.
 - **Boss canvas**: `@xyflow/react` in `src/components/BossCanvas.tsx`.
 - **Interview mode**: wall-clock timers in `src/lib/interview/timer.ts` (45 min staged mock).
 - **SRS**: `src/lib/srs/scheduler.ts` + Revision page.
 
-## Assumptions
-
-- Single-player, one browser profile; no auth.
-- Boss and topic prose for IDs 1–120 are generated from `scripts/generate-content.py` with per-ID titles and India-flavored prompts; editorial deep-dives for CAP/OAuth/etc. should be extended in that script over time.
-- Interview wrap-up uses self-assessment rubric only (no AI grading).
-
 ## Add or revise a topic
 
-1. Edit metadata in `scripts/generate-content.py` (`TITLES`, `BOSS_PREREQS`, or per-topic helpers).
-2. Run `python3 scripts/generate-content.py`.
-3. Run `npm run audit`.
-4. Adjust unlock order in `src/content/catalog.ts` if region membership changes (IDs are fixed 1–120).
+1. Keep published topic and question IDs stable so saved progress still points to the right material. Give new lessons a unique ID and slug.
+2. Edit the appropriate source described in the content pipeline. The new lessons in `scripts/authored/fund-*-chapters.json` are hand-maintained. Each lesson includes an activity, flashcards, a quiz, a detailed explanation and further reading.
+3. Place each Fundamentals topic once in `src/content/chapterPlan.ts`. Group two to five related lessons around one outcome and put prerequisites first. The map, chapter recaps and course order use this sequence. System Design keeps its own units in `src/content/catalog.ts`.
+4. Run `npm run audit` to assemble hand-authored changes, then `npm test` to check the curriculum and grading. Run `npm run build` to refresh the sitemap and verify the production bundle.
+
+Completing all lesson quizzes in a chapter earns its milestone. Learners can start anywhere. The app remembers a bookmark per course on the current device. The most recent visit also participates in account sync.
 
 ## Deployment
 

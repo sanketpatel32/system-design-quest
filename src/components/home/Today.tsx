@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { regions, topicsById } from '../../content/catalog'
 import { chapterForTopic } from '../../content/chapters'
@@ -39,14 +39,19 @@ export function GoalPicker({ goal, onPick, compact = false }: { goal: number; on
   )
 }
 
-function focusWelcome() {
-  requestAnimationFrame(() => document.getElementById('welcome-title')?.focus())
-}
-
-function Welcome({ onBrowse }: { onBrowse: () => void }) {
+function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boolean }) {
+  const title = useRef<HTMLHeadingElement>(null)
+  const focusOnChange = useRef(planning)
   const p = usePractice()
   const state = useGameStore()
-  const [section, setSection] = useState<Section | null>(null)
+  const [section, selectSection] = useState<Section | null>(null)
+  const setSection = (value: Section | null) => {
+    focusOnChange.current = true
+    selectSection(value)
+  }
+  useLayoutEffect(() => {
+    if (focusOnChange.current) title.current?.focus()
+  }, [section])
   const [goal, pickGoal] = useState(p.goal)
   const target = section && continueTarget(state, courseBookmark(p, section.id), section.id)
   const chapter = target && chapterForTopic(target.topic.id)
@@ -62,7 +67,7 @@ function Welcome({ onBrowse }: { onBrowse: () => void }) {
       <div className="flex items-center gap-4">
         <Mascot mood="happy" size={76} className="shrink-0 max-sm:hidden" />
         <div>
-          <h1 id="welcome-title" tabIndex={-1} className="scroll-mt-24 font-display text-2xl leading-tight text-chalk sm:text-3xl">
+          <h1 ref={title} id="welcome-title" tabIndex={-1} className="scroll-mt-24 font-display text-2xl leading-tight text-chalk sm:text-3xl">
             {section ? `Your ${shortName(section)} plan` : 'What do you want to learn?'}
           </h1>
           <p className="mt-1 font-bold text-dim">
@@ -75,7 +80,7 @@ function Welcome({ onBrowse }: { onBrowse: () => void }) {
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {SECTIONS.map((s) => (
               <button type="button" className="btn-quiet btn-sm !px-1 !text-sm sm:flex-col xl:flex-row" key={s.id}
-                onClick={() => { setSection(s); focusWelcome() }}>
+                onClick={() => setSection(s)}>
                 <span className="max-sm:hidden"><RegionMotif regionId={s.regionIds[0]!} color={sectionPalette(s.id).deep} size={24} /></span>
                 {shortName(s)}
               </button>
@@ -111,7 +116,7 @@ function Welcome({ onBrowse }: { onBrowse: () => void }) {
             </div>
           </div>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <button type="button" className="btn-text text-teal" onClick={() => { setSection(null); focusWelcome() }}>Back</button>
+            <button type="button" className="btn-text text-teal" onClick={() => setSection(null)}>Back</button>
             <Link to={target?.to ?? sectionPath(section.id)} className="btn-cta" data-testid="welcome-start"
               onClick={() => { setGoal(goal); dismissWelcome() }}>
               {target?.cta ?? 'View course'}
@@ -192,7 +197,7 @@ export function HomeToday() {
   const lessons = useGameStore((s) => s.lessonProgress)
   const fresh = !p.last && !visitedSection() && xp === 0 && Object.keys(lessons).length === 0 && Object.keys(p.days).length === 0
   if (planning || (!p.welcomeDone && fresh)) {
-    return <Welcome onBrowse={() => {
+    return <Welcome planning={planning} onBrowse={() => {
       dismissWelcome()
       setPlanning(false)
       document.getElementById('sections-title')?.focus()
@@ -202,7 +207,7 @@ export function HomeToday() {
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-3xl text-chalk sm:text-4xl">All sections</h1>
-        <button type="button" className="btn-text text-teal" onClick={() => { setPlanning(true); focusWelcome() }}>Plan a lesson</button>
+        <button type="button" className="btn-text text-teal" onClick={() => setPlanning(true)}>Plan a lesson</button>
       </div>
       <TodayPanel />
     </>
