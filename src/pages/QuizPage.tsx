@@ -96,6 +96,7 @@ function QuizSession({ slug }: { slug?: string }) {
   const finished = allDone
   const showResult = finished && (index === null || index >= total)
   const passed = allDone && correctCount >= need
+  const QuizTitle = showResult ? 'p' : 'h1'
 
   const section = sectionOfTopic(topic.id)
   const chapter = chapterForTopic(topic.id)
@@ -150,27 +151,19 @@ function QuizSession({ slug }: { slug?: string }) {
 
   return (
     <div className="mx-auto max-w-3xl pb-24">
-      <header className="mb-3 flex items-center gap-3 sm:mb-6 sm:gap-4 short:mb-1">
-        <Link to={`/topic/${topic.slug}`} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quiz, back to the lesson">
+      <header className="flex items-center gap-2 sm:gap-4">
+        <Link to={`/topic/${topic.slug}`} className="-ml-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quiz, back to the lesson">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" /></svg>
         </Link>
-        <div
-          className="progress-track flex-1"
-          role="progressbar"
-          aria-label="Quiz progress"
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuenow={answeredCount}
-        >
-          <div className="progress-fill" style={{ ['--fill' as string]: `${Math.max(answeredCount ? 6 : 0, (answeredCount / total) * 100)}%` }} />
-        </div>
+        <QuizTitle className="min-w-0 flex-1 text-sm font-extrabold leading-tight [overflow-wrap:anywhere] sm:text-base" style={{ color: p.deep }}>{topic.title}</QuizTitle>
         <ComboChip combo={combo} />
         <HeartsHud hearts={attempt.hearts} />
       </header>
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 sm:mb-5 short:mb-1">
-        <p className="text-sm font-extrabold" style={{ color: p.deep }}>{topic.title}</p>
-        <nav aria-label="Questions" className="-my-3 flex flex-wrap items-center gap-1">
+      <div className="mb-3 sm:mb-5 short:mb-1">
+        <span role="progressbar" aria-label="Quiz progress" className="sr-only"
+          aria-valuemin={0} aria-valuemax={total} aria-valuenow={answeredCount} />
+        <nav aria-label="Questions" className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2">
           {topic.questions.map((x, i) => {
             const state = !(x.id in results) ? 'open' : results[x.id] ? 'right' : 'wrong'
             return (
@@ -182,12 +175,14 @@ function QuizSession({ slug }: { slug?: string }) {
                 aria-current={!showResult && i === current ? 'step' : undefined}
                 className={`quiz-dot-hit ${!showResult && i === current ? 'quiz-dot-current' : ''}`}
               >
-                <span className={`quiz-dot quiz-dot-${state}`} />
+                <span className={`quiz-dot quiz-dot-${state}`} aria-hidden>
+                  {state === 'right' ? '✓' : state === 'wrong' ? '✕' : i + 1}
+                </span>
               </button>
             )
           })}
           {finished && (
-            <button type="button" className="ml-2 text-sm font-extrabold text-teal" onClick={() => setIndex(total)}>
+            <button type="button" className="btn-text text-sm text-teal" onClick={() => setIndex(total)}>
               Result
             </button>
           )}
@@ -280,13 +275,6 @@ function QuizSession({ slug }: { slug?: string }) {
         )
       ) : (
         <>
-          {answeredCount === 0 && !alreadyCleared && !lessonViewed && !skipLessonHint && (
-            <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold text-dim short:mb-2" data-testid="lesson-first">
-              <span className="min-w-0">Need a refresher?</span>
-              <Link to={`/topic/${topic.slug}`} className="inline-flex min-h-[44px] items-center font-extrabold text-teal hover:underline">Read the lesson</Link>
-              <button type="button" className="min-h-[44px] px-1 font-extrabold text-dim hover:text-chalk" onClick={() => setSkipLessonHint(true)}>Hide</button>
-            </p>
-          )}
           {heartsOut && !heartsNudgeHidden && (
             <div className="mb-3 flex items-center gap-2 rounded-2xl bg-flame-wash-2 py-1 pl-4 pr-1 text-sm font-bold text-chalk" role="status" data-testid="hearts-nudge">
               <p className="min-w-0 flex-1"><span className="font-extrabold">Out of hearts.</span> <span className="text-dim">You can still finish and review your answers.</span></p>
@@ -315,6 +303,14 @@ function QuizSession({ slug }: { slug?: string }) {
               }
             }}
             sheet={{
+              hint: answeredCount === 0 && !alreadyCleared && !lessonViewed && !skipLessonHint && (
+                <span className="flex items-center gap-1 text-sm font-bold" data-testid="lesson-first">
+                  <Link to={`/topic/${topic.slug}`} className="btn-text text-teal">Read the lesson</Link>
+                  <button type="button" aria-label="Hide" className="grid size-11 shrink-0 place-items-center text-dim" onClick={() => setSkipLessonHint(true)}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
+                  </button>
+                </span>
+              ),
               onContinue: goNext,
               continueLabel: nextOpen === total ? 'See result' : 'Continue',
               reaction,

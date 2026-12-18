@@ -53,8 +53,11 @@ export function LessonDeck({
   const previousIndex = useRef(index)
   useLayoutEffect(() => {
     const el = deck.current
-    if (el && previousIndex.current !== index && el.getBoundingClientRect().top < parseFloat(getComputedStyle(el).scrollMarginTop)) {
-      el.scrollIntoView({ block: 'start' })
+    if (el && previousIndex.current !== index) {
+      const layout = getComputedStyle(el)
+      if (layout.getPropertyValue('--deck-top') || el.getBoundingClientRect().top < parseFloat(layout.scrollMarginTop)) {
+        el.scrollIntoView({ block: 'start' })
+      }
     }
     previousIndex.current = index
   }, [index])
@@ -83,9 +86,9 @@ export function LessonDeck({
   if (!card) return <p className="text-[var(--color-muted)]">No lesson cards.</p>
 
   return (
-    <div ref={deck} className="panel scroll-mt-20 short:scroll-mt-2" style={{ ['--accent' as string]: accent }}>
-      <div className="p-5 sm:p-7">
-        <div className="flex flex-wrap justify-between items-center gap-x-3 mb-1">
+    <div ref={deck} className="lesson-deck panel flex flex-col scroll-mt-[4.5rem] short:scroll-mt-2" style={{ ['--accent' as string]: accent }}>
+      <div className="flex-1 px-4 pt-2 pb-5 sm:px-7 sm:pt-4 sm:pb-6">
+        <div className="flex flex-wrap justify-between items-center gap-x-3 min-h-11">
           <span className="text-sm font-extrabold text-dim tabular-nums" aria-live="polite">
             Card {index + 1} of {cards.length}
           </span>
@@ -98,28 +101,29 @@ export function LessonDeck({
             {skipAction && !(index === cards.length - 1 && finalAction) && skipAction}
           </span>
         </div>
-        {/* Each dot is a 44px-tall tap target around a slim bar; the negative margin keeps the visual spacing */}
-        <div className="flex gap-1.5 mb-2">
-          {cards.map((_, i) => (
+        {/* Keep each segment easy to tap even though the bar is slim. */}
+        <div className="flex gap-1.5">
+          {cards.map((step, i) => (
             <button
               key={i}
               type="button"
               aria-label={`Go to card ${i + 1}`}
+              title={hasRealTitle(step) ? step.title : `Card ${i + 1}`}
               aria-current={i === index ? 'step' : undefined}
               onClick={() => setIndex(i)}
               className="flex h-11 flex-1 items-center"
             >
-              <span className="block h-3 w-full rounded-full transition-colors duration-200" style={{ background: i <= index ? 'var(--color-hero)' : 'var(--color-paper-3)' }} />
+              <span className="block h-2 w-full rounded-full" style={{ background: i <= index ? 'var(--color-hero)' : 'var(--color-paper-3)' }} />
             </button>
           ))}
         </div>
-        {hasRealTitle(card) && <h3 className="font-display text-2xl sm:text-3xl text-chalk mb-3">{card.title}</h3>}
+        {hasRealTitle(card) && <h3 className="font-display text-xl leading-tight sm:text-2xl text-chalk mb-2 text-balance">{card.title}</h3>}
         {card.id === 'try-it' && interactive ? (
           <InteractiveBlock key={interactive.title} item={interactive} />
         ) : (
           <div className="space-y-3">
             {paragraphs(card.body).map((para, i) => (
-              <p key={i} className="text-chalk leading-relaxed text-[1.125rem] font-semibold">{para}</p>
+              <p key={i} className="text-chalk leading-relaxed text-[1.0625rem] sm:text-lg font-semibold">{para}</p>
             ))}
           </div>
         )}
@@ -147,40 +151,46 @@ export function LessonDeck({
             <div className="h-full w-1/3 rounded-full bg-[var(--color-amber)] animate-[slide_1.8s_ease-in-out_infinite]" style={{ animationName: 'slide' }} />
           </div>
         )}
-        {index === cards.length - 1 && finalAction && recap && covered.length > 1 && (
-          <div className="mt-6 rounded-2xl bg-paper-2 p-4" data-testid="lesson-recap">
-            <p className="text-sm font-extrabold text-dim">In this lesson</p>
-            <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
-              {covered.map((c) => (
-                <li key={c.id}>
-                  <button type="button" className="flex min-h-[44px] w-full items-start gap-2 text-left font-bold text-chalk hover:text-teal" onClick={() => setIndex(cards.indexOf(c))}>
-                    <span aria-hidden className="mt-[0.45em] h-2 w-2 shrink-0 rounded-full" style={{ background: accent }} />
-                    {c.title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
         {index === cards.length - 1 && finalHint && (
           <div className="mt-6">
             <MascotSays mood="happy" size={72}>{finalHint}</MascotSays>
           </div>
         )}
-        <div className="flex gap-3 mt-6 border-t-2 border-[var(--color-rail)] pt-5">
-          <button type="button" onClick={prev} disabled={index === 0} className="btn-quiet whitespace-nowrap max-[359px]:px-3">
-            Prev
+      </div>
+      <div data-final={index === cards.length - 1} className="lesson-actions rounded-b-[18px] border-t border-rail bg-card px-4 pt-3 pb-4 sm:px-7 sm:pt-4 sm:pb-5">
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={prev} disabled={index === 0} className="btn-quiet !px-4 sm:!px-5" aria-label="Previous card">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <span className="hidden sm:inline">Previous</span>
           </button>
           {index === cards.length - 1 && finalAction ? (
             finalAction
           ) : (
             <button type="button" onClick={next} disabled={index === cards.length - 1} className="btn-cta flex-1 whitespace-nowrap max-[359px]:px-3 sm:flex-none sm:min-w-[200px]">
               Next card
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
           )}
+          <span className="ml-auto hidden items-center gap-1 text-sm font-bold text-dim md:flex">
+            <kbd className="kbd">←</kbd><kbd className="kbd">→</kbd> to navigate
+          </span>
         </div>
-        <p className="hidden sm:block text-sm text-dim mt-3">Tip: use the arrow keys to move between cards.</p>
       </div>
+      {index === cards.length - 1 && finalAction && recap && covered.length > 1 && (
+        <div className="mx-4 mb-4 rounded-2xl bg-paper-2 p-4 sm:mx-7 sm:mb-6" data-testid="lesson-recap">
+          <p className="text-sm font-extrabold text-dim">Revisit a card</p>
+          <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+            {covered.map((c) => (
+              <li key={c.id}>
+                <button type="button" className="flex min-h-[44px] w-full items-start gap-2 text-left font-bold text-chalk hover:text-teal" onClick={() => setIndex(cards.indexOf(c))}>
+                  <span aria-hidden className="mt-[0.45em] h-2 w-2 shrink-0 rounded-full" style={{ background: accent }} />
+                  {c.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

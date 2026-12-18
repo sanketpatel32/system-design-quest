@@ -1,5 +1,5 @@
 import { describeTolerance } from '../lib/scoring/estimation'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Question, TradeoffQuestion } from '../content/types'
 import { gradeQuestion, incompleteReason } from '../lib/scoring/questions'
 import { Mascot } from './art/Mascot'
@@ -16,7 +16,7 @@ interface Props {
   /** Outcome of an earlier, saved attempt: shows its result without regrading */
   reveal?: { correct: boolean }
   /** Duolingo-style mode: a fixed bottom bar holds Submit, and feedback slides up as a coloured sheet */
-  sheet?: { onContinue: () => void; continueLabel: string; extra?: React.ReactNode; /** Byte's one-liner, e.g. a combo cheer */ reaction?: string }
+  sheet?: { hint?: React.ReactNode; onContinue: () => void; continueLabel: string; extra?: React.ReactNode; /** Byte's one-liner, e.g. a combo cheer */ reaction?: string }
   /** Mixed into the drag-order scramble so each attempt gets a new order */
   scrambleSeed?: string
 }
@@ -265,6 +265,15 @@ function hasStructuredTradeoff(q: TradeoffQuestion) {
 export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, hotkeys = true, number, total, reveal, sheet, scrambleSeed = '' }: Props) {
   const [answer, setAnswer] = useState<unknown>(initialAnswer)
   const [result, setResult] = useState<ReturnType<typeof gradeQuestion> | null>(null)
+  const picked = useRef<HTMLLabelElement>(null)
+  const feedback = useRef<HTMLDivElement>(null)
+  // Keep the selected answer above the explanation, even on a short screen.
+  useLayoutEffect(() => {
+    if (!result || !picked.current || !feedback.current) return
+    const row = picked.current.getBoundingClientRect()
+    const overlap = row.bottom + 12 + feedback.current.offsetHeight - window.innerHeight
+    if (overlap > 0) window.scrollBy(0, Math.min(overlap, Math.max(0, row.top - 8)))
+  }, [result])
   const submitted = locked || result !== null
   const shown: { correct: boolean; feedback: string } | null =
     result ?? (reveal ? {
@@ -284,6 +293,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
   const orderUntouched = question.type === 'drag_order' && !(Array.isArray(answer) && answer.length === question.items.length)
   // An untouched reorder list is a blank answer: Submit stays disabled, so it can never cost a heart
   const pending = orderUntouched ? 'Move at least one step to set your order.' : incompleteReason(question, answer)
+  const submitHint = question.type === 'multiple_choice' ? sheet?.hint : pending ?? sheet?.hint
 
   const submit = () => {
     if (submitted || orderUntouched) return
@@ -323,14 +333,14 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
   })
 
   return (
-    <div className={sheet ? 'space-y-5 short:space-y-3' : `panel-slab p-4 sm:p-5 space-y-4 ${hotkeys && !submitted ? 'question-active' : ''}`}>
+    <div className={sheet ? 'space-y-3 sm:space-y-5' : `panel-slab p-4 sm:p-5 space-y-4 ${hotkeys && !submitted ? 'question-active' : ''}`}>
       {number !== undefined && (
         <p className="text-sm font-extrabold text-teal tabular-nums">
           Question {number}
           {total ? ` of ${total}` : ''} · {TYPE_LABEL[question.type]}
         </p>
       )}
-      <p className={`font-display text-chalk leading-snug [overflow-wrap:anywhere] ${sheet ? 'text-xl sm:text-2xl short:text-lg' : 'text-lg'}`}>{question.prompt}</p>
+      <p className={`font-display text-chalk leading-snug [overflow-wrap:anywhere] ${sheet ? 'text-lg sm:text-2xl short:text-lg' : 'text-lg'}`}>{question.prompt}</p>
       {question.type === 'multiple_choice' && (
         <div className="space-y-2">
           {shownChoices.map((c, idx) => {
@@ -341,7 +351,8 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
             return (
               <label
                 key={c.id}
-                className={`choice-row flex gap-3 items-center p-3.5 ${submitted ? '' : 'cursor-pointer'} ${stateClass}`}
+                ref={selected ? picked : undefined}
+                className={`choice-row flex gap-2.5 items-center px-3 py-2.5 sm:gap-3 sm:p-3.5 ${submitted ? '' : 'cursor-pointer'} ${stateClass}`}
               >
                 <input
                   type="radio"
@@ -353,13 +364,15 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
                   onChange={() => setAnswer([c.id])}
                 />
                 <kbd className="kbd shrink-0">{idx + 1}</kbd>
-                <span className="text-[1rem] font-bold text-chalk">{c.label}</span>
-                {revealNow && (isRight || selected) && (
-                  <span data-testid="choice-verdict" className={`ml-auto shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${isRight ? 'bg-hero text-white' : 'bg-wrong-bright text-white'}`}>
-                    <span aria-hidden>{isRight ? '✓' : '✕'}</span>
-                    {isRight ? (selected ? 'Your answer · correct' : 'Correct answer') : 'Your answer'}
-                  </span>
-                )}
+                <span className="min-w-0 flex-1 font-bold leading-snug text-chalk [overflow-wrap:anywhere]">
+                  {c.label}
+                  {revealNow && (isRight || selected) && (
+                    <span data-testid="choice-verdict" className={`mt-1 block text-sm font-extrabold ${isRight ? 'text-right-ink' : 'text-wrong-ink'}`}>
+                      <span aria-hidden>{isRight ? '✓' : '✕'}</span>{' '}
+                      {isRight ? (selected ? 'Your answer · correct' : 'Correct answer') : 'Your answer'}
+                    </span>
+                  )}
+                </span>
               </label>
             )
           })}
@@ -437,7 +450,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
           </div>
           <p className="text-sm font-extrabold text-dim pt-1">Choose an approach</p>
           {question.approaches.map((a) => (
-            <label key={a.id} className={`choice-row flex gap-3 items-center p-3.5 ${submitted ? '' : 'cursor-pointer'} ${(answer as { approachId?: string })?.approachId === a.id ? 'choice-row-selected' : ''}`}>
+            <label key={a.id} className={`choice-row flex gap-2.5 items-center px-3 py-2.5 sm:gap-3 sm:p-3.5 ${submitted ? '' : 'cursor-pointer'} ${(answer as { approachId?: string })?.approachId === a.id ? 'choice-row-selected' : ''}`}>
               <input
                 type="radio"
                 className="mt-1"
@@ -512,9 +525,9 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
       )}
       {!submitted && sheet && (
         <div className="quizbar">
-          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4 short:py-2">
-            <span className="min-w-0 text-sm font-bold text-dim">{pending ?? 'Ready when you are.'}</span>
-            <button type="button" onClick={submit} className="btn-cta shrink-0 sm:min-w-[160px]" disabled={pending !== null}>
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3 sm:py-4 short:py-2">
+            {submitHint && <span className="min-w-0 text-sm font-bold text-dim">{submitHint}</span>}
+            <button type="button" onClick={submit} className={`btn-cta ml-auto shrink-0 sm:min-w-[160px] ${submitHint ? '' : 'max-sm:w-full'}`} disabled={pending !== null}>
               Submit
             </button>
           </div>
@@ -539,7 +552,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
       {shown && sheet && (
         <>
           <div aria-hidden className="h-72" />
-          <div className={`sheet overscroll-contain ${shown.correct ? 'sheet-ok' : 'sheet-miss'}`} role="status" data-testid="feedback-sheet">
+          <div ref={feedback} className={`sheet overscroll-contain ${shown.correct ? 'sheet-ok' : 'sheet-miss'}`} role="status" data-testid="feedback-sheet">
             <div className="mx-auto flex max-h-[inherit] max-w-3xl flex-col sm:flex-row sm:items-end">
               <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-2 sm:max-h-[inherit] sm:py-5" tabIndex={0} role="region" aria-label="Answer explanation">
                 <div className="flex items-center gap-2">
@@ -558,6 +571,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
                 </div>
               </div>
               <div className="flex shrink-0 flex-col items-stretch gap-1 px-4 pt-2 pb-3 sm:max-w-[40%] sm:py-5">
+                {sheet.extra}
                 <button
                   type="button"
                   autoFocus
@@ -568,7 +582,6 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
                 >
                   {sheet.continueLabel}
                 </button>
-                {sheet.extra}
               </div>
             </div>
           </div>

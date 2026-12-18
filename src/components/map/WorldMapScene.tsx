@@ -128,18 +128,36 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20.625rem] 2xl:grid-cols-[minmax(0,1fr)_23rem]">
       <section aria-labelledby="map-title" className="min-w-0">
+        <div className="mb-4">
+          <div className="flex items-center justify-between gap-2">
+            <h1 id="map-title" className="font-display text-2xl leading-tight sm:text-3xl lg:max-xl:text-2xl" style={{ color: sp.deep }}>{questName(section.id)}</h1>
+            <Link to={`/play?s=${section.id}`} className="btn-text shrink-0 gap-1.5 text-sm text-teal" data-testid="section-quick-play"
+              aria-label={`Quick play · ${ROUND_SIZE} mixed ${shortName(section)} questions`}>
+              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M4 2.5v11L13 8Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
+              Quick play
+            </Link>
+          </div>
+          <p className="text-sm font-bold text-dim">
+            {chapters.length ? <>{doneCount ? `${chaptersDone} of ${chapters.length} chapters · ${doneCount} of ${total} lessons` : `${chapters.length} chapters · ${total} lessons`}{xp > 0 && <span className="lg:hidden"> · {xp} XP</span>}</>
+              : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track {playbookDone + bossesDone} of {1 + arenaTopics.length}</>}
+          </p>
+        </div>
         {nextTopic && target && (
           <div
-            className="panel mb-6 flex flex-wrap items-center gap-4 p-4 sm:p-5"
+            className="panel @container mb-5 flex flex-wrap items-center gap-3 p-4 sm:gap-4 sm:p-5"
             data-testid="continue-quest"
             style={{ borderColor: regionPalette(nextTopic.region).bright, boxShadow: `0 4px 0 ${regionPalette(nextTopic.region).bright}` }}
           >
-            <Mascot mood="idle" size={64} className="shrink-0 hidden sm:block" />
+            <Mascot mood="idle" size={64} className="hidden shrink-0 @[34rem]:block" />
             <div className="min-w-0 flex-[1_1_14rem]">
-              <p className="text-sm font-extrabold" style={{ color: regionPalette(nextTopic.region).deep }}>
-                {target.resumed ? 'Continue' : 'Up next'} · {unitWord(nextTopic)}
-              </p>
-              <p className="font-display text-xl text-chalk [overflow-wrap:anywhere]">{nextTopic.title}</p>
+              <button type="button" className="-my-3 flex min-h-11 items-center gap-1.5 text-left text-sm font-extrabold"
+                style={{ color: regionPalette(nextTopic.region).deep }} data-testid="jump-current"
+                aria-label={`Jump to lesson on the map · ${unitWord(nextTopic)}`}
+                onClick={() => { setQ(''); setView('path'); jumpTo(nextTopic) }}>
+                {unitWord(nextTopic)}
+                <svg className="shrink-0" width="14" height="14" viewBox="0 0 24 24" aria-hidden><path d="M12 4v15m-7-7 7 7 7-7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>
+              <p className="my-1 font-display text-xl leading-tight text-chalk [overflow-wrap:anywhere]">{nextTopic.title}</p>
               <p className="text-sm text-dim" data-testid="continue-detail">
                 {target.resumed ? target.detail : chapters.length ? `${readingMinutes(nextTopic)} min read · ${nextTopic.questions.length} questions`
                   : `About ${topicMinutes(nextTopic.id)} min · lesson ${STATION_N.get(nextTopic.id)} of ${total}`}
@@ -148,70 +166,63 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             <Link
               to={target.to}
               data-testid="continue-link"
-              className="btn-cta w-full sm:w-auto"
+              className="btn-cta w-full @[29rem]:w-auto"
             >
               {target.cta}
             </Link>
           </div>
         )}
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 id="map-title" className="font-display text-[1.75rem] max-[399px]:text-[1.5rem] sm:text-3xl md:text-4xl" style={{ color: sp.deep }}>{questName(section.id)}</h1>
-            <p className="text-dim mt-1 max-sm:text-sm">
-              {chapters.length ? `${chaptersDone} of ${chapters.length} chapters complete · ${doneCount}/${total} lessons · ${xp} XP` : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track {playbookDone + bossesDone} of {1 + arenaTopics.length}</>}
-            </p>
-            <Link to={`/play?s=${section.id}`} className="mt-1 inline-block min-h-[44px] py-3 text-sm leading-5 font-extrabold text-teal hover:underline" data-testid="section-quick-play">
-              Quick play: {ROUND_SIZE} mixed {shortName(section)}{' '}
-              <span className="whitespace-nowrap">questions<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className="ml-1 inline align-[-2px]"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
-            </Link>
+        <Onboarding chapters={chapters.length > 0} />
+        <div className="mb-4 flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1 rounded-2xl border-2 border-[var(--color-rail)] bg-white p-1" role="group" aria-label="Map view">
+            {(['path', 'list'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                onClick={() => {
+                  if (v === 'path') setQ('')
+                  setView(v)
+                }}
+                className={`min-h-[44px] rounded-xl px-4 text-sm font-extrabold ${view === v ? 'bg-[var(--color-sky)] text-teal' : 'text-dim hover:bg-paper-3'}`}
+              >
+                {v === 'path' ? 'Path' : 'List'}
+              </button>
+            ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
-            <div className="flex items-center gap-1 rounded-2xl border-2 border-[var(--color-rail)] bg-white p-1" role="group" aria-label="Map view">
-              {(['path', 'list'] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={view === v}
-                  onClick={() => {
-                    if (v === 'path') setQ('')
-                    setView(v)
-                  }}
-                  className={`min-h-[44px] rounded-xl px-4 text-sm font-extrabold ${view === v ? 'bg-[var(--color-sky)] text-teal' : 'text-dim hover:bg-paper-3'}`}
-                >
-                  {v === 'path' ? 'Path' : 'List'}
-                </button>
+          {chapters.length > 0 && (
+            <select aria-label="Go to chapter" className="field min-w-0 flex-1 !border-rail !bg-card lg:hidden" value=""
+              onChange={(event) => jumpToChapter(event.target.value)}>
+              <option value="" disabled>Chapters</option>
+              {chapters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.number}. {c.title}{c.topics.every((t) => completed.has(t.id)) ? ' · Complete' : c.topics.some((t) => t.id === nextId) ? ' · Current' : ''}
+                </option>
               ))}
-            </div>
-            {view === 'path' && nextTopic && (
-              <button type="button" className="btn-text text-sm text-teal" data-testid="jump-current" onClick={() => jumpTo(nextTopic)}>
-                Jump to lesson
+            </select>
+          )}
+          <div className="relative w-full lg:min-w-0 lg:flex-1">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-dim"><circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5" strokeLinecap="round" /></svg>
+            <input
+              ref={search}
+              aria-label="Find a topic"
+              type="search"
+              className="field map-search w-full !bg-card !pl-11 !pr-10"
+              value={q}
+              onFocus={(event) => {
+                if (window.matchMedia('(max-width: 639px)').matches) event.currentTarget.scrollIntoView({ block: 'start' })
+              }}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={chapters.length ? 'Find a chapter or lesson' : 'Find a lesson or boss'}
+            />
+            {q && (
+              <button type="button" aria-label="Clear search" className="absolute right-0.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center text-dim"
+                onClick={() => { setQ(''); search.current?.focus() }}>
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
               </button>
             )}
           </div>
         </div>
-        <Onboarding chapters={chapters.length > 0} />
-        {chapters.length > 0 && (
-          <select aria-label="Go to chapter" className="field mb-2 w-full lg:hidden" value=""
-            onChange={(event) => jumpToChapter(event.target.value)}>
-            <option value="" disabled>Go to chapter…</option>
-            {chapters.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.number}. {c.title}{c.topics.every((t) => completed.has(t.id)) ? ' · Complete' : c.topics.some((t) => t.id === nextId) ? ' · Current' : ''}
-              </option>
-            ))}
-          </select>
-        )}
-        <label className="mb-4 block">
-          <span className="sr-only">Find a topic</span>
-          <input
-            ref={search}
-            type="search"
-            className="field w-full"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={chapters.length ? 'Search chapters and lessons' : `Search ${shortName(section)} topics`}
-          />
-        </label>
         {view === 'path' && fund ? (
           <div className="space-y-6 overflow-x-clip pb-4" data-testid="fundamentals-path">
             {areaRegions.map((r) => (
@@ -239,23 +250,15 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             <ArenaUnit collapsed={!!folded['boss-arena']} onToggle={() => fold('boss-arena', !folded['boss-arena'])} statusMap={statusMap} completed={completed} all={allBosses} onShowAll={() => setAllBosses(true)} />
           </div>
         ) : (
-          <Curriculum statusMap={statusMap} needle={needle} fund={fund} areas={areaRegions} chapters={chapters} onClear={() => {
-            setQ('')
-            search.current?.focus()
-          }} />
+          <Curriculum statusMap={statusMap} needle={needle} fund={fund} areas={areaRegions} chapters={chapters} />
         )}
       </section>
 
       <aside className="hidden lg:flex flex-col gap-5 lg:sticky lg:top-24 self-start" aria-label="Progress">
         <section className="panel p-5">
-          <div className="flex items-center gap-3">
-            {!chapters.length && <Mascot mood={doneCount > 0 ? 'happy' : 'idle'} size={72} />}
-            <div>
-              <p className="font-display text-xl">{chapters.length ? 'Chapter progress' : doneCount ? 'Nice work!' : 'Ready when you are'}</p>
-              <p className="text-dim text-sm">{chapters.length ? `${chaptersDone} of ${chapters.length} chapters complete` : `${doneCount} of ${total} ${fund ? 'topics' : 'lessons'} cleared`}</p>
-              <p className="text-sm font-extrabold tabular-nums" style={{ color: sp.deep }} data-testid="section-xp">{xp} XP in {shortName(section)}</p>
-            </div>
-          </div>
+          <p className="font-display text-xl">{chapters.length ? 'Chapter progress' : 'Course progress'}</p>
+          {chapters.length > 0 && <p className="text-dim text-sm">{chaptersDone} of {chapters.length} chapters complete</p>}
+          <p className="text-sm font-extrabold tabular-nums" style={{ color: sp.deep }} data-testid="section-xp">{xp} XP in {shortName(section)}</p>
           <div className="progress-track mt-4" aria-hidden>
             <div className="progress-fill" style={{ ['--fill' as string]: `${total ? (doneCount / total) * 100 : 0}%` }} />
           </div>
@@ -614,7 +617,7 @@ function Onboarding({ chapters }: { chapters: boolean }) {
   )
 }
 
-function Curriculum({ chapters, statusMap, needle, fund, areas, onClear }: { statusMap: Map<number, Status>; needle: string; fund?: boolean; chapters: Chapter[]; areas: typeof fundamentalRegions; onClear: () => void }) {
+function Curriculum({ chapters, statusMap, needle, fund, areas }: { statusMap: Map<number, Status>; needle: string; fund?: boolean; chapters: Chapter[]; areas: typeof fundamentalRegions }) {
   const groups = chapters.length ? chapters.map((c) => ({ ...areas[0]!, name: c.title, subtitle: `Chapter ${c.number}` })) : fund ? areas : [...learningRegions, ...regions.filter((r) => r.id === 'boss-arena')]
   const matches = groups.map((r, i) => {
     const all = chapters[i]?.topics ?? orderedTopicsInRegion(r.id)
@@ -627,12 +630,7 @@ function Curriculum({ chapters, statusMap, needle, fund, areas, onClear }: { sta
       <h2 id="curriculum-title" aria-live="polite" className="font-display text-2xl text-chalk mb-3">
         {needle ? count ? `${count} result${count === 1 ? '' : 's'}` : 'No matching topics' : fund ? 'All topics' : 'All lessons and bosses'}
       </h2>
-      {needle && !count && (
-        <>
-          <p className="text-dim">Try a shorter search or choose another section.</p>
-          <button type="button" className="btn-quiet btn-sm mt-3" onClick={onClear}>Clear search</button>
-        </>
-      )}
+      {needle && !count && <p className="text-dim">Try a shorter search or choose another section.</p>}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {matches.map(({ r, all, topics }, i) => {
           if (!topics.length) return null
@@ -656,7 +654,9 @@ function Curriculum({ chapters, statusMap, needle, fund, areas, onClear }: { sta
                         {chapters[i] ? all.indexOf(t) + 1 : STATION_N.get(t.id) ?? FUND_N.get(t.id) ?? (BOSS_N.has(t.id) ? `B${BOSS_N.get(t.id)}` : <IconStar size={14} color="currentColor" />)}
                       </span>
                       <span className="min-w-0 flex-1 text-chalk [overflow-wrap:anywhere]">{t.title}</span>
-                      <span className={`status-chip status-${st}`}>{STATUS_WORD[st]}</span>
+                      {st === 'available' ? (
+                        <svg className="shrink-0 text-dim" width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      ) : <span className={`status-chip status-${st}`}>{STATUS_WORD[st]}</span>}
                     </>
                   )
                   return (

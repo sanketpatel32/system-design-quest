@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Interactive, InteractivePredict, InteractiveSlider } from '../content/types'
 import { MODELS, fmt } from '../lib/interactive/models'
 
@@ -82,6 +82,14 @@ function Predict({ item, onDone }: { item: InteractivePredict; onDone?: () => vo
   const [order] = useState(() => item.choices.map((c) => ({ c, k: Math.random() })).sort((a, b) => a.k - b.k).map((x) => x.c))
   const choice = item.choices.find((c) => c.id === picked)
   const right = picked === item.correctId
+  const feedback = useRef<HTMLDivElement>(null)
+  const lastChoice = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const target = picked ? feedback.current : lastChoice.current
+    if (!target) return
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'nearest' })
+  }, [picked])
   return (
     <div className="space-y-4" data-testid="interactive" data-kind={item.kind}>
       <p className="text-chalk font-semibold text-[1.0625rem] leading-relaxed">{item.prompt}</p>
@@ -103,7 +111,8 @@ function Predict({ item, onDone }: { item: InteractivePredict; onDone?: () => vo
               key={c.id}
               type="button"
               disabled={picked !== null}
-              onClick={() => {
+              onClick={(event) => {
+                lastChoice.current = event.currentTarget
                 setPicked(c.id)
                 onDone?.()
               }}
@@ -118,13 +127,13 @@ function Predict({ item, onDone }: { item: InteractivePredict; onDone?: () => vo
         })}
       </div>
       {choice && (
-        <div className="space-y-2" aria-live="polite" data-testid="interactive-feedback">
-          <p className={`font-extrabold ${right ? 'text-hero-deep' : 'text-wrong-text'}`}>{right ? 'Yes. ' : 'Not quite. '}{choice.feedback}</p>
-          <p className="rounded-2xl bg-right-wash p-4 font-semibold text-chalk">
-            <span className="font-extrabold">Why. </span>
-            {item.reveal}
+        <div ref={feedback} tabIndex={-1} className="scroll-mt-20 space-y-2" aria-live="polite" data-testid="interactive-feedback">
+          <p className={`font-extrabold ${right ? 'text-hero-deep' : 'text-wrong-text'}`}>
+            {!/^(?:right|correct|wrong|incorrect)[:.]/i.test(choice.feedback) && (right ? 'Correct. ' : 'Not quite. ')}
+            {choice.feedback}
           </p>
-          <button type="button" className="text-sm font-extrabold text-teal" onClick={() => setPicked(null)}>
+          <p className="rounded-2xl bg-paper-2 p-4 font-semibold text-chalk">{item.reveal}</p>
+          <button type="button" className="btn-text text-sm text-teal" onClick={() => setPicked(null)}>
             Try again
           </button>
         </div>

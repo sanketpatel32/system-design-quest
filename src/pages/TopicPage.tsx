@@ -63,15 +63,22 @@ export function TopicPage() {
 
   return (
     <div className="grid xl:grid-cols-[1fr_16.25rem] 2xl:grid-cols-[1fr_19rem] gap-6 items-start">
-      <div className="space-y-5 min-w-0">
-        <header className="unit-banner flex items-center gap-4 p-4 sm:p-5" style={{ background: pal.deep, ['--banner-shadow' as string]: pal.shadow }}>
+      <div className="min-w-0 space-y-4 sm:space-y-5">
+        <header className="unit-banner flex items-center gap-4 px-4 pt-3 pb-2 sm:p-5" style={{ background: pal.deep, ['--banner-shadow' as string]: pal.shadow }}>
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-[1.75rem] sm:text-4xl text-white mt-1 leading-tight" data-testid="topic-title">{topic.title}</h1>
+            <h1 className="font-display text-2xl sm:text-3xl text-white leading-tight" data-testid="topic-title">{topic.title}</h1>
             {chapter ? (
-              <details key={chapter.id} className="text-sm font-extrabold text-white">
-                <summary className="cursor-pointer py-3">
-                  {chapterPosition(topic)} · <span data-testid="reading-time">{readingMinutes(topic)} min read</span>
+              <details key={chapter.id} className="lesson-goals text-sm font-extrabold text-white" data-testid="lesson-goals">
+                <summary className="chapter-summary min-h-11 cursor-pointer py-3">
+                  {chapterPosition(topic)} · <span className="inline-block" data-testid="reading-time">{readingMinutes(topic)} min read</span>
                 </summary>
+                {topic.objectives.length > 0 && (
+                  <div className="mb-4 sm:hidden">
+                    <p>What you'll learn</p>
+                    <Objectives items={topic.objectives} />
+                    {hint && <p className="mt-2 font-bold" data-testid="suggestion-hint-phone">{hint}</p>}
+                  </div>
+                )}
                 <nav aria-label="Chapter lessons" className="mb-2 rounded-2xl bg-card p-3 text-chalk">
                   <p className="px-1 font-display text-base">{chapter.title}</p>
                   <ol className="mt-1 divide-y divide-paper-3">
@@ -98,13 +105,13 @@ export function TopicPage() {
             {topic.objectives.length > 0 && (
               <>
                 {/* Phones: goals fold away so the first card is on the first screen */}
-                <details className="lesson-goals mt-1 text-white sm:hidden" data-testid="lesson-goals">
+                {!chapter && <details className="lesson-goals mt-1 text-white sm:hidden" data-testid="lesson-goals">
                   <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-extrabold">
                     What you'll learn · {topic.objectives.length}
                   </summary>
                   <Objectives items={topic.objectives} />
                   {hint && <p className="mt-2 text-sm font-bold text-white" data-testid="suggestion-hint-phone">{hint}</p>}
-                </details>
+                </details>}
                 <div className="hidden sm:block"><Objectives items={topic.objectives} /></div>
               </>
             )}
@@ -140,7 +147,7 @@ export function TopicPage() {
           <Link to={mapPath} className="btn-quiet">Back to map</Link>
         </div>
       </div>
-      <aside className="panel p-5 space-y-5 lg:sticky lg:top-24">
+      <aside className="panel space-y-5 p-5 xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto">
         {prereqLinks.length > 0 && (
           <div>
             <h2 className="font-display text-lg text-chalk mb-2">Helps to know first</h2>
@@ -169,7 +176,7 @@ export function TopicPage() {
         ) : null}
         {deeperIn.length ? (
           <div data-testid="deeper-in-sections">
-            <h2 className="font-display text-lg text-chalk mb-2">Go deeper in other sections</h2>
+            <h2 className="font-display text-lg text-chalk mb-2">Related lessons</h2>
             <ul className="space-y-2 text-sm">
               {deeperIn.map(({ t, why }) => (
                 <RelatedLink key={t.id} t={t} why={why} done={completed.has(t.id)} />

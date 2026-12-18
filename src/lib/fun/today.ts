@@ -60,11 +60,11 @@ export function lessonTarget(s: Progress, topic: Topic): ContinueTarget {
   } else {
     const to = `/quiz/${topic.slug}`
     if (next < 0) return { topic, to, cta: 'See results', detail: 'Quiz finished · review your answers or try again', resumed: true }
-    if (answered(s, topic.id)) return { topic, to, cta: 'Continue quiz', detail: `Quiz in progress · question ${next + 1} of ${topic.questions.length} is next`, resumed: true }
+    if (answered(s, topic.id)) return { topic, to, cta: 'Continue quiz', detail: `Resume at question ${next + 1} of ${topic.questions.length}`, resumed: true }
     if (lp?.viewed) return { topic, to, cta: 'Take the quiz', detail: 'Lesson read · the quiz is next', resumed: true }
   }
   const to = `/topic/${topic.slug}`
-  if (lp && lp.card > 0) return { topic, to, cta: 'Continue lesson', detail: `Lesson in progress · card ${lp.card + 1} of ${cardCount}`, resumed: true }
+  if (lp && lp.card > 0) return { topic, to, cta: 'Continue lesson', detail: `Resume at card ${lp.card + 1} of ${cardCount}`, resumed: true }
   const position = chapterPosition(topic)
   if (position) return { topic, to, cta: 'Start lesson', detail: `${position} · ${cardCount} cards, then ${topic.questions.length} questions`, resumed: false }
   const sec = sectionOfTopic(topic.id)
