@@ -57,6 +57,20 @@ export const chapterPlan: Partial<Record<RegionId, Plan[]>> = {
     { title: 'Changing live data', goal: 'Roll out a schema change and keep a history of important records.', ids: [272, 555] },
     { title: 'Durability and recovery', goal: 'Distinguish what a log, a replica and a restorable backup protect.', ids: [269, 270, 725, 806] },
   ],
+  'f5-os': [
+    { title: 'Running a program', goal: 'Follow a thread from a scheduling decision to a system call.', ids: [281, 282, 284] },
+    { title: 'Memory inside a process', goal: 'Trace an allocation through virtual pages, the heap and garbage collection.', ids: [283, 561, 562] },
+    { title: 'Process lifetimes', goal: 'Explain how a process starts, replaces its program and exits.', ids: [807, 290, 726] },
+    { title: 'Locality and memory pressure', goal: 'Connect memory access patterns to cache misses, translation costs and swapping.', ids: [563, 646, 727, 645] },
+    { title: 'Communicating between processes', goal: 'Choose how processes exchange data and track the resources they hold.', ids: [566, 647, 285] },
+    { title: 'Scheduling asynchronous work', goal: 'Choose a runtime and size a pool for tasks that wait on I/O.', ids: [568, 644, 730, 728] },
+    { title: 'Protecting shared state', goal: 'Find a race and decide how readers and writers should coordinate.', ids: [286, 641, 642, 564] },
+    { title: 'Waiting and progress', goal: 'Trace a stalled queue and identify which thread can unblock it.', ids: [288, 287, 643] },
+    { title: 'Scaling across cores', goal: 'Estimate the speedup from more workers and evaluate read-heavy designs.', ids: [567, 729] },
+    { title: 'Files and durability', goal: 'Track a write from a file descriptor through memory to durable storage.', ids: [289, 648, 570] },
+    { title: 'Container boundaries', goal: 'Explain what a container can see and how resource limits affect it.', ids: [649, 565, 731] },
+    { title: 'Finding a bottleneck', goal: 'Use machine metrics and process profiles to explain where time went.', ids: [569, 650] },
+  ],
 }
 
 export function chapterIds(region: RegionId) {

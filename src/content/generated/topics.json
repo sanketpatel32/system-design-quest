@@ -182008,5 +182008,365 @@
         }
       ]
     }
+  },
+  {
+    "id": 807,
+    "slug": "fork-exec-and-copy-on-write",
+    "region": "f5-os",
+    "order": 37,
+    "title": "Starting a Process with Fork and Exec",
+    "kind": "lesson",
+    "objectives": [
+      "Trace the two return values from a successful fork.",
+      "Predict which private pages need a copy when a child writes.",
+      "Explain which identity a new program inherits."
+    ],
+    "difficulty": 3,
+    "durationMinutes": 12,
+    "prereqIds": [
+      281,
+      283,
+      284
+    ],
+    "cards": [
+      {
+        "id": "t807-c1",
+        "kind": "text",
+        "title": "One call, two paths",
+        "body": "A single-threaded shell on Linux calls fork. On success, the parent receives the new child’s process ID (PID). The child sees a return value of zero and has its own distinct PID. Both continue just after the call. Either may run first.",
+        "teaches": [
+          "fork-identity"
+        ]
+      },
+      {
+        "id": "t807-c2",
+        "kind": "text",
+        "title": "Worked example · One changed page",
+        "body": "The parent has 100 ordinary private pages of 4 KiB each. Linux can initially share their physical storage using copy-on-write. The child changes one byte while the parent still holds its copy. A private copy of that page costs 4 KiB of extra data memory. Further writes to that copy need no second copy.",
+        "teaches": [
+          "private-pages"
+        ]
+      },
+      {
+        "id": "t807-c3",
+        "kind": "diagram",
+        "title": "Switch programs in the child",
+        "body": "A successful exec replaces the calling process’s program, including its old stack and heap. The PID stays the same. The new code begins at its entry point. The old program sees a return from exec only on failure.",
+        "teaches": [
+          "exec-image"
+        ],
+        "steps": [
+          "The child takes the zero return path",
+          "It prepares the program arguments",
+          "The kernel loads the replacement image",
+          "The new program begins execution"
+        ]
+      },
+      {
+        "id": "t807-c4",
+        "kind": "text",
+        "title": "The file outlives the program",
+        "body": "A child inherits file descriptors at fork. Corresponding descriptors refer to the same open file description, so they can share a file offset. A descriptor marked close-on-exec closes when exec succeeds. Other ordinary open descriptors can remain available to the new program.",
+        "teaches": [
+          "descriptor-inheritance"
+        ]
+      },
+      {
+        "id": "t807-c5",
+        "kind": "text",
+        "title": "Trap: assuming launch means success",
+        "body": "The parent may get a child PID even when the intended executable is missing. The child must handle a failed exec. The parent can wait for the child and inspect its exit status. A successful fork alone tells you nothing about the result of the job.",
+        "teaches": [
+          "child-exit"
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "id": "t807-a1",
+        "concept": "fork-identity",
+        "type": "multiple_choice",
+        "prompt": "The parent sees 582 returned by fork. What does the new child see as the return value of that same call?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "Zero"
+          },
+          {
+            "id": "b",
+            "label": "The number 582"
+          },
+          {
+            "id": "c",
+            "label": "The parent’s process ID"
+          }
+        ],
+        "correctChoiceIds": [
+          "a"
+        ],
+        "explanation": "The child branch receives zero. Its own process ID is 582, a separate value it can query."
+      },
+      {
+        "id": "t807-a2",
+        "concept": "exec-image",
+        "type": "multiple_choice",
+        "prompt": "A worker with PID 905 successfully runs a converter using exec. Which identity does the converter have?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "The PID of the shell that launched it"
+          },
+          {
+            "id": "b",
+            "label": "A new PID chosen by the scheduler"
+          },
+          {
+            "id": "c",
+            "label": "The existing PID 905"
+          }
+        ],
+        "correctChoiceIds": [
+          "c"
+        ],
+        "explanation": "The existing worker loads another program image. Creating a separate process would require a different operation."
+      },
+      {
+        "id": "t807-a3",
+        "concept": "descriptor-inheritance",
+        "type": "multiple_choice",
+        "prompt": "A log descriptor marked close-on-exec is open in a child. What happens when the child successfully replaces its program?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "Both processes lose the descriptor"
+          },
+          {
+            "id": "b",
+            "label": "The child’s descriptor closes"
+          },
+          {
+            "id": "c",
+            "label": "The new program inherits a fresh log file"
+          }
+        ],
+        "correctChoiceIds": [
+          "b"
+        ],
+        "explanation": "The flag acts at successful program replacement. Other descriptors in the parent are unaffected."
+      },
+      {
+        "id": "t807-a4",
+        "concept": "child-exit",
+        "type": "multiple_choice",
+        "prompt": "A launcher received a valid child PID but the job produced no report. Which evidence would help distinguish a failed launch from a completed job?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "The child’s termination status and error output"
+          },
+          {
+            "id": "b",
+            "label": "The scheduling priority of the launcher"
+          },
+          {
+            "id": "c",
+            "label": "The size of the parent’s address space"
+          }
+        ],
+        "correctChoiceIds": [
+          "a"
+        ],
+        "explanation": "The child can report a failed exec through its exit path. The parent needs to inspect that result and any diagnostics."
+      },
+      {
+        "id": "t807-a5",
+        "concept": "exec-image",
+        "type": "drag_order",
+        "prompt": "Put the events in order for a child that successfully replaces its program and finishes.",
+        "items": [
+          {
+            "id": "s3",
+            "label": "The replacement program runs and exits"
+          },
+          {
+            "id": "s1",
+            "label": "The parent creates a child with fork"
+          },
+          {
+            "id": "s4",
+            "label": "The parent collects the exit status"
+          },
+          {
+            "id": "s2",
+            "label": "The child calls exec with the chosen file"
+          }
+        ],
+        "correctOrder": [
+          "s1",
+          "s2",
+          "s3",
+          "s4"
+        ],
+        "explanation": "The child must exist before it can replace its image. Its final status becomes available after termination."
+      },
+      {
+        "id": "t807-a6",
+        "type": "estimation",
+        "concept": "private-pages",
+        "prompt": "A child writes twice to each of 12 distinct shared private pages. Each page is 4 KiB. How many KiB of additional page data do these writes require?",
+        "unit": "KiB",
+        "target": 48,
+        "assumptions": [
+          "The parent retains each original page. Ignore page tables, huge pages and other allocations."
+        ],
+        "formula": "Distinct pages copied × page size",
+        "workedAnswer": "12 × 4 = 48 KiB.",
+        "explanation": "Count the first write to each still-shared page. Doubling the number of writes within those same copies leaves the estimate unchanged.",
+        "tolerance": 0,
+        "trapAnswers": [
+          12,
+          24,
+          96
+        ]
+      }
+    ],
+    "flashcards": [
+      {
+        "id": "t807-f1",
+        "front": "Which operation creates the child PID?",
+        "back": "A successful fork creates the child. A later successful exec preserves its PID."
+      },
+      {
+        "id": "t807-f2",
+        "front": "What does copy-on-write defer?",
+        "back": "It defers copying shared private data until a write requires a separate page."
+      },
+      {
+        "id": "t807-f3",
+        "front": "How can a shell collect a finished child’s status?",
+        "back": "It can wait for that child and examine the termination status."
+      }
+    ],
+    "sources": [
+      {
+        "title": "Linux manual · fork",
+        "url": "https://man7.org/linux/man-pages/man2/fork.2.html"
+      },
+      {
+        "title": "Linux manual · execve",
+        "url": "https://man7.org/linux/man-pages/man2/execve.2.html"
+      },
+      {
+        "title": "Linux manual · wait and waitpid",
+        "url": "https://man7.org/linux/man-pages/man2/wait.2.html"
+      }
+    ],
+    "deep": {
+      "teaches": [
+        "fork-identity",
+        "private-pages",
+        "exec-image",
+        "descriptor-inheritance",
+        "child-exit"
+      ],
+      "mechanism": {
+        "title": "Trace a command from the shell to its exit",
+        "steps": [
+          "Draw two columns for a single-threaded shell and the child it launches. Write the same instruction after fork at the top of each column. Put a different return value beside each copy of that instruction. This is how one piece of code can decide which process should launch the command.",
+          "Mark the memory regions that the two processes inherited. For a private anonymous mapping, give each process its own virtual view. Draw both views pointing at the same physical page initially. Each process can read the original contents without a private physical copy.",
+          "Now let the child change a variable in that page. With the original page still shared, the processor raises a protection fault. The kernel can satisfy the write by providing a separate writable copy. The parent continues to read the earlier value. A deliberately shared mapping has different semantics.",
+          "Next draw a file descriptor in each column. Follow both arrows to the same open file description. If one process reads bytes from a regular file, its sibling descriptor in the other process can observe the updated offset. Memory isolation alone does not make every inherited resource independent.",
+          "Cross out the old address space in the child column after a successful exec. Keep the PID and the descriptors that survive the transition. Finally draw an arrow back to the parent when it collects the termination status. The parent can now report the result to the person who entered the command."
+        ]
+      },
+      "useWhen": [
+        "A command runner needs to set up input and output for another executable while retaining its own control loop.",
+        "A process needs a temporary private view of in-memory data and the expected number of modified pages is small enough to fit in memory."
+      ],
+      "avoidWhen": [
+        "Many threads hold library locks in the parent. Only the calling thread survives in the child, which restricts what it can safely do before exec.",
+        "Workers must observe each change to a common counter. Private inherited memory will diverge, so consider explicit communication or synchronised shared memory."
+      ],
+      "tradeoffs": {
+        "columns": [
+          "Event",
+          "What changes",
+          "What remains"
+        ],
+        "rows": [
+          [
+            "Successful fork",
+            "The kernel creates a separate process with a new PID",
+            "The initial private memory contents match the parent"
+          ],
+          [
+            "First private write to a shared page",
+            "The writer obtains private storage for the changed data",
+            "The other process keeps its previous view"
+          ],
+          [
+            "Successful exec",
+            "The process loads a different program and discards its previous image",
+            "The process keeps its identity and eligible descriptors"
+          ]
+        ]
+      },
+      "numbers": {
+        "title": "How much memory should a snapshot job reserve?",
+        "assumptions": [
+          "A parent holds 16,384 private resident pages of 4 KiB. During the snapshot it changes 2,048 different pages while the child still needs their old contents."
+        ],
+        "result": "Measure the number of distinct pages touched during the overlap. A longer snapshot gives the parent more time to dirty a larger fraction of its data.",
+        "steps": [
+          "The initial data occupies 65,536 KiB, or 64 MiB. Counting that full amount twice immediately would double-count pages still shared by both processes.",
+          "The modified subset requires an extra 8,192 KiB, or 8 MiB, if each page needs exactly one additional copy during the snapshot.",
+          "The combined data footprint is approximately 72 MiB under these assumptions. Real measurements also include page tables, stacks, executable mappings and other allocations."
+        ]
+      },
+      "india": {
+        "title": "A nightly report in Hyderabad",
+        "label": "Illustrative example",
+        "body": "A delivery service keeps a map of active routes in memory. It starts a child to write a daily summary while the parent accepts updates. One evening the job overlaps with a region-wide timetable change. Thousands of routes change across different pages. The team compares the memory peak with the number of pages modified during the overlap and reschedules the summary away from the bulk update."
+      },
+      "pitfalls": [
+        {
+          "trap": "The child must run after the parent because the parent created it.",
+          "say": "Either branch can run first. Use an explicit signal or another synchronisation mechanism when the ordering matters."
+        },
+        {
+          "trap": "An exec error will appear as a failed fork in the parent.",
+          "say": "Handle each failure separately. The parent can successfully create a process whose attempt to load the requested program then fails."
+        }
+      ],
+      "takeaways": [
+        "Trace the return value and the process ID separately.",
+        "Estimate copy costs using distinct pages modified while shared.",
+        "Check which descriptors should survive a change of program."
+      ]
+    },
+    "interactive": {
+      "kind": "predict",
+      "title": "Follow a private counter",
+      "prompt": "The parent sets a private counter to 7 and forks. The child adds 2 and exits. After collecting its status, what does the parent read if it never changed its own counter?",
+      "correctId": "a",
+      "reveal": "Waiting tells the parent the child has finished. It does not merge the child’s private memory into the parent.",
+      "choices": [
+        {
+          "id": "a",
+          "label": "7",
+          "feedback": "The child changed its own private view of the page."
+        },
+        {
+          "id": "b",
+          "label": "9",
+          "feedback": "This would require a way to share the update with the parent."
+        },
+        {
+          "id": "c",
+          "label": "Either 7 or 9 depending on scheduling",
+          "feedback": "Scheduling changes the order, but the two private views remain independent."
+        }
+      ]
+    }
   }
 ]
