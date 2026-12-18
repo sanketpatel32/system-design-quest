@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { regions, topicsById } from '../../content/catalog'
-import { chapterForTopic } from '../../content/chapters'
-import { unitOf } from '../../content/numbering'
+import { chapterForTopic, chaptersFor } from '../../content/chapters'
+import { learningRegions, unitOf } from '../../content/numbering'
 import { SECTIONS, SECTION_BY_ID, sectionOfTopic, sectionPalette, sectionPath, shortName, visitedSection, type Section } from '../../content/sections'
 import { useGameStore, useStreak } from '../../stores/gameStore'
 import { readingMinutes } from '../../lib/fun/fun'
@@ -59,7 +59,7 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
   const unitNumber = target && unitOf(target.topic.id)
 
   return (
-    <section className="panel welcome-card p-4 sm:p-6" aria-labelledby="welcome-title" data-testid="welcome">
+    <section className="panel welcome-card mx-auto max-w-4xl p-4 sm:p-8" aria-labelledby="welcome-title" data-testid="welcome">
       <div className="flex items-center justify-between gap-3 text-sm">
         <span className="font-extrabold text-hero-deep">Step {section ? 2 : 1} of 2</span>
         <button type="button" className="btn-text text-teal" onClick={onBrowse} data-testid="welcome-dismiss">Browse all sections</button>
@@ -71,21 +71,27 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
             {section ? `Your ${shortName(section)} plan` : 'What do you want to learn?'}
           </h1>
           <p className="mt-1 font-bold text-dim">
-            {section ? chapter?.goal ?? section.blurb : 'Pick a course to preview a lesson and set your daily goal.'}
+            {section ? chapter?.goal ?? section.blurb : 'Pick a course to preview a lesson. You can switch anytime.'}
           </p>
         </div>
       </div>
       {!section ? (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {SECTIONS.map((s) => (
-              <button type="button" className="btn-quiet btn-sm !px-1 !text-sm sm:flex-col xl:flex-row" key={s.id}
-                onClick={() => setSection(s)}>
-                <span className="max-sm:hidden"><RegionMotif regionId={s.regionIds[0]!} color={sectionPalette(s.id).deep} size={24} /></span>
-                {shortName(s)}
-              </button>
-            ))}
-          </div>
+          <ul aria-label="Sections" className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {SECTIONS.map((s) => {
+              const count = chaptersFor(s.id).length
+              return (
+                <li key={s.id}>
+                  <button type="button" className="btn-quiet h-full w-full flex-col !gap-1 !px-1 !py-2 !text-sm !normal-case !tracking-normal sm:!py-5"
+                    onClick={() => setSection(s)}>
+                    <RegionMotif regionId={s.regionIds[0]!} color={sectionPalette(s.id).deep} size={28} />
+                    {shortName(s)}
+                    <span className="font-sans text-xs font-bold tracking-normal text-dim">{count ? `${count} chapters` : `${learningRegions.length} units`}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
           <Link to="/play?warmup=1" className="btn-text mt-3 text-sm text-teal" data-testid="welcome-try">Try 3 mixed questions instead</Link>
         </>
       ) : (
@@ -103,6 +109,18 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
                 <p className="mt-1 text-sm font-bold text-dim">
                   {target.resumed ? target.detail : `${readingMinutes(target.topic)} min read · ${target.topic.kind === 'boss' ? 'Boss fight' : `${target.topic.questions.length} questions`}`}
                 </p>
+              )}
+              {chapter && (
+                <details className="mt-2 border-t border-current/15 text-sm text-chalk">
+                  <summary className="cursor-pointer py-3 font-extrabold">Lessons in this chapter</summary>
+                  <ol className="list-decimal space-y-2 pl-5">
+                    {chapter.topics.map((t) => (
+                      <li key={t.id} className="font-bold">
+                        {t.title} <span className="text-dim">· {state.topicProgress[t.id]?.completed ? 'Complete' : `${readingMinutes(t)} min read`}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
               )}
             </div>
             <div>
@@ -190,7 +208,7 @@ function TodayPanel() {
   )
 }
 
-export function HomeToday() {
+export function HomeToday({ children }: { children: ReactNode }) {
   const [planning, setPlanning] = useState(false)
   const p = usePractice()
   const xp = useGameStore((s) => s.xp)
@@ -200,16 +218,17 @@ export function HomeToday() {
     return <Welcome planning={planning} onBrowse={() => {
       dismissWelcome()
       setPlanning(false)
-      document.getElementById('sections-title')?.focus()
+      requestAnimationFrame(() => document.getElementById('sections-title')?.focus())
     }} />
   }
   return (
-    <>
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-3xl text-chalk sm:text-4xl">All sections</h1>
         <button type="button" className="btn-text text-teal" onClick={() => setPlanning(true)}>Plan a lesson</button>
       </div>
       <TodayPanel />
-    </>
+      {children}
+    </div>
   )
 }

@@ -45,13 +45,16 @@ function Banner({ id, regionIds, soft, deep, bright, done, total }: { id: string
 
 /** Home: every section with its own progress ring, XP and next topic */
 export function SectionsPage() {
+  return <HomeToday><SectionLibrary /></HomeToday>
+}
+
+function SectionLibrary() {
   const state = useGameStore()
   const { topicProgress } = state
   const practice = usePractice()
   const last = visitedSection()
   return (
-    <div className="space-y-6">
-      <HomeToday />
+    <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-2">
         <h2 id="sections-title" tabIndex={-1} className="scroll-mt-24 font-display text-2xl sm:text-3xl text-chalk">Choose a section</h2>
         <Link to="/play" className="btn-quiet btn-sm max-sm:w-full" data-testid="quick-play-card">
@@ -96,6 +99,6 @@ export function SectionsPage() {
           )
         })}
       </ul>
-    </div>
+    </>
   )
 }
