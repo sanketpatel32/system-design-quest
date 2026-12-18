@@ -30,6 +30,7 @@ export function PlayPage() {
   /** ?n= picks a shorter or longer round (3 to 15) */
   const warmup = params.get('warmup') === '1'
   const chapter = !warmup && section ? chaptersFor(section).find((c) => c.id === params.get('chapter')) : undefined
+  const returnPath = section ? sectionPath(section, chapter?.id) : '/'
   const size = chapter ? chapter.topics.length : warmup ? 3 : Math.min(15, Math.max(3, Number(params.get('n')) || ROUND_SIZE))
   const round = useMemo(
     () => pickRound(chapter?.topics ?? (warmup ? warmupTopics() : section ? sectionTopics(section) : allTopics), size, `${warmup ? 'warmup' : section ?? 'all'}-${seed}`),
@@ -62,14 +63,14 @@ export function PlayPage() {
   if (!item) return (
     <div className="py-10 text-center">
       <h1 className="font-display text-2xl">No questions available for this round</h1>
-      <Link to={section ? sectionPath(section) : '/'} className="btn-quiet mt-4">Back to learning</Link>
+      <Link to={returnPath} className="btn-quiet mt-4">{chapter ? `Back to chapter ${chapter.number}` : 'Back to learning'}</Link>
     </div>
   )
 
   return (
     <div className="mx-auto max-w-3xl pb-24">
       <header className="mb-3 flex items-center gap-3 sm:mb-6 sm:gap-4">
-        <Link to={section ? sectionPath(section) : '/'} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quick play">
+        <Link to={returnPath} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quick play">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" /></svg>
         </Link>
         <div className="progress-track flex-1" role="progressbar" aria-label="Round progress" aria-valuemin={0} aria-valuemax={round.length} aria-valuenow={results.length}>
@@ -131,7 +132,7 @@ export function PlayPage() {
             ) : (
               <>
                 <button type="button" className="btn-cta min-w-[220px]" onClick={() => restart()} data-testid="play-again">Play another round</button>
-                <Link to={section ? sectionPath(section) : '/'} className="btn-quiet min-w-[220px]">Back to learning</Link>
+                <Link to={returnPath} className="btn-quiet min-w-[220px]">{chapter ? `Back to chapter ${chapter.number}` : 'Back to learning'}</Link>
               </>
             )}
           </div>

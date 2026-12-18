@@ -19,6 +19,8 @@ test('a chapter milestone survives reload and suggests the next chapter on the m
   await expect(page.getByRole('heading', { name: 'Chapter 1 complete!' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Start chapter 2' })).toHaveAttribute('href', `/topic/${next.slug}`)
   await page.getByRole('link', { name: 'Finish for today' }).click()
+  await expect(page.getByTestId('home-continue-link')).toHaveAttribute('href', `/topic/${next.slug}`)
+  await page.getByTestId('section-card-frontend').click()
   await expect(page.getByTestId('chapter-1')).toContainText('Complete')
   await page.reload()
   await expect(page.getByTestId('chapter-1')).toHaveAttribute('data-collapsed', 'true')
@@ -36,6 +38,11 @@ test('chapter controls work with the keyboard and search reaches folded lessons'
   await expect(chapter.getByTestId('station-802')).toBeVisible()
   await chapter.locator('h2 button').press('Space')
   await expect(chapter).toHaveAttribute('data-collapsed', 'true')
+  await page.getByRole('combobox', { name: 'Go to chapter' }).selectOption('frontend-3')
+  await expect(chapter.locator('h2 button')).toBeFocused()
+  await expect(chapter).toBeInViewport()
+  await page.getByRole('searchbox').fill('Accessible forms')
+  await expect(page.getByRole('heading', { name: '4 results' })).toBeVisible()
   await page.getByRole('searchbox').fill('mobile')
   await expect(page.getByRole('heading', { name: 'Accessible forms' })).toBeVisible()
   await page.goto('/revision?s=frontend')
@@ -71,5 +78,39 @@ test('a chapter recap stays in that course and draws one question per lesson', a
   await expect(page.getByRole('progressbar', { name: 'Round progress' })).toHaveAttribute('aria-valuemax', '3')
   await expect(page.getByRole('group', { name: 'Pick what to mix' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Leave quick play' }).click()
-  await expect(page).toHaveURL(/\/s\/networking$/)
+  await expect(page).toHaveURL(/\/s\/networking\?chapter=networking-1$/)
+  await expect(page.getByTestId('chapter-1').locator('h2 button')).toBeFocused()
+})
+
+test('lesson outline links to its siblings and reopens the chapter on the map', async ({ page }) => {
+  const topics: Topic[] = await (await page.request.get('/src/content/generated/topics.json')).json()
+  const topic = topics.find((t) => t.id === 802)!
+  await page.goto(`/topic/${topic.slug}`)
+  await page.getByText('Chapter 3 · Lesson 3 of 4', { exact: false }).first().press('Enter')
+  const outline = page.getByRole('navigation', { name: 'Chapter lessons' })
+  await expect(outline.getByRole('listitem')).toHaveCount(4)
+  await expect(outline.locator('[aria-current=page]')).toContainText(topic.title)
+  await outline.getByRole('link').first().click()
+  await expect(page.getByTestId('topic-title')).toHaveText(topics.find((t) => t.id === 209)!.title)
+  await outline.getByRole('link', { name: 'View chapter on map' }).click()
+  await expect(page.getByTestId('chapter-3').locator('h2 button')).toBeFocused()
+})
+
+test('a pass shows progress and continues a partially answered quiz in the same chapter', async ({ page }) => {
+  const topics: Topic[] = await (await page.request.get('/src/content/generated/topics.json')).json()
+  const first = topics.find((t) => t.id === 801)!
+  const second = topics.find((t) => t.id === 201)!
+  const attempt = (t: Topic, n: number) => ({
+    hearts: 3, completed: false,
+    answers: Object.fromEntries(t.questions.slice(0, n).map((q) => [q.id, correctAnswer(q)])),
+    results: Object.fromEntries(t.questions.slice(0, n).map((q) => [q.id, true])),
+  })
+  await seed(page, { extra: {
+    quizAttempts: { 'topic-801': attempt(first, first.questions.length), 'topic-201': attempt(second, 1) },
+  } })
+  await page.goto(`/quiz/${first.slug}`)
+  await expect(page.getByTestId('chapter-progress')).toContainText('1 of 3 lessons complete')
+  await page.getByRole('link', { name: 'Continue quiz' }).click()
+  await expect(page).toHaveURL(`/quiz/${second.slug}`)
+  await expect(page.getByText(second.questions[1]!.prompt, { exact: true })).toBeVisible()
 })

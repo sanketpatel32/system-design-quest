@@ -33,6 +33,8 @@ function ScrollToTop() {
   const { pathname, search } = useLocation()
   const nav = useNavigationType()
   useLayoutEffect(() => {
+    // Switching a filter in place should keep the control in view.
+    if (nav === 'REPLACE' && (pathname === '/revision' || pathname === '/cheat-sheet')) return
     if (nav !== 'POP') window.scrollTo(0, 0)
   }, [pathname, search, nav])
   return null
@@ -41,8 +43,9 @@ function ScrollToTop() {
 /** /s/:section, one map per section */
 function SectionMap() {
   const { section } = useParams()
+  const [params] = useSearchParams()
   if (!isSectionId(section)) return <NotFound />
-  return <WorldMap key={section} sectionId={section} />
+  return <WorldMap key={`${section}-${params.get('chapter') ?? ''}`} sectionId={section} />
 }
 
 /** Old links (/?track=fundamentals) still work: they open the first Fundamentals section */

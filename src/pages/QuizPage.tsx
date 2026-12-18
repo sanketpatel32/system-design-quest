@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { sectionOfTopic, sectionPath } from '../content/sections'
 import { chapterForTopic, nextInCourse } from '../content/chapters'
-import { suggestedOrder } from '../lib/fun/today'
+import { lessonTarget, suggestedOrder } from '../lib/fun/today'
 import { allTopics } from '../content/catalog'
 import { QuestionRenderer } from '../components/QuestionRenderer'
 import { HeartsHud } from '../components/ui/Hud'
@@ -22,6 +22,10 @@ type Claim = { xpGained: number; newBadges: string[] } | null
 
 export function QuizPage() {
   const { slug } = useParams()
+  return <QuizSession key={slug} slug={slug} />
+}
+
+function QuizSession({ slug }: { slug?: string }) {
   const topic = allTopics.find((t) => t.slug === slug)
   const topicId = topic?.id
   const attemptKey = topicId ? `topic-${topicId}` : ''
@@ -31,12 +35,12 @@ export function QuizPage() {
   const finishQuizIfReady = useGameStore((s) => s.finishQuizIfReady)
   const xp = useGameStore((s) => s.xp)
   const progress = useGameStore((s) => s.topicProgress)
+  const lessonProgress = useGameStore((s) => s.lessonProgress)
+  const quizAttempts = useGameStore((s) => s.quizAttempts)
   const alreadyCleared = topicId && progress[topicId]?.completed
-  const attempt = useGameStore((s) =>
-    attemptKey ? s.quizAttempts[attemptKey] : undefined,
-  ) ?? { hearts: INITIAL_HEARTS, answers: {}, results: {} as Record<string, boolean>, completed: false }
+  const attempt = quizAttempts[attemptKey] ?? { hearts: INITIAL_HEARTS, answers: {}, results: {} as Record<string, boolean>, completed: false }
   const prefs = useGameStore((s) => s.preferences)
-  const lessonViewed = useGameStore((s) => (topicId ? Boolean(s.lessonProgress[topicId]?.viewed) : false))
+  const lessonViewed = topicId && lessonProgress[topicId]?.viewed
   const streak = useStreak()
 
   const [index, setIndex] = useState<number | null>(null)
@@ -100,6 +104,7 @@ export function QuizPage() {
   const line = suggestedOrder(section)
   const position = line.findIndex((t) => t.id === topic.id)
   const next = chapter ? nextInCourse(section, topic.id, cleared) : position >= 0 ? line[position + 1] : undefined
+  const resume = showResult && chapter && next ? lessonTarget({ lessonProgress, quizAttempts, topicProgress: progress }, next) : null
   const nextChapter = next && milestone ? chapterForTopic(next.id) : undefined
 
   const claimProgress = () => {
@@ -196,6 +201,18 @@ export function QuizPage() {
             <h1 id="quiz-result" className="font-display mt-3 text-4xl text-[var(--color-hero-deep)]">
               {milestone ? next ? `Chapter ${chapter.number} complete!` : 'Course complete!' : claim || alreadyCleared ? 'Lesson complete!' : 'You passed!'}
             </h1>
+            {chapter && !milestone && (
+              <div className="mx-auto mt-3 max-w-xs" data-testid="chapter-progress">
+                <p className="text-sm font-extrabold text-dim">
+                  Chapter {chapter.number} · {chapter.topics.filter((t) => cleared(t.id)).length} of {chapter.topics.length} lessons complete
+                </p>
+                <div className="mt-2 flex gap-1.5" aria-hidden>
+                  {chapter.topics.map((t) => (
+                    <span key={t.id} className={`h-2 flex-1 rounded-full ${cleared(t.id) ? 'bg-hero' : 'bg-paper-3'}`} />
+                  ))}
+                </div>
+              </div>
+            )}
             {milestone && (
               <div className="mt-3" data-testid="chapter-complete">
                 <p className="font-display text-xl text-chalk">{chapter.title}</p>
@@ -221,8 +238,8 @@ export function QuizPage() {
                 </p>
               )}
               <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
-                {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">{nextChapter ? `Start chapter ${nextChapter.number}` : claim ? 'Continue' : `Next: ${next.title}`}</Link>}
-                <Link to={sectionPath(section)} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
+                {next && <Link to={resume?.to ?? `/topic/${next.slug}`} className="btn-cta min-w-[220px]">{resume?.resumed ? resume.cta : nextChapter ? `Start chapter ${nextChapter.number}` : claim ? 'Continue' : `Next: ${next.title}`}</Link>}
+                <Link to={milestone ? '/' : sectionPath(section, chapter?.id)} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
                 <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
               </div>
               {milestone && <Link to={`/revision?s=${section}&chapter=${chapter.id}`} className="btn-text text-teal">Review chapter {chapter.number} flashcards</Link>}

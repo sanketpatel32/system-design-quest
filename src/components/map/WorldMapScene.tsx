@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { orderedTopicsInRegion, regions, topicsById } from '../../content/catalog'
 import { chapterForTopic, chaptersFor, chapterPosition, type Chapter } from '../../content/chapters'
 import type { Topic } from '../../content/types'
@@ -58,6 +58,12 @@ function useStatuses() {
   return { statusMap, completed }
 }
 
+function focusChapter(id: string) {
+  const header = document.getElementById(`unit-${id}`)?.querySelector<HTMLButtonElement>('h2 button')
+  header?.scrollIntoView({ block: 'start' })
+  header?.focus({ preventScroll: true })
+}
+
 export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: SectionId }) {
   const { statusMap, completed } = useStatuses()
   const quizAttempts = useGameStore((s) => s.quizAttempts)
@@ -67,6 +73,8 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   const section = SECTION_BY_ID.get(sectionId)!
   const fund = sectionId !== 'system-design'
   const chapters = chaptersFor(sectionId)
+  const [params] = useSearchParams()
+  const requested = chapters.find((c) => c.id === params.get('chapter'))
   const chaptersDone = chapters.filter((c) => c.topics.every((t) => completed.has(t.id))).length
   const areaRegions = fundamentalRegions.filter((r) => section.regionIds.includes(r.id))
   const trackIds = fund ? sectionTopics(sectionId).map((t) => t.id) : [...STATION_N.keys()]
@@ -80,6 +88,15 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   const [allBosses, setAllBosses] = useState(false)
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const fold = (region: string, value: boolean) => setFolded((prev) => ({ ...prev, [region]: value }))
+  useLayoutEffect(() => {
+    if (requested) focusChapter(requested.id)
+  }, [requested])
+  const jumpToChapter = (id: string) => {
+    setQ('')
+    setView('path')
+    fold(id, false)
+    requestAnimationFrame(() => focusChapter(id))
+  }
   const jumpTo = (topic: Topic) => {
     fold(chapterForTopic(topic.id)?.id ?? topic.region, false)
     requestAnimationFrame(() => {
@@ -173,6 +190,17 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
           </div>
         </div>
         <Onboarding chapters={chapters.length > 0} />
+        {chapters.length > 0 && (
+          <select aria-label="Go to chapter" className="field mb-2 w-full lg:hidden" value=""
+            onChange={(event) => jumpToChapter(event.target.value)}>
+            <option value="" disabled>Go to chapter…</option>
+            {chapters.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.number}. {c.title}{c.topics.every((t) => completed.has(t.id)) ? ' · Complete' : c.topics.some((t) => t.id === nextId) ? ' · Current' : ''}
+              </option>
+            ))}
+          </select>
+        )}
         <label className="mb-4 block">
           <span className="sr-only">Find a topic</span>
           <input
@@ -181,7 +209,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             className="field w-full"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={`Search ${shortName(section)} topics`}
+            placeholder={chapters.length ? 'Search chapters and lessons' : `Search ${shortName(section)} topics`}
           />
         </label>
         {view === 'path' && fund ? (
@@ -189,7 +217,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             {areaRegions.map((r) => (
               <div key={r.id} data-testid={`area-${r.id}`} className="space-y-4">
                 {chapters.map((chapter) => (
-                  <Unit key={chapter.id} chapter={chapter} index={chapter.number - 1} regionId={r.id} folded={folded[chapter.id]} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} />
+                  <Unit key={chapter.id} chapter={chapter} index={chapter.number - 1} regionId={r.id} folded={folded[chapter.id] ?? (chapter === requested ? false : undefined)} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} />
                 ))}
               </div>
             ))}
@@ -240,16 +268,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
                   <button type="button" key={c.id} aria-current={current ? 'step' : undefined}
                     className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm font-bold hover:bg-paper-3"
                     style={current ? { background: sp.soft, color: sp.deep } : undefined}
-                    onClick={() => {
-                      setQ('')
-                      setView('path')
-                      fold(c.id, false)
-                      requestAnimationFrame(() => {
-                        const header = document.getElementById(`unit-${c.id}`)?.querySelector<HTMLButtonElement>('h2 button')
-                        header?.scrollIntoView({ block: 'start' })
-                        header?.focus({ preventScroll: true })
-                      })
-                    }}>
+                    onClick={() => jumpToChapter(c.id)}>
                     <span className="w-5 shrink-0 text-center tabular-nums">{c.number}</span>
                     <span className="flex-1">{c.title}</span>
                     {done && <><IconCheck size={16} color={sp.deep} /><span className="sr-only"> complete</span></>}
@@ -599,7 +618,8 @@ function Curriculum({ chapters, statusMap, needle, fund, areas, onClear }: { sta
   const groups = chapters.length ? chapters.map((c) => ({ ...areas[0]!, name: c.title, subtitle: `Chapter ${c.number}` })) : fund ? areas : [...learningRegions, ...regions.filter((r) => r.id === 'boss-arena')]
   const matches = groups.map((r, i) => {
     const all = chapters[i]?.topics ?? orderedTopicsInRegion(r.id)
-    return { r, all, topics: needle ? all.filter((t) => t.title.toLowerCase().includes(needle)) : all }
+    const chapterMatch = chapters[i] && (r.name.toLowerCase().includes(needle) || r.subtitle.toLowerCase() === needle)
+    return { r, all, topics: needle && !chapterMatch ? all.filter((t) => t.title.toLowerCase().includes(needle)) : all }
   })
   const count = matches.reduce((sum, group) => sum + group.topics.length, 0)
   return (
@@ -633,7 +653,7 @@ function Curriculum({ chapters, statusMap, needle, fund, areas, onClear }: { sta
                   const body = (
                     <>
                       <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-extrabold" style={{ background: p.soft, color: p.deep }}>
-                        {STATION_N.get(t.id) ?? FUND_N.get(t.id) ?? (BOSS_N.has(t.id) ? `B${BOSS_N.get(t.id)}` : <IconStar size={14} color="currentColor" />)}
+                        {chapters[i] ? all.indexOf(t) + 1 : STATION_N.get(t.id) ?? FUND_N.get(t.id) ?? (BOSS_N.has(t.id) ? `B${BOSS_N.get(t.id)}` : <IconStar size={14} color="currentColor" />)}
                       </span>
                       <span className="min-w-0 flex-1 text-chalk [overflow-wrap:anywhere]">{t.title}</span>
                       <span className={`status-chip status-${st}`}>{STATUS_WORD[st]}</span>

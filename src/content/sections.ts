@@ -66,7 +66,8 @@ export function sectionPalette(id: SectionId) {
 /** "OS & Concurrency" rather than "Operating Systems & Concurrency" where space is tight */
 export const shortName = (s: Pick<Section, 'name' | 'short'>) => s.short ?? s.name
 
-export const sectionPath = (id: SectionId) => `/s/${id}`
+export const sectionPath = (id: SectionId, chapterId?: string) =>
+  chapterId ? `/s/${id}?chapter=${encodeURIComponent(chapterId)}` : `/s/${id}`
 
 export function isSectionId(x: string | undefined): x is SectionId {
   return Boolean(x && SECTION_BY_ID.has(x as SectionId))

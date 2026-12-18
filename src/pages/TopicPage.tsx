@@ -41,6 +41,8 @@ export function TopicPage() {
     )
   }
 
+  const chapter = chapterForTopic(topic.id)
+  const mapPath = sectionPath(sectionOfTopic(topic.id), chapter?.id)
   const hint = completed.has(topic.id) ? '' : suggestionHint(topic.id, completed)
 
   const pal = regionPalette(topic.region)
@@ -65,11 +67,34 @@ export function TopicPage() {
         <header className="unit-banner flex items-center gap-4 p-4 sm:p-5" style={{ background: pal.deep, ['--banner-shadow' as string]: pal.shadow }}>
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-[1.75rem] sm:text-4xl text-white mt-1 leading-tight" data-testid="topic-title">{topic.title}</h1>
-            <p className="text-sm font-extrabold text-white">
-              {chapterForTopic(topic.id) ? (
-                <Link to={sectionPath(sectionOfTopic(topic.id))} className="hover:underline">{chapterPosition(topic)} · {chapterForTopic(topic.id)?.title}</Link>
-              ) : `${regionName} · ${topicLabel(topic.id)}`} · <span className="inline-block" data-testid="reading-time">{readingMinutes(topic)} min read</span>
-            </p>
+            {chapter ? (
+              <details key={chapter.id} className="text-sm font-extrabold text-white">
+                <summary className="cursor-pointer py-3">
+                  {chapterPosition(topic)} · <span data-testid="reading-time">{readingMinutes(topic)} min read</span>
+                </summary>
+                <nav aria-label="Chapter lessons" className="mb-2 rounded-2xl bg-card p-3 text-chalk">
+                  <p className="px-1 font-display text-base">{chapter.title}</p>
+                  <ol className="mt-1 divide-y divide-paper-3">
+                    {chapter.topics.map((t, i) => (
+                      <li key={t.id}>
+                        <Link to={`/topic/${t.slug}`} aria-current={t === topic ? 'page' : undefined}
+                          className="flex min-h-11 items-center gap-2 px-1 py-2 aria-[current=page]:text-teal">
+                          <span className="tabular-nums">{i + 1}.</span>
+                          <span className="flex-1">{t.title}</span>
+                          {completed.has(t.id) ? <><IconCheck size={18} /><span className="sr-only">Complete</span></> :
+                            <span className="text-xs text-dim">{t === topic ? 'Here' : `${readingMinutes(t)} min`}</span>}
+                        </Link>
+                      </li>
+                    ))}
+                  </ol>
+                  <Link to={mapPath} className="btn-text text-teal">View chapter on map</Link>
+                </nav>
+              </details>
+            ) : (
+              <p className="text-sm font-extrabold text-white">
+                {regionName} · {topicLabel(topic.id)} · <span data-testid="reading-time">{readingMinutes(topic)} min read</span>
+              </p>
+            )}
             {topic.objectives.length > 0 && (
               <>
                 {/* Phones: goals fold away so the first card is on the first screen */}
@@ -112,7 +137,7 @@ export function TopicPage() {
         {topic.deep && <DeepLessonView deep={topic.deep} accent={accent} topicId={topic.id} numbersInCards={topic.cards.some((c) => c.source === 'deep-numbers')} />}
         {topic.bossDeep && <BossDeepView brief={topic.bossDeep} accent={accent} topicId={topic.id} />}
         <div className="flex flex-wrap gap-2">
-          <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet">Back to map</Link>
+          <Link to={mapPath} className="btn-quiet">Back to map</Link>
         </div>
       </div>
       <aside className="panel p-5 space-y-5 lg:sticky lg:top-24">
