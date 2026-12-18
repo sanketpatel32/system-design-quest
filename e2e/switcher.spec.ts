@@ -92,7 +92,7 @@ test('wordmark and tab title follow the section, and the header fits at 360px', 
     }
   }
   await page.goto('/')
-  await expect(page.locator('[data-testid="wordmark"]:visible').first()).toHaveText('designquest')
+  await expect(page.locator('[data-testid="wordmark"]:visible').first()).toHaveText('All sections')
   await page.goto('/revision?s=frontend')
   await expect(page).toHaveTitle('Review · Frontend Quest')
 })

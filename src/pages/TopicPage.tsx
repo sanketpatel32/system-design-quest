@@ -4,6 +4,7 @@ import { touchTopic } from '../lib/fun/practice'
 import { readingMinutes } from '../lib/fun/fun'
 import type { Topic } from '../content/types'
 import { SECTION_BY_ID, sectionOfTopic, sectionPath } from '../content/sections'
+import { chapterPosition, chapterForTopic } from '../content/chapters'
 import { topicLabel } from '../content/numbering'
 import { allTopics, regions, topicsById } from '../content/catalog'
 import { PASS_PERCENT } from '../lib/scoring/quiz'
@@ -65,7 +66,9 @@ export function TopicPage() {
           <div className="min-w-0 flex-1">
             <h1 className="font-display text-[1.75rem] sm:text-4xl text-white mt-1 leading-tight" data-testid="topic-title">{topic.title}</h1>
             <p className="text-sm font-extrabold text-white">
-              {regionName} · {topicLabel(topic.id)} · <span className="inline-block" data-testid="reading-time">{readingMinutes(topic)} min read</span>
+              {chapterForTopic(topic.id) ? (
+                <Link to={sectionPath(sectionOfTopic(topic.id))} className="hover:underline">{chapterPosition(topic)} · {chapterForTopic(topic.id)?.title}</Link>
+              ) : `${regionName} · ${topicLabel(topic.id)}`} · <span className="inline-block" data-testid="reading-time">{readingMinutes(topic)} min read</span>
             </p>
             {topic.objectives.length > 0 && (
               <>

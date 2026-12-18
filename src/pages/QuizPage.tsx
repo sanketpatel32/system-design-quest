@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { sectionOfTopic, sectionPath } from '../content/sections'
+import { chapterForTopic, nextInCourse } from '../content/chapters'
 import { suggestedOrder } from '../lib/fun/today'
 import { allTopics } from '../content/catalog'
 import { QuestionRenderer } from '../components/QuestionRenderer'
@@ -29,7 +30,8 @@ export function QuizPage() {
   const recordQuizAnswer = useGameStore((s) => s.recordQuizAnswer)
   const finishQuizIfReady = useGameStore((s) => s.finishQuizIfReady)
   const xp = useGameStore((s) => s.xp)
-  const alreadyCleared = useGameStore((s) => (topicId ? Boolean(s.topicProgress[topicId]?.completed) : false))
+  const progress = useGameStore((s) => s.topicProgress)
+  const alreadyCleared = topicId && progress[topicId]?.completed
   const attempt = useGameStore((s) =>
     attemptKey ? s.quizAttempts[attemptKey] : undefined,
   ) ?? { hearts: INITIAL_HEARTS, answers: {}, results: {} as Record<string, boolean>, completed: false }
@@ -91,9 +93,14 @@ export function QuizPage() {
   const showResult = finished && (index === null || index >= total)
   const passed = allDone && correctCount >= need
 
-  const line = suggestedOrder(sectionOfTopic(topic.id))
+  const section = sectionOfTopic(topic.id)
+  const chapter = chapterForTopic(topic.id)
+  const cleared = (id: number) => id === topic.id || Boolean(progress[id]?.completed)
+  const milestone = chapter && passed && chapter.topics.every((t) => cleared(t.id))
+  const line = suggestedOrder(section)
   const position = line.findIndex((t) => t.id === topic.id)
-  const next = position >= 0 ? line[position + 1] : undefined
+  const next = chapter ? nextInCourse(section, topic.id, cleared) : position >= 0 ? line[position + 1] : undefined
+  const nextChapter = next && milestone ? chapterForTopic(next.id) : undefined
 
   const claimProgress = () => {
     if (claimedRef.current) return
@@ -187,8 +194,14 @@ export function QuizPage() {
           <section className="py-4 text-center" aria-labelledby="quiz-result" role="status">
             <Mascot mood="happy" size={150} className={`mx-auto ${claim ? 'byte-cheer' : 'anim-pop'}`} />
             <h1 id="quiz-result" className="font-display mt-3 text-4xl text-[var(--color-hero-deep)]">
-              {claim || alreadyCleared ? 'Lesson complete!' : 'You passed!'}
+              {milestone ? next ? `Chapter ${chapter.number} complete!` : 'Course complete!' : claim || alreadyCleared ? 'Lesson complete!' : 'You passed!'}
             </h1>
+            {milestone && (
+              <div className="mt-3" data-testid="chapter-complete">
+                <p className="font-display text-xl text-chalk">{chapter.title}</p>
+                <p className="mt-1 text-dim">{nextChapter ? `Progress saved. Up next is Chapter ${nextChapter.number} · ${nextChapter.title}.` : 'You’ve cleared every chapter in this course.'}</p>
+              </div>
+            )}
             <p className="mt-1 text-lg font-bold text-dim">
               {correctCount}/{total} correct{bestCombo >= 2 ? ` · best run ${bestCombo} in a row` : ''}
             </p>
@@ -201,7 +214,7 @@ export function QuizPage() {
               <div className="mt-6 space-y-3">
                 <p className="text-[1.0625rem] font-bold text-chalk">
                   {claim.xpGained > 0 ? `+${claim.xpGained} XP earned. ` : 'Already cleared before, so no new XP. '}
-                  {next ? `Up next · ${next.title}` : 'Choose another topic on the map.'}
+                  {milestone ? '' : next ? `Up next · ${next.title}` : 'Choose another topic on the map.'}
                 </p>
                 {claim.newBadges.length > 0 && (
                   <p className="inline-flex items-center gap-2 rounded-2xl bg-gold-wash px-4 py-2 font-extrabold text-gold-deep">
@@ -209,9 +222,9 @@ export function QuizPage() {
                   </p>
                 )}
                 <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
-                  {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">Continue</Link>}
+                  {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">{nextChapter ? `Start chapter ${nextChapter.number}` : 'Continue'}</Link>}
                   <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
-                  <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">Back to map</Link>
+                  <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
                 </div>
               </div>
             ) : (
@@ -220,7 +233,7 @@ export function QuizPage() {
                 <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
                   {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">Next: {next.title}</Link>}
                   <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
-                  <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">Back to map</Link>
+                  <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
                 </div>
               </div>
             )}

@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom'
+import { chapterForTopic, chaptersFor } from '../content/chapters'
 import { SECTIONS, questName, sectionPalette, sectionPath, sectionTopics, visitedSection } from '../content/sections'
 import { useGameStore } from '../stores/gameStore'
-import { suggestedOrder } from '../lib/fun/today'
+import { continueTarget } from '../lib/fun/today'
+import { usePractice } from '../lib/fun/practice'
 import { sectionXp } from '../lib/progression/sectionXp'
 import { RegionMotif } from '../components/map/RegionMotif'
 import { ROUND_SIZE } from '../lib/fun/fun'
@@ -43,7 +45,9 @@ function Banner({ id, regionIds, soft, deep, bright, done, total }: { id: string
 
 /** Home: every section with its own progress ring, XP and next topic */
 export function SectionsPage() {
-  const topicProgress = useGameStore((s) => s.topicProgress)
+  const state = useGameStore()
+  const { topicProgress } = state
+  const practice = usePractice()
   const last = visitedSection()
   return (
     <div className="space-y-6">
@@ -57,9 +61,12 @@ export function SectionsPage() {
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4" aria-label="Sections">
         {SECTIONS.map((s) => {
           const topics = sectionTopics(s.id)
+          const chapters = chaptersFor(s.id)
           const done = topics.filter((t) => topicProgress[t.id]?.completed).length
           const unfinished = (t: { id: number }) => !topicProgress[t.id]?.completed
-          const next = suggestedOrder(s.id).find(unfinished) ?? topics.find(unfinished)
+          const next = continueTarget(state, practice.last, s.id)?.topic ?? topics.find(unfinished)
+          const chapter = next && chapterForTopic(next.id)
+          const cleared = chapters.filter((c) => !c.topics.some(unfinished)).length
           const p = sectionPalette(s.id)
           return (
             <li key={s.id}>
@@ -74,8 +81,13 @@ export function SectionsPage() {
                   <div className="mt-auto flex items-center gap-3 pt-3">
                     <Ring done={done} total={topics.length} colour={p.bright} id={s.id} />
                     <div className="min-w-0">
-                      <p className="text-sm font-extrabold tabular-nums text-chalk">{done ? `${done} of ${topics.length} cleared · ${sectionXp(s.id, topicProgress)} XP` : `${topics.length} topics`}</p>
-                      {next && <p className="text-sm font-bold [overflow-wrap:anywhere]" style={{ color: p.deep }}>{done ? 'Up next' : 'First lesson'} · {next.title}</p>}
+                      <p className="text-sm font-extrabold tabular-nums text-chalk">
+                        {chapters.length > 0 && `${done ? `${cleared} of ` : ''}${chapters.length} chapters · `}
+                        {done ? `${done} of ${topics.length} topics · ${sectionXp(s.id, topicProgress)} XP` : `${topics.length} topics`}
+                      </p>
+                      <p className="text-sm font-bold [overflow-wrap:anywhere]" style={{ color: p.deep }}>
+                        {chapter ? `Chapter ${chapter.number} · ${chapter.title}` : next ? `${done ? 'Up next' : 'First lesson'} · ${next.title}` : 'Course complete'}
+                      </p>
                     </div>
                   </div>
                 </div>

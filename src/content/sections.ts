@@ -73,19 +73,15 @@ export function isSectionId(x: string | undefined): x is SectionId {
 }
 
 /** Review and the Cheat Sheet follow ?s=<section>; without it they show the last section visited */
-export function pageSection(search: string): SectionId {
+export function pageSection(search: string): SectionId | null {
   const v = new URLSearchParams(search).get('s') ?? undefined
-  return isSectionId(v) ? v : lastSection()
+  return v === 'all' ? null : isSectionId(v) ? v : visitedSection()
 }
 
 const LAST = 'sdq-last-section'
 export function rememberSection(id: SectionId) {
   try { localStorage.setItem(LAST, id) } catch { /* private mode */ }
 }
-export function lastSection(): SectionId {
-  return visitedSection() ?? 'system-design'
-}
-/** The section the learner actually visited, or null when nothing was visited yet (unlike lastSection, no fallback) */
 export function visitedSection(): SectionId | null {
   try { const v = localStorage.getItem(LAST) ?? undefined; return isSectionId(v) ? v : null } catch { return null }
 }

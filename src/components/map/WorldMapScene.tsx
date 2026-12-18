@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { orderedTopicsInRegion, regions, topicsById } from '../../content/catalog'
+import { chapterForTopic, chaptersFor, chapterPosition, nextInCourse, type Chapter } from '../../content/chapters'
 import type { Topic } from '../../content/types'
 import { regionPalette } from '../../lib/design/transitTheme'
 import { suggestionHint, topicStatus } from '../../lib/progression/unlocks'
@@ -16,7 +17,7 @@ import { lessonTarget } from '../../lib/fun/today'
 
 import { SECTION_BY_ID, sectionPalette, sectionTopics, shortName, type SectionId, questName } from '../../content/sections'
 import { sectionXp } from '../../lib/progression/sectionXp'
-import { ROUND_SIZE } from '../../lib/fun/fun'
+import { readingMinutes, ROUND_SIZE } from '../../lib/fun/fun'
 /** Minutes: ~1 per lesson card, ~1.5 per question */
 export function topicMinutes(id: number) {
   const t = topicsById.get(id)
@@ -65,6 +66,8 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   const practice = usePractice()
   const section = SECTION_BY_ID.get(sectionId)!
   const fund = sectionId !== 'system-design'
+  const chapters = chaptersFor(sectionId)
+  const chaptersDone = chapters.filter((c) => c.topics.every((t) => completed.has(t.id))).length
   const areaRegions = fundamentalRegions.filter((r) => section.regionIds.includes(r.id))
   const trackIds = fund ? sectionTopics(sectionId).map((t) => t.id) : [...STATION_N.keys()]
   const sp = sectionPalette(sectionId)
@@ -78,7 +81,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   const [folded, setFolded] = useState<Record<string, boolean>>({})
   const fold = (region: string, value: boolean) => setFolded((prev) => ({ ...prev, [region]: value }))
   const jumpTo = (topic: Topic) => {
-    fold(topic.region, false)
+    fold(chapterForTopic(topic.id)?.id ?? topic.region, false)
     requestAnimationFrame(() => {
       const node = document.getElementById(`station-anchor-${topic.id}`)
       node?.scrollIntoView({ block: 'center' })
@@ -97,12 +100,12 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
   /** The suggested next lesson: the first one not cleared yet in the suggested order. Everything else is open too. */
   const lastTouched = practice.last?.id
   /** Continue opens what the learner was last doing in this section, if it isn't cleared yet */
-  const nextId = lastTouched && trackIds.includes(lastTouched) && !completed.has(lastTouched) ? lastTouched : trackIds.find((id) => !completed.has(id))
+  const nextId = lastTouched && trackIds.includes(lastTouched) && !completed.has(lastTouched) ? lastTouched : nextInCourse(sectionId, lastTouched, (id) => completed.has(id))?.id ?? trackIds.find((id) => !completed.has(id))
   const nextTopic = nextId ? topicsById.get(nextId) : undefined
   const target = nextTopic && lessonTarget({ topicProgress, lessonProgress, quizAttempts }, nextTopic)
   const total = trackIds.length
   const doneCount = trackIds.filter((id) => completed.has(id)).length
-  const unitWord = (t: Topic) => (fund ? `${shortName(section)} ${FUND_N.get(t.id) ?? ''}`.trim() : `Unit ${learningRegions.findIndex((r) => r.id === t.region) + 1}`)
+  const unitWord = (t: Topic) => chapterPosition(t) ?? (fund ? `${shortName(section)} ${FUND_N.get(t.id) ?? ''}`.trim() : `Unit ${learningRegions.findIndex((r) => r.id === t.region) + 1}`)
   const bossesDone = arenaTopics.filter((t) => completed.has(t.id)).length
   const playbookDone = completed.has(PLAYBOOK_ID) ? 1 : 0
 
@@ -122,7 +125,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
               </p>
               <p className="font-display text-xl text-chalk [overflow-wrap:anywhere]">{nextTopic.title}</p>
               <p className="text-sm text-dim" data-testid="continue-detail">
-                {target.resumed ? target.detail : fund
+                {target.resumed ? target.detail : chapters.length ? `${readingMinutes(nextTopic)} min read · ${nextTopic.questions.length} questions` : fund
                   ? `About ${topicMinutes(nextTopic.id)} min · topic ${FUND_N.get(nextTopic.id)} of ${total}`
                   : `About ${topicMinutes(nextTopic.id)} min · lesson ${STATION_N.get(nextTopic.id)} of ${total}`}
               </p>
@@ -140,31 +143,38 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
           <div>
             <h1 id="map-title" className="font-display text-[1.75rem] max-[399px]:text-[1.5rem] sm:text-3xl md:text-4xl" style={{ color: sp.deep }}>{questName(section.id)}</h1>
             <p className="text-dim mt-1 max-sm:text-sm">
-              {fund ? `${doneCount} of ${total} topics cleared · ${xp} XP` : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track {playbookDone + bossesDone} of {1 + arenaTopics.length}</>}
+              {chapters.length ? `${chaptersDone} of ${chapters.length} chapters complete · ${doneCount}/${total} lessons · ${xp} XP` : fund ? `${doneCount} of ${total} topics cleared · ${xp} XP` : <>{doneCount} of {total} lessons cleared in {learningRegions.length} units · practice track {playbookDone + bossesDone} of {1 + arenaTopics.length}</>}
             </p>
             <Link to={`/play?s=${section.id}`} className="mt-1 inline-block min-h-[44px] py-3 text-sm leading-5 font-extrabold text-teal hover:underline" data-testid="section-quick-play">
               Quick play: {ROUND_SIZE} mixed {shortName(section)}{' '}
               <span className="whitespace-nowrap">questions<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className="ml-1 inline align-[-2px]"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
             </Link>
           </div>
-          <div className="flex items-center gap-1 rounded-2xl border-2 border-[var(--color-rail)] bg-white p-1" role="group" aria-label="Map view">
-            {(['path', 'list'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={view === v}
-                onClick={() => {
-                  if (v === 'path') setQ('')
-                  setView(v)
-                }}
-                className={`min-h-[44px] rounded-xl px-4 text-sm font-extrabold ${view === v ? 'bg-[var(--color-sky)] text-teal' : 'text-dim hover:bg-paper-3'}`}
-              >
-                {v === 'path' ? 'Path' : 'List'}
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
+            <div className="flex items-center gap-1 rounded-2xl border-2 border-[var(--color-rail)] bg-white p-1" role="group" aria-label="Map view">
+              {(['path', 'list'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => {
+                    if (v === 'path') setQ('')
+                    setView(v)
+                  }}
+                  className={`min-h-[44px] rounded-xl px-4 text-sm font-extrabold ${view === v ? 'bg-[var(--color-sky)] text-teal' : 'text-dim hover:bg-paper-3'}`}
+                >
+                  {v === 'path' ? 'Path' : 'List'}
+                </button>
+              ))}
+            </div>
+            {view === 'path' && nextTopic && (
+              <button type="button" className="btn-text text-sm text-teal" data-testid="jump-current" onClick={() => jumpTo(nextTopic)}>
+                Jump to lesson
               </button>
-            ))}
+            )}
           </div>
         </div>
-        <Onboarding />
+        <Onboarding chapters={chapters.length > 0} />
         <label className="mb-4 block">
           <span className="sr-only">Find a topic</span>
           <input
@@ -176,19 +186,15 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             placeholder={`Search ${shortName(section)} topics`}
           />
         </label>
-        {view === 'path' && nextTopic && (
-          <button
-            type="button"
-            className="btn-quiet mb-4 w-full sm:w-auto"
-            data-testid="jump-current"
-            onClick={() => jumpTo(nextTopic)}
-          >
-            Jump to suggested lesson
-          </button>
-        )}
         {view === 'path' && fund ? (
           <div className="space-y-6 overflow-x-clip pb-4" data-testid="fundamentals-path">
-            {areaRegions.map((r, i) => (
+            {areaRegions.map((r, i) => chapters.length ? (
+              <div key={r.id} data-testid={`area-${r.id}`} className="space-y-4">
+                {chapters.map((chapter) => (
+                  <Unit key={chapter.id} chapter={chapter} index={chapter.number - 1} regionId={r.id} folded={folded[chapter.id]} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} />
+                ))}
+              </div>
+            ) : (
               <Unit key={r.id} index={i} regionId={r.id} folded={folded[r.id]} onFold={fold} statusMap={statusMap} completed={completed} nextId={nextId} kicker={r.subtitle} />
             ))}
           </div>
@@ -209,7 +215,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
             <ArenaUnit collapsed={!!folded['boss-arena']} onToggle={() => fold('boss-arena', !folded['boss-arena'])} statusMap={statusMap} completed={completed} all={allBosses} onShowAll={() => setAllBosses(true)} />
           </div>
         ) : (
-          <Curriculum statusMap={statusMap} needle={needle} fund={fund} areas={areaRegions} onClear={() => {
+          <Curriculum statusMap={statusMap} needle={needle} fund={fund} areas={areaRegions} chapters={chapters} onClear={() => {
             setQ('')
             search.current?.focus()
           }} />
@@ -298,19 +304,42 @@ function UnitBanner({ regionId, index, done, total, title, collapsed, onToggle, 
   )
 }
 
-function Unit({ regionId, index, statusMap, completed, nextId, kicker, folded, onFold }: { folded?: boolean; onFold: (region: string, value: boolean) => void; regionId: string; index: number; statusMap: Map<number, Status>; completed: Set<number>; nextId?: number; kicker?: string }) {
+function Unit({ chapter, regionId, index, statusMap, completed, nextId, kicker, folded, onFold }: { chapter?: Chapter; folded?: boolean; onFold: (region: string, value: boolean) => void; regionId: string; index: number; statusMap: Map<number, Status>; completed: Set<number>; nextId?: number; kicker?: string }) {
   const region = regions.find((r) => r.id === regionId)!
-  const topics = orderedTopicsInRegion(regionId as Topic['region'])
+  const topics = chapter?.topics ?? orderedTopicsInRegion(regionId as Topic['region'])
   const done = topics.filter((t) => completed.has(t.id)).length
   const hasCurrent = topics.some((t) => t.id === nextId)
   const notStarted = topics.every((t) => (statusMap.get(t.id) ?? 'available') === 'available')
   // Shorter path: finished units and units not started yet start folded (one tap opens them); the suggested unit is always open
-  const foldByDefault = !hasCurrent && (done === topics.length || notStarted)
+  const foldByDefault = !hasCurrent && (!!chapter || done === topics.length || notStarted)
   const collapsed = folded ?? foldByDefault
+  const id = chapter?.id ?? regionId
+  const palette = regionPalette(regionId)
   const note = collapsed ? (done === topics.length ? 'All lessons cleared' : `${topics.length - done} lessons left`) : undefined
   return (
-    <section aria-label={kicker ? `${region.name} fundamentals` : `Unit ${index + 1}: ${region.name}`} id={`unit-${regionId}`} className="scroll-mt-24" data-testid={kicker ? `area-${regionId}` : `unit-${index + 1}`} data-collapsed={collapsed}>
-      <UnitBanner regionId={regionId} index={index} done={done} total={topics.length} title={region.name} collapsed={collapsed} onToggle={() => onFold(regionId, !collapsed)} note={note} kicker={kicker} />
+    <section aria-label={chapter?.title ?? (kicker ? `${region.name} fundamentals` : `Unit ${index + 1}: ${region.name}`)} id={`unit-${id}`} className="scroll-mt-24" data-testid={chapter ? `chapter-${chapter.number}` : kicker ? `area-${regionId}` : `unit-${index + 1}`} data-collapsed={collapsed}>
+      {chapter ? (
+        <h2>
+          <button type="button" aria-expanded={!collapsed} onClick={() => onFold(id, !collapsed)}
+            className="panel flex w-full items-center gap-3 p-4 text-left sm:gap-4 sm:p-5"
+            style={hasCurrent ? { borderColor: palette.deep } : undefined} data-testid={`unit-toggle-${id}`}>
+            <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full font-display text-xl"
+              style={{ background: hasCurrent || done === topics.length ? palette.deep : palette.soft, color: hasCurrent || done === topics.length ? 'white' : palette.deep }}>
+              {done === topics.length ? <IconCheck size={22} /> : chapter.number}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-extrabold" style={{ color: palette.deep }}>
+                <span className="sr-only">Chapter {chapter.number} · </span>{hasCurrent && 'Current chapter · '}{done === topics.length ? 'Complete' : done ? `${done} of ${topics.length} done` : `${topics.length} lessons`}
+              </span>
+              <span className="block font-display text-lg leading-tight text-chalk sm:text-xl">{chapter.title}</span>
+              {!collapsed && <span className="mt-1 block text-sm font-normal text-dim">{chapter.goal}</span>}
+            </span>
+            <svg width="20" height="20" viewBox="0 0 20 20" className="shrink-0 text-dim" aria-hidden>
+              <path d={collapsed ? 'M4 7l6 6 6-6' : 'M4 13l6-6 6 6'} stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            </svg>
+          </button>
+        </h2>
+      ) : <UnitBanner regionId={regionId} index={index} done={done} total={topics.length} title={region.name} collapsed={collapsed} onToggle={() => onFold(regionId, !collapsed)} note={note} kicker={kicker} />}
       {!collapsed && (
         <ol className="lesson-path relative mx-auto mt-6 flex max-w-[26.25rem] flex-col items-center gap-6">
           {topics.map((t, j) => (
@@ -389,7 +418,7 @@ function PathNode({ topic, offset, status, current, completed, first, boss }: { 
   const shadow = boss ? 'var(--color-gold-edge)' : p.shadow
   const hint = suggestionHint(topic.id, completed)
   const n = STATION_N.get(topic.id)
-  const nodeLabel = boss ? `Boss ${BOSS_N.get(topic.id)}` : n ? `Lesson ${n}` : topicLabel(topic.id)
+  const nodeLabel = boss ? `Boss ${BOSS_N.get(topic.id)}` : n ? `Lesson ${n}` : chapterPosition(topic) ?? topicLabel(topic.id)
 
   useEffect(() => {
     if (!open) return
@@ -494,7 +523,7 @@ function PathNode({ topic, offset, status, current, completed, first, boss }: { 
 
 const ONBOARD_KEY = 'sdq-onboarded'
 
-function Onboarding() {
+function Onboarding({ chapters }: { chapters: boolean }) {
   const [open, setOpen] = useState(() => {
     try {
       return !localStorage.getItem(ONBOARD_KEY)
@@ -522,7 +551,7 @@ function Onboarding() {
             ['Lessons', 'Choose any topic. Read the lesson or go straight to its quiz.', 'var(--color-hero)'],
             ['Hearts', 'Each quiz starts with 3 hearts. You lose one per miss and can keep playing at zero.', 'var(--color-heart)'],
             ['Review', 'Finish a lesson or answer a quiz question to add flashcards. Missed questions return the next day.', 'var(--color-gem)'],
-            ['Bosses', `Try any of ${arenaTopics.length} design problems in System Design. Each stage gets its own score.`, 'var(--color-gold)'],
+            chapters ? ['Chapters', 'Pass each quiz in a chapter to complete it. Stop there or keep going. Your progress is saved.', 'var(--color-gold)'] : ['Bosses', `Try any of ${arenaTopics.length} design problems in System Design. Each stage gets its own score.`, 'var(--color-gold)'],
           ].map(([h, b, c]) => (
             <li key={h} className="flex gap-3 rounded-2xl bg-paper-2 p-3">
               <span aria-hidden className="mt-1 h-4 w-4 shrink-0 rounded-full" style={{ background: c }} />
@@ -536,10 +565,10 @@ function Onboarding() {
   )
 }
 
-function Curriculum({ statusMap, needle, fund, areas, onClear }: { statusMap: Map<number, Status>; needle: string; fund?: boolean; areas: typeof fundamentalRegions; onClear: () => void }) {
-  const groups = fund ? areas : [...learningRegions, ...regions.filter((r) => r.id === 'boss-arena')]
-  const matches = groups.map((r) => {
-    const all = orderedTopicsInRegion(r.id)
+function Curriculum({ chapters, statusMap, needle, fund, areas, onClear }: { statusMap: Map<number, Status>; needle: string; fund?: boolean; chapters: Chapter[]; areas: typeof fundamentalRegions; onClear: () => void }) {
+  const groups = chapters.length ? chapters.map((c) => ({ ...areas[0]!, name: c.title, subtitle: `Chapter ${c.number}` })) : fund ? areas : [...learningRegions, ...regions.filter((r) => r.id === 'boss-arena')]
+  const matches = groups.map((r, i) => {
+    const all = chapters[i]?.topics ?? orderedTopicsInRegion(r.id)
     return { r, all, topics: needle ? all.filter((t) => t.title.toLowerCase().includes(needle)) : all }
   })
   const count = matches.reduce((sum, group) => sum + group.topics.length, 0)
@@ -560,7 +589,7 @@ function Curriculum({ statusMap, needle, fund, areas, onClear }: { statusMap: Ma
           const done = all.filter((t) => statusMap.get(t.id) === 'completed').length
           const p = regionPalette(r.id)
           return (
-            <div key={r.id} className="panel min-w-0 overflow-hidden">
+            <div key={chapters[i]?.id ?? r.id} className="panel min-w-0 overflow-hidden">
               <div className="flex items-center gap-2 px-4 py-3 text-white" style={{ background: p.deep }}>
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display text-lg leading-tight">{r.id === 'boss-arena' ? 'Boss fights' : r.name}</h3>

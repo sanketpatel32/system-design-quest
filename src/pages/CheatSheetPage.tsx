@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
 import { Link, useLocation } from 'react-router-dom'
-import { SECTION_BY_ID, questName, pageSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
+import { SECTIONS, SECTION_BY_ID, questName, pageSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
 import { topicLabel } from '../content/numbering'
 import { topicsById } from '../content/catalog'
 
@@ -86,6 +86,14 @@ function SectionSheet({ id }: { id: SectionId }) {
 export function CheatSheetPage() {
   // The logo switcher picks the section (?s=…); without one, the sheet follows the last section visited
   const id = pageSection(useLocation().search)
+  if (!id) return (
+    <div className="space-y-5">
+      <PageHero meta="All sections" title="Choose a cheat sheet" icon="cheat" tone="purple">Pick a course to review its key ideas.</PageHero>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {SECTIONS.map((s) => <Link key={s.id} to={`/cheat-sheet?s=${s.id}`} className="panel p-5 font-display text-lg text-chalk hover:underline">{s.name}</Link>)}
+      </div>
+    </div>
+  )
   if (id !== 'system-design') return <SectionSheet key={id} id={id} />
   return (
     <div className="space-y-5">

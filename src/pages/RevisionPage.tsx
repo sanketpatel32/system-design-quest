@@ -2,7 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
 import { Mascot } from '../components/art/Mascot'
 import { Link, useSearchParams } from 'react-router-dom'
-import { SECTION_BY_ID, isSectionId, questName, lastSection, sectionOfTopic, type SectionId } from '../content/sections'
+import { SECTION_BY_ID, isSectionId, questName, visitedSection, sectionOfTopic, type SectionId } from '../content/sections'
+import { chaptersFor, chapterForTopic } from '../content/chapters'
 import { regions, topicsById } from '../content/catalog'
 import { studiedTopics } from '../lib/fun/today'
 import { transitLineColor } from '../lib/design/transitTheme'
@@ -15,7 +16,7 @@ export function RevisionPage() {
   const [params] = useSearchParams()
   const sp = params.get('s') ?? undefined
   // The logo switcher picks the section (?s=…); without one, Review follows the last section visited. ?s=all reviews everything.
-  const section: SectionId | 'all' = sp === 'all' ? 'all' : isSectionId(sp) ? sp : lastSection()
+  const section: SectionId | 'all' = sp === 'all' ? 'all' : isSectionId(sp) ? sp : visitedSection() ?? 'all'
   return <ReviewSession key={section} section={section} />
 }
 
@@ -37,7 +38,9 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
   }, { replace: true })
   const [filter, setFilter] = useState<string>('all')
   const sectionName = section === 'all' ? 'All sections' : questName(section)
-  const unitOptions = regions.filter((r) => r.id !== 'boss-arena' && (section === 'all' || SECTION_BY_ID.get(section)?.regionIds.includes(r.id)))
+  const chapters = section === 'all' ? [] : chaptersFor(section)
+  const label = chapters.length ? 'chapter' : 'unit'
+  const unitOptions = chapters.length ? chapters.map((c) => ({ id: c.id, name: `${c.number}. ${c.title}` })) : regions.filter((r) => r.id !== 'boss-arena' && (section === 'all' || SECTION_BY_ID.get(section)?.regionIds.includes(r.id)))
   const [flipped, setFlipped] = useState(false)
   const [last, setLast] = useState<{ front: string; rating: string; dueAt: string } | null>(null)
   /** Cards rated Again this session: they return at the end of the queue (and are due in ~10 minutes anyway) */
@@ -54,7 +57,7 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
       })),
     )
     const key = (c: { topicId: number; flashcard: { id: string } }) => `${c.topicId}:${c.flashcard.id}`
-    const inFilter = cards.filter((c) => (section === 'all' || sectionOfTopic(c.topicId) === section) && (filter === 'all' || c.region === filter))
+    const inFilter = cards.filter((c) => (section === 'all' || sectionOfTopic(c.topicId) === section) && (filter === 'all' || c.region === filter || chapterForTopic(c.topicId)?.id === filter))
     const due = inFilter.filter((c) => !relearn.includes(key(c)) && (!c.state || isDue(c.state.dueAt)))
     const again = relearn.map((k) => inFilter.find((c) => key(c) === k)).filter((c): c is (typeof inFilter)[number] => Boolean(c))
     return [...due, ...again]
@@ -120,9 +123,9 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
       {mode === 'missed' ? <MissedReview /> : <>
       {(unitOptions.length > 1 || reviewed > 0) && <div className="flex flex-wrap items-end justify-between gap-3">
         {unitOptions.length > 1 && <label className="min-w-0 max-w-full text-sm font-extrabold text-dim">
-          Unit
+          {chapters.length ? 'Chapter' : 'Unit'}
           <select className="field mt-1 block w-full" value={filter} onChange={(e) => { setFilter(e.target.value); setFlipped(false); setLast(null) }}>
-            <option value="all">All units</option>
+            <option value="all">All {label}s</option>
             {unitOptions.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
             ))}
@@ -140,9 +143,9 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
       {!current ? (
         <div ref={card} className="panel scroll-mt-20 scroll-mb-24 p-8 text-center">
           <Mascot mood="happy" size={120} className="mx-auto" />
-          <p tabIndex={-1} data-card-focus className="scroll-mt-20 font-display text-2xl text-chalk mt-2">{filter !== 'all' ? 'No cards due in this unit' : reviewed ? 'All caught up!' : 'No cards due yet'}</p>
+          <p tabIndex={-1} data-card-focus className="scroll-mt-20 font-display text-2xl text-chalk mt-2">{filter !== 'all' ? `No cards due in this ${label}` : reviewed ? 'All caught up!' : 'No cards due yet'}</p>
           <p className="font-bold text-dim mt-1">{reviewed ? 'Your cards will return on their scheduled days.' : 'Finish a lesson or answer a quiz question to add flashcards.'}</p>
-          {filter !== 'all' ? <button type="button" className="btn-quiet mt-4" onClick={() => setFilter('all')}>Show all units</button> :
+          {filter !== 'all' ? <button type="button" className="btn-quiet mt-4" onClick={() => setFilter('all')}>Show all {label}s</button> :
           <Link to={section === 'all' ? '/' : `/s/${section}`} className="btn-quiet mt-4">{section === 'all' ? 'Choose a section' : 'Back to map'}</Link>}
         </div>
       ) : (

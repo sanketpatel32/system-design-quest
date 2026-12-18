@@ -6,7 +6,7 @@ const RIGHT = '\u{1F7E9}', MISS = '\u{1F7E5}'
 function shareText(title: string, results: boolean[], origin: string) {
   const grid = results.map((r) => (r ? RIGHT : MISS)).join('')
   const n = results.filter(Boolean).length
-  return `System Design Quest · ${title}\n${grid} ${n}/${results.length}\n${origin}`
+  return `Learning Quest · ${title}\n${grid} ${n}/${results.length}\n${origin}`
 }
 
 /** Share a spoiler-free result card: the green/red grid, the score and a link. Phones get the share sheet; elsewhere it copies. */

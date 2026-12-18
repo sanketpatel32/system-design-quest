@@ -29,7 +29,7 @@ test('sections: overview rings, a map per section, and System Design unchanged',
   await expect(page.locator('[data-testid^="switcher-item-"][aria-current]')).toHaveCount(1)
   await page.keyboard.press('Escape')
   const by = await areas(page)
-  for (const [region, list] of by) {
+  for (const [region] of by) {
     const sec = SECTION_OF[region]!
     await expect(page.getByTestId(`section-card-${sec}`)).toBeVisible()
     await page.goto(`/s/${sec}`)
@@ -38,8 +38,8 @@ test('sections: overview rings, a map per section, and System Design unchanged',
     await expect(page.getByTestId(`switcher-item-${sec}`)).toHaveAttribute('aria-current', 'page')
     await page.keyboard.press('Escape')
     await expect(page.getByTestId(`area-${region}`)).toBeVisible()
-    await expect(page.getByTestId(`station-${list[0]!.id}`)).toHaveAttribute('data-status', 'available')
-    await expect(page.getByTestId(`station-${list[1]!.id}`)).toHaveAttribute('data-status', 'available')
+    await expect(page.locator('.path-node').first()).toHaveAttribute('data-status', 'available')
+    await expect(page.locator('.path-node').nth(1)).toHaveAttribute('data-status', 'available')
     await page.goto('/')
   }
   await page.getByTestId('section-card-system-design').click()
@@ -98,7 +98,7 @@ test('every Fundamentals area: first topic has cards, Go deeper, and a Try it, a
   for (const [, list] of by) {
     const t = list[0]!
     await page.goto(`/topic/${t.slug}`)
-    await expect(page.getByText(/^Fundamentals · /).first()).toBeVisible()
+    await expect(page.getByText(/^(?:Fundamentals · |Chapter \d+ · Lesson )/).first()).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Go deeper', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Go to card 1', exact: true }).waitFor()
     const n = await page.getByRole('button', { name: /^Go to card/ }).count()

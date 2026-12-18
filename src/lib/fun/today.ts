@@ -1,4 +1,5 @@
 import { allTopics, topicsById } from '../../content/catalog'
+import { chapterPosition, nextInCourse } from '../../content/chapters'
 import { LESSON_N } from '../../content/numbering'
 import { sectionOfTopic, sectionTopics, type SectionId } from '../../content/sections'
 import type { Topic } from '../../content/types'
@@ -39,11 +40,11 @@ export type ContinueTarget = { topic: Topic; to: string; cta: string; detail: st
  * else the next suggested lesson in the section they used last.
  */
 export function continueTarget(s: Progress, last: LastTopic | null, section: SectionId): ContinueTarget | null {
-  const lastTopic = last ? topicsById.get(last.id) : undefined
+  const lastTopic = last && sectionOfTopic(last.id) === section ? topicsById.get(last.id) : undefined
   const topic = lastTopic && !s.topicProgress[lastTopic.id]?.completed
     ? lastTopic
-    : suggestedOrder(section).find((t) => !s.topicProgress[t.id]?.completed)
-      ?? allTopics.find((t) => t.kind !== 'boss' && !s.topicProgress[t.id]?.completed)
+    : nextInCourse(section, lastTopic?.id, (id) => Boolean(s.topicProgress[id]?.completed))
+      ?? suggestedOrder(section).find((t) => !s.topicProgress[t.id]?.completed)
   if (!topic) return null
   return lessonTarget(s, topic)
 }
@@ -64,6 +65,8 @@ export function lessonTarget(s: Progress, topic: Topic): ContinueTarget {
   }
   const to = `/topic/${topic.slug}`
   if (lp && lp.card > 0) return { topic, to, cta: 'Continue lesson', detail: `Lesson in progress · card ${lp.card + 1} of ${cardCount}`, resumed: true }
+  const position = chapterPosition(topic)
+  if (position) return { topic, to, cta: 'Start lesson', detail: `${position} · ${cardCount} cards, then ${topic.questions.length} questions`, resumed: false }
   const sec = sectionOfTopic(topic.id)
   const pos = suggestedOrder(sec).findIndex((t) => t.id === topic.id)
   const activity = topic.kind === 'boss' ? 'a boss fight' : `${topic.questions.length} questions`

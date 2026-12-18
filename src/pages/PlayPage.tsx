@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { allTopics } from '../content/catalog'
-import { SECTIONS, isSectionId, sectionTopics, shortName } from '../content/sections'
+import { SECTIONS, isSectionId, sectionPath, sectionTopics, shortName } from '../content/sections'
 import { QuestionRenderer } from '../components/QuestionRenderer'
 import { Mascot } from '../components/art/Mascot'
 import { ComboChip } from '../components/ui/ComboChip'
@@ -60,14 +60,14 @@ export function PlayPage() {
   if (!item) return (
     <div className="py-10 text-center">
       <h1 className="font-display text-2xl">No questions available for this round</h1>
-      <Link to="/" className="btn-quiet mt-4">Back to learning</Link>
+      <Link to={section ? sectionPath(section) : '/'} className="btn-quiet mt-4">Back to learning</Link>
     </div>
   )
 
   return (
     <div className="mx-auto max-w-3xl pb-24">
       <header className="mb-3 flex items-center gap-3 sm:mb-6 sm:gap-4">
-        <Link to="/" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quick play">
+        <Link to={section ? sectionPath(section) : '/'} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quick play">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" /></svg>
         </Link>
         <div className="progress-track flex-1" role="progressbar" aria-label="Round progress" aria-valuemin={0} aria-valuemax={round.length} aria-valuenow={results.length}>
@@ -122,14 +122,13 @@ export function PlayPage() {
           <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
             {warmup ? (
               <>
-                <Link to={`/topic/${suggestedOrder('system-design')[0]?.slug ?? ''}`} className="btn-cta min-w-[220px]" data-testid="warmup-next">Start lesson 1</Link>
+                <Link to="/" className="btn-cta min-w-[220px]" data-testid="warmup-next">Choose a section</Link>
                 <button type="button" className="btn-quiet min-w-[220px]" onClick={() => { setParams({}, { replace: true }); restart() }}>Play a full round</button>
-                <Link to="/" className="btn-text text-teal">Choose a section</Link>
               </>
             ) : (
               <>
                 <button type="button" className="btn-cta min-w-[220px]" onClick={() => restart()} data-testid="play-again">Play another round</button>
-                <Link to="/" className="btn-quiet min-w-[220px]">Back to learning</Link>
+                <Link to={section ? sectionPath(section) : '/'} className="btn-quiet min-w-[220px]">Back to learning</Link>
               </>
             )}
           </div>

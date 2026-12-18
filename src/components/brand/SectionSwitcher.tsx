@@ -12,6 +12,10 @@ const LANDMARK: Partial<Record<SectionId, string>> = { 'system-design': 'r1-foun
 /** Which section the current page belongs to, if any */
 export function useCurrentSection(): SectionId | null {
   const { pathname, search } = useLocation()
+  if (pathname === '/play') {
+    const id = new URLSearchParams(search).get('s') ?? undefined
+    return isSectionId(id) ? id : null
+  }
   if (pathname === '/cheat-sheet') return pageSection(search)
   if (pathname === '/revision') return new URLSearchParams(search).get('s') === 'all' ? null : pageSection(search)
   const m = /^\/(s|topic|quiz|boss)\/([^/]+)/.exec(pathname)
@@ -23,15 +27,15 @@ export function useCurrentSection(): SectionId | null {
 }
 
 /** Two-tone wordmark that follows the section: "frontend" + green "quest". Swaps with a short pop (off under reduced motion). */
-function Wordmark({ word, sidebar }: { word: string; sidebar: boolean }) {
+function Wordmark({ word, sidebar }: { word: string | null; sidebar: boolean }) {
   const mark = (
     <span
-      key={word}
+      key={word ?? 'all'}
       data-testid="wordmark"
       className={`wordmark-swap font-display leading-none tracking-[-0.01em] whitespace-nowrap ${sidebar ? 'wordmark-fitted' : 'text-[1.2rem] max-[399px]:text-[0.95rem] sm:text-2xl'}`}
-      style={sidebar ? ({ '--wm-chars': word.length + 5 } as React.CSSProperties) : undefined}
+      style={sidebar ? ({ '--wm-chars': word ? word.length + 5 : 12 } as React.CSSProperties) : undefined}
     >
-      <span className="text-chalk">{word}</span><span className="text-wordmark">quest</span>
+      <span className="text-chalk">{word ?? 'All '}</span><span className="text-wordmark">{word ? 'quest' : 'sections'}</span>
     </span>
   )
   // Sidebar: the word is sized to the space left beside the logo and chevron, so "databasequest" never spills out
@@ -57,8 +61,8 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
   // On Review and the Cheat Sheet, switching keeps you on that page for the new section
   const pageMode = pathname === '/revision' || pathname === '/cheat-sheet' ? pathname : null
   const hrefFor = (id: SectionId) => (pageMode ? `${pageMode}?s=${id}` : sectionPath(id))
-  const allHref = pageMode === '/revision' ? '/revision?s=all' : '/'
-  const allCurrent = pageMode === '/revision' ? new URLSearchParams(search).get('s') === 'all' : pathname === '/'
+  const allHref = pageMode ? `${pageMode}?s=all` : '/'
+  const allCurrent = !current
 
   const close = useCallback((refocus: boolean) => {
     setOpen(false)
@@ -143,14 +147,14 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`${SECTION_BRAND[current ?? 'system-design'].word}quest: switch section`}
+        aria-label={`${current ? SECTION_BRAND[current].word + 'quest' : 'All sections'}: switch section`}
         data-testid={`section-switcher-${variant}`}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={onBtnKey}
       >
         <span className={sidebar ? 'flex min-w-0 flex-1 items-center gap-2' : 'inline-flex items-center gap-2 max-[399px]:gap-1.5'}>
           <LogoMark size={sidebar ? 38 : 34} className={sidebar ? '' : 'max-[399px]:h-[30px] max-[399px]:w-[30px]'} />
-          <Wordmark word={SECTION_BRAND[current ?? 'system-design'].word} sidebar={sidebar} />
+          <Wordmark word={current ? SECTION_BRAND[current].word : null} sidebar={sidebar} />
         </span>
         <svg aria-hidden width="14" height="14" viewBox="0 0 14 14" className={`switcher-chevron shrink-0 ${open ? 'switcher-chevron-open' : ''}`}>
           <path d="M3 5.2 7 9.2l4-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />

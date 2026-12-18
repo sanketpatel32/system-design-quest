@@ -17,8 +17,7 @@ function mcqSeed() {
 
 test('quick play: mixed round from home, combo chip and Byte cheer, summary at the end', async ({ page }) => {
   await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('sdq-onboarded', '1'))
-  await page.goto('/')
+  await page.getByTestId('welcome-dismiss').click()
   await expect(page.getByTestId('quick-play-card')).toHaveAttribute('href', '/play')
   const { seed, round } = mcqSeed()
   await page.goto(`/play?seed=${seed}&n=3`)
