@@ -15,7 +15,7 @@ import { bosses as arenaTopics, BOSS_N, FUND_N, fundamentalRegions, LESSON_N as 
 import { courseBookmark, usePractice } from '../../lib/fun/practice'
 import { continueTarget } from '../../lib/fun/today'
 
-import { SECTION_BY_ID, sectionPalette, sectionTopics, shortName, type SectionId, questName } from '../../content/sections'
+import { sectionOfTopic, SECTION_BY_ID, sectionPalette, sectionTopics, shortName, type SectionId, questName } from '../../content/sections'
 import { sectionXp } from '../../lib/progression/sectionXp'
 import { readingMinutes, ROUND_SIZE } from '../../lib/fun/fun'
 /** Minutes: ~1 per lesson card, ~1.5 per question */
@@ -370,6 +370,13 @@ function Unit({ chapter, regionId, index, statusMap, completed, nextId, kicker, 
             <PathNode key={t.id} topic={t} offset={WIND[(j + index * 3) % WIND.length]!} status={statusMap.get(t.id) ?? 'available'} current={t.id === nextId} completed={completed} first={j === 0} />
           ))}
         </ol>
+      )}
+      {chapter && !collapsed && (
+        <div className="mt-4 text-center">
+          <Link to={`/play?s=${sectionOfTopic(topics[0]!.id)}&chapter=${chapter.id}`} className="btn-text text-sm text-teal">
+            Practice chapter {chapter.number} · {topics.length} questions
+          </Link>
+        </div>
       )}
     </section>
   )

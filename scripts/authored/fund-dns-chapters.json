@@ -1,0 +1,419 @@
+[
+  {
+    "id": 805,
+    "slug": "dns-caching-and-safe-cutovers",
+    "region": "f3-networking",
+    "order": 38,
+    "title": "DNS Caching and Safe Cutovers",
+    "kind": "lesson",
+    "objectives": [
+      "Explain why two customers can reach different servers after a DNS change.",
+      "Calculate how long a cached negative reply can hide a new record.",
+      "Schedule an address change and decide when to retire the old endpoint."
+    ],
+    "difficulty": 2,
+    "durationMinutes": 12,
+    "prereqIds": [
+      246
+    ],
+    "cards": [
+      {
+        "id": "t805-c1",
+        "kind": "text",
+        "title": "Two phones, two checkout servers",
+        "body": "At noon you move checkout.example.com to a new address. A phone on mobile data reaches the new server. A second phone on office Wi-Fi reaches the old one. Each network’s recursive resolver can reuse an address for the time to live (TTL) it received. Editing the authoritative record changes what the next lookup there will receive.",
+        "teaches": [
+          "old-ttl"
+        ]
+      },
+      {
+        "id": "t805-c2",
+        "kind": "text",
+        "title": "Worked example · The 11:59 lookup",
+        "body": "At 11:59 the office resolver saves the old address with a TTL of 3,600 s, or one hour. At noon you change the address and reduce the TTL to 60 s. The resolver can still use its copy until 12:59. A customer at 12:01 could have another 58 minutes of the old address ahead.",
+        "teaches": [
+          "old-ttl"
+        ]
+      },
+      {
+        "id": "t805-c3",
+        "kind": "diagram",
+        "title": "Work backwards from the move",
+        "body": "Keep the old address in place while you shorten its TTL. Start the wait once all authoritative servers publish the shorter value. A server still giving out the original TTL could restart the long wait for another resolver.",
+        "teaches": [
+          "cutover-plan"
+        ],
+        "steps": [
+          "Confirm the old address now has a 60 s TTL across the zone’s servers",
+          "Allow the original one-hour TTL to run out",
+          "Publish the tested replacement address with the short TTL",
+          "Check traffic at both addresses before retiring the old service"
+        ]
+      },
+      {
+        "id": "t805-c4",
+        "kind": "text",
+        "title": "A resolver can remember a missing record",
+        "body": "NXDOMAIN means the queried name does not exist. For a direct lookup, a resolver can reuse that result across record types. NODATA means the name exists but lacks the requested type. A cached NODATA reply for the IPv6 record (AAAA) still leaves the resolver free to fetch the IPv4 record (A).",
+        "teaches": [
+          "negative-scope"
+        ]
+      },
+      {
+        "id": "t805-c5",
+        "kind": "text",
+        "title": "Trap: the new address has a tiny TTL",
+        "body": "A missing name has no address record to carry a timer. Its negative reply uses the zone’s Start of Authority (SOA) record. Take the smaller of the SOA record’s TTL and its MINIMUM field. For 900 s and 300 s, a resolver can remember the miss for 300 s. Creating an address with a 30 s TTL leaves that countdown in place.",
+        "teaches": [
+          "negative-ttl"
+        ]
+      },
+      {
+        "id": "t805-c6",
+        "kind": "text",
+        "title": "Which requests still reach the old address?",
+        "body": "A client can keep sending requests over a connection it opened before the move. A resolver may also serve an expired address when it cannot refresh the record. Compare new connections with requests on existing ones. Keep both endpoints working while traffic moves, even if you have to reverse the change.",
+        "teaches": [
+          "retirement"
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "id": "t805-a1",
+        "concept": "old-ttl",
+        "type": "multiple_choice",
+        "prompt": "At 08:10 a resolver saves an address for 30 minutes. At 08:20 the operator changes the address and publishes a two-minute TTL. Assuming no early refresh or stale serving, when does the saved entry expire?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "08:22, two minutes after publication"
+          },
+          {
+            "id": "b",
+            "label": "08:40, thirty minutes after the lookup"
+          },
+          {
+            "id": "c",
+            "label": "08:50, thirty minutes after publication"
+          },
+          {
+            "id": "d",
+            "label": "08:12, two minutes after the earlier lookup"
+          }
+        ],
+        "correctChoiceIds": [
+          "b"
+        ],
+        "explanation": "The resolver starts its timer when it receives the record. At 08:20 the saved copy still has 20 minutes left. The two-minute timer applies to a resolver that fetches the updated record."
+      },
+      {
+        "id": "t805-a2",
+        "concept": "negative-scope",
+        "type": "multiple_choice",
+        "prompt": "An existing host has an A record. A resolver has cached NODATA for its AAAA lookup. With no aliases or other cached records, how should it handle a request for the same host’s IPv4 address?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "Return NXDOMAIN because the earlier lookup found no address"
+          },
+          {
+            "id": "b",
+            "label": "Wait until the IPv6 entry expires before requesting IPv4"
+          },
+          {
+            "id": "c",
+            "label": "Reuse the empty response for the host’s other address type"
+          },
+          {
+            "id": "d",
+            "label": "Look up the A record independently"
+          }
+        ],
+        "correctChoiceIds": [
+          "d"
+        ],
+        "explanation": "The missing IPv6 record says nothing about the presence of an IPv4 record. With NXDOMAIN, the resolver would instead have evidence that the name itself was absent."
+      },
+      {
+        "id": "t805-a3",
+        "concept": "retirement",
+        "type": "multiple_choice",
+        "prompt": "Both server logs still show requests ten minutes after a move. Which observation most directly supports connection reuse as the reason the old server is busy?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "The old server sees requests on sockets opened before the move"
+          },
+          {
+            "id": "b",
+            "label": "The authorities agree on the address returned for a fresh lookup"
+          },
+          {
+            "id": "c",
+            "label": "The new server sees a steady increase in the number of connections"
+          },
+          {
+            "id": "d",
+            "label": "A sample of public resolvers returns the replacement address"
+          }
+        ],
+        "correctChoiceIds": [
+          "a"
+        ],
+        "explanation": "Match each request to the time its connection opened. A client can send more work on an established connection without doing another DNS lookup. Sampling resolvers misses that behaviour."
+      },
+      {
+        "id": "t805-a4",
+        "concept": "cutover-plan",
+        "type": "multiple_choice",
+        "prompt": "A move is planned for 14:00. The old TTL is one hour. All authoritative servers except one publish the shorter TTL at 12:50. The remaining server catches up at 13:15. Which plan allows the previous TTL to expire before switching?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "Switch at 13:50 after timing from the first update"
+          },
+          {
+            "id": "b",
+            "label": "Switch at 14:00 after confirming the current short TTL"
+          },
+          {
+            "id": "c",
+            "label": "Wait until at least 14:15 before changing the address"
+          },
+          {
+            "id": "d",
+            "label": "Wait until 14:05 to allow five minutes for fresh lookups"
+          }
+        ],
+        "correctChoiceIds": [
+          "c"
+        ],
+        "explanation": "A resolver could have obtained a full hour of cache time from the lagging server just before 13:15. Count the hour from the last server’s update and allow an operational margin."
+      },
+      {
+        "id": "t805-a5",
+        "concept": "cutover-plan",
+        "type": "drag_order",
+        "prompt": "A replacement is ready. The plan requires the long TTL to expire before switching and evidence of a stable switch before restoring it. Order the DNS changes and checks.",
+        "items": [
+          {
+            "id": "s3",
+            "label": "Publish the new address with the short TTL"
+          },
+          {
+            "id": "s1",
+            "label": "Lower the TTL on the old address and confirm publication"
+          },
+          {
+            "id": "s4",
+            "label": "Verify traffic at both endpoints and check errors after the move"
+          },
+          {
+            "id": "s5",
+            "label": "Restore the longer TTL once the move is stable"
+          },
+          {
+            "id": "s2",
+            "label": "Wait out the former TTL from confirmed publication"
+          }
+        ],
+        "correctOrder": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5"
+        ],
+        "explanation": "Lowering the TTL early lets older copies age out. Keeping it short during observation makes another address change easier if the replacement fails."
+      },
+      {
+        "id": "t805-a6",
+        "concept": "negative-ttl",
+        "type": "estimation",
+        "prompt": "A resolver caches NXDOMAIN for a new shop name. The zone’s SOA TTL is 900 s and its MINIMUM is 240 s. After 75 s the shop publishes an A record with a TTL of 30 s. How many seconds of negative cache time remain at publication?",
+        "unit": "s",
+        "target": 165,
+        "assumptions": [
+          "The resolver uses the full negative TTL without early refresh or stale serving",
+          "The timer starts when the resolver receives NXDOMAIN"
+        ],
+        "formula": "Smaller of SOA TTL and MINIMUM − elapsed time",
+        "workedAnswer": "The smaller of 900 s and 240 s is 240 s. Subtract 75 s to get 165 s.",
+        "explanation": "Sanity check the result against the original four-minute lifetime. A little over one minute has passed, so just under three minutes should remain. The new address’s TTL matters once the resolver learns that address.",
+        "tolerance": 0,
+        "trapAnswers": [
+          30,
+          240,
+          825
+        ]
+      }
+    ],
+    "flashcards": [
+      {
+        "id": "t805-f1",
+        "front": "When should you start waiting out a long DNS TTL?",
+        "back": "Start once the last authoritative server publishes the shorter TTL on the old address."
+      },
+      {
+        "id": "t805-f2",
+        "front": "What determines the initial negative TTL in an authoritative NXDOMAIN reply?",
+        "back": "The smaller of the zone’s SOA TTL and SOA MINIMUM field."
+      },
+      {
+        "id": "t805-f3",
+        "front": "Can a cached NODATA reply for AAAA rule out an A record?",
+        "back": "No. NODATA covers the requested record type. An IPv4 address may still exist."
+      },
+      {
+        "id": "t805-f4",
+        "front": "Why check open connections before retiring an old address?",
+        "back": "An existing connection can carry requests long after its original DNS answer expires."
+      }
+    ],
+    "sources": [
+      {
+        "title": "RFC 1034 · Resource records and TTL planning",
+        "url": "https://www.rfc-editor.org/rfc/rfc1034.html#section-3.6"
+      },
+      {
+        "title": "RFC 2308 · Caching negative answers",
+        "url": "https://www.rfc-editor.org/rfc/rfc2308.html#section-5"
+      },
+      {
+        "title": "RFC 8767 · How a resolver can serve stale data",
+        "url": "https://www.rfc-editor.org/rfc/rfc8767.html#section-5"
+      }
+    ],
+    "deep": {
+      "teaches": [
+        "old-ttl",
+        "cutover-plan",
+        "negative-scope",
+        "negative-ttl",
+        "retirement"
+      ],
+      "mechanism": {
+        "title": "Rehearse a checkout move on a test hostname",
+        "steps": [
+          "Start with a test hostname that points to the old service. Give each server a distinct label in its logs. Send a test order to the replacement using the intended hostname so the test exercises certificate checks and routing. Confirm the same order can be read through the old service.",
+          "Ask each authoritative server for the A and AAAA records. Write down the addresses and TTLs. If a name points to another name through a CNAME, trace the alias and its destination separately. A change to the alias and a change to the destination’s address affect different cached records.",
+          "Use one recursive resolver to look up the old address before you shorten its TTL. Record the time and the remaining TTL in the response. Query the same resolver again after the change. A decreasing counter next to the old address is evidence that you are seeing a cached copy.",
+          "Try a second test name before creating it. Record the NXDOMAIN reply and look in the authority section for the SOA record. Its displayed TTL already reflects the negative cache limit and can decrease as time passes. Create the name and compare that resolver’s reply with a direct query to an authoritative server.",
+          "Once the original address TTL has elapsed across the change window, switch the test hostname. Keep a client connected to the old endpoint and start another client with a fresh lookup. Compare the destination of each request. Record both the arrival time and the age of the connection that carried it.",
+          "Rehearse a reversal while the TTL is still short. Point the hostname back to the original service and observe the replacement’s logs. Some clients have already cached the replacement address. Keep it able to serve those clients during recovery. Restore normal TTLs when the service has stabilised and you no longer expect another move."
+        ]
+      },
+      "useWhen": [
+        "Shorten the TTL in advance of a planned migration when both endpoints can serve the same customer data during the transition.",
+        "Publish a new hostname before distributing links. Allow time for earlier negative replies to expire, especially when monitoring systems have already queried the missing name."
+      ],
+      "avoidWhen": [
+        "Avoid relying solely on DNS for an immediate stop to traffic. A client using an open connection can keep reaching a faulty deployment. Use a routing control at the service as well.",
+        "Avoid keeping a very short TTL by habit. More frequent refreshes can increase the load on authoritative servers. Measure query volume and lookup delay before choosing a permanent value."
+      ],
+      "tradeoffs": {
+        "columns": [
+          "What you observe",
+          "Possible cause",
+          "Next check"
+        ],
+        "rows": [
+          [
+            "Authorities disagree",
+            "Some still publish the old address.",
+            "Compare the zone versions and records on each server."
+          ],
+          [
+            "A resolver reports NXDOMAIN",
+            "It may have cached a miss before publication.",
+            "Check the remaining TTL on the negative reply’s SOA."
+          ],
+          [
+            "Old connections stay busy",
+            "Clients are reusing sockets.",
+            "Separate requests by connection start time."
+          ],
+          [
+            "Fresh connections use an expired address",
+            "A resolver may be serving stale data.",
+            "Check for failures reaching the authoritative servers."
+          ]
+        ]
+      },
+      "numbers": {
+        "title": "How early should the change begin?",
+        "assumptions": [
+          "The planned switch is at 16:00. The current TTL is 7,200 s and the temporary TTL is 120 s.",
+          "Allow 10 minutes for publication and a further 15 minutes of margin. Resolvers in this exercise respect the supplied TTLs and can refresh successfully."
+        ],
+        "steps": [
+          "Convert 7,200 s to 120 minutes. Subtract two hours from 16:00 to get 14:00.",
+          "Allow the extra 15 minutes by aiming to confirm the shorter TTL everywhere by 13:45.",
+          "Start publication 10 minutes earlier at 13:35. If a server lags, recalculate from the actual confirmation time.",
+          "An old address cached at 15:59:30 with the short TTL can remain fresh for another 120 s, until 16:01:30."
+        ],
+        "result": "Begin by 13:35 and verify the actual publication times. Keep watching traffic after 16:02. The DNS calculation alone cannot tell you when existing connections will close."
+      },
+      "india": {
+        "title": "A new ticket link works on only one network",
+        "label": "Illustrative example",
+        "body": "A Pune theatre’s office checks a new ticket hostname at 09:56, four minutes before publication. Its resolver caches NXDOMAIN for ten minutes. At 10:00 a customer on mobile data opens the sale page while office staff still see an error. Ask staff to compare the office reply with the authoritative address. The cached miss can last until 10:06. For the next sale, publish and verify the name well before announcing it."
+      },
+      "pitfalls": [
+        {
+          "trap": "A fresh lookup worked, so we can turn the old service off.",
+          "say": "One resolver has the new address. Inspect traffic across both endpoints and allow existing connections to finish before retiring the old service."
+        },
+        {
+          "trap": "Changing the A record’s TTL should clear the earlier NXDOMAIN.",
+          "say": "The resolver has yet to see the A record. Read the SOA on the cached negative reply to estimate the wait."
+        }
+      ],
+      "takeaways": [
+        "Time the wait from the last authoritative update.",
+        "Distinguish a missing name from a missing record type.",
+        "Check negative replies before launching a new name.",
+        "Watch connections as well as DNS answers during a move."
+      ]
+    },
+    "interactive": {
+      "kind": "predict",
+      "title": "The new address passes its first test",
+      "prompt": "At 10:00 the office resolver stores NXDOMAIN for six minutes. At 10:02 you publish an A record with a 30 s TTL. At 10:04 a fresh resolver reaches the shop. If the office resolver keeps its cached reply for the full interval, what will the team see now?",
+      "choices": [
+        {
+          "id": "a",
+          "label": "The new address because its 30 s TTL has elapsed",
+          "feedback": "The office resolver has yet to fetch the A record. Its short TTL cannot shorten an earlier miss."
+        },
+        {
+          "id": "b",
+          "label": "NXDOMAIN for another two minutes",
+          "feedback": "The six-minute timer began at 10:00. Four minutes have passed since the office lookup."
+        },
+        {
+          "id": "c",
+          "label": "NXDOMAIN until 10:08, six minutes after publication",
+          "feedback": "Publication does not restart the timer. Measuring six minutes from 10:02 would extend the wait by two minutes."
+        }
+      ],
+      "correctId": "b",
+      "reveal": "At 10:06 the office resolver can fetch the new record on the next query. To avoid this delay, publish the hostname before sending the team a link."
+    },
+    "seeAlso": [
+      {
+        "topicId": 246,
+        "why": "Trace a lookup from the device to the authoritative server."
+      },
+      {
+        "topicId": 542,
+        "why": "See how an open connection can carry later requests."
+      },
+      {
+        "topicId": 605,
+        "why": "Choose counters and probes to track the move across networks."
+      }
+    ]
+  }
+]

@@ -42,3 +42,34 @@ test('chapter controls work with the keyboard and search reaches folded lessons'
   await page.getByRole('combobox', { name: 'Chapter' }).selectOption('frontend-3')
   await expect(page.getByText('No cards due in this chapter')).toBeVisible()
 })
+
+test('switching courses preserves an independent bookmark and chapter directory', async ({ page }) => {
+  const topics: Topic[] = await (await page.request.get('/src/content/generated/topics.json')).json()
+  const backend = topics.find((t) => t.id === 238)!
+  const frontend = topics.find((t) => t.id === 802)!
+  for (const t of [backend, frontend]) {
+    await page.goto(`/topic/${t.slug}`)
+    await expect(page.getByTestId('topic-title')).toHaveText(t.title)
+  }
+  await page.goto('/s/backend')
+  await expect(page.getByTestId('continue-link')).toHaveAttribute('href', `/topic/${backend.slug}`)
+  await page.getByRole('button', { name: 'List', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Go to chapter' }).getByText('Shipping a service').click()
+  await expect(page.getByTestId('chapter-11').locator('h2 button')).toBeFocused()
+  await expect(page.getByTestId('station-803')).toBeVisible()
+  await page.goto('/cheat-sheet?s=backend')
+  await page.getByRole('combobox', { name: 'Chapter' }).selectOption('backend-11')
+  await expect(page.getByTestId('cheat-backend').getByRole('heading')).toHaveCount(3)
+  await page.goto('/s/frontend')
+  await expect(page.getByTestId('continue-link')).toHaveAttribute('href', `/topic/${frontend.slug}`)
+})
+
+test('a chapter recap stays in that course and draws one question per lesson', async ({ page }) => {
+  await page.goto('/s/networking')
+  await page.getByRole('link', { name: 'Practice chapter 1 · 3 questions' }).click()
+  await expect(page.getByText(/Chapter 1 recap · Packets and addresses/)).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: 'Round progress' })).toHaveAttribute('aria-valuemax', '3')
+  await expect(page.getByRole('group', { name: 'Pick what to mix' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Leave quick play' }).click()
+  await expect(page).toHaveURL(/\/s\/networking$/)
+})

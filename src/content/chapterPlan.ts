@@ -30,6 +30,20 @@ export const chapterPlan: Partial<Record<RegionId, Plan[]>> = {
     { title: 'Overload and capacity', goal: 'Predict when a service will saturate and decide what work to defer.', ids: [351, 233, 356, 540] },
     { title: 'Shipping a service', goal: 'Check configuration, test service boundaries and stop a server safely.', ids: [228, 536, 803] },
   ],
+  'f3-networking': [
+    { title: 'Packets and addresses', goal: 'Read a packet by layer and decide which addresses share a subnet.', ids: [241, 242, 243] },
+    { title: 'Joining a local network', goal: 'Explain how a device gets an address and reaches a neighbour.', ids: [245, 601, 550] },
+    { title: 'Across network boundaries', goal: 'Follow a packet through a gateway, a tunnel and a route to another network.', ids: [244, 549, 541] },
+    { title: 'Transport connections', goal: 'Choose a transport and explain how a connection survives loss or a busy receiver.', ids: [247, 248, 249, 606] },
+    { title: 'Names and DNS caches', goal: 'Resolve a name and plan when clients can safely switch to a new address.', ids: [246, 805] },
+    { title: 'From a URL to a page', goal: 'Follow a browser request through encryption, HTTP and the response.', ids: [251, 250, 254] },
+    { title: 'Network performance', goal: 'Distinguish bandwidth limits, delayed acknowledgements and wireless loss.', ids: [253, 548, 544, 604] },
+    { title: 'Diagnosing broken paths', goal: 'Use connection symptoms, route probes and packet size to narrow down a failure.', ids: [543, 717, 804, 605] },
+    { title: 'Serving traffic at scale', goal: 'Trace requests through proxies, load balancers and reusable connections.', ids: [252, 719, 542] },
+    { title: 'Streaming and real time', goal: 'Choose a connection for a chat message, a service call or a video conversation.', ids: [714, 715, 716, 545] },
+    { title: 'From data centres to the edge', goal: 'Identify where capacity runs out between a server rack and a nearby edge.', ids: [602, 718] },
+    { title: 'Trust and availability', goal: 'Distinguish name authenticity, mail identity and resilience to traffic floods.', ids: [603, 546, 547] },
+  ],
 }
 
 export function chapterIds(region: RegionId) {

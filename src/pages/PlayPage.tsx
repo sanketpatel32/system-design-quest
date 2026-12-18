@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { allTopics } from '../content/catalog'
+import { chaptersFor } from '../content/chapters'
 import { SECTIONS, isSectionId, sectionPath, sectionTopics, shortName } from '../content/sections'
 import { QuestionRenderer } from '../components/QuestionRenderer'
 import { Mascot } from '../components/art/Mascot'
@@ -28,10 +29,11 @@ export function PlayPage() {
   const [seed, setSeed] = useState(() => params.get('seed') ?? newSeed())
   /** ?n= picks a shorter or longer round (3 to 15) */
   const warmup = params.get('warmup') === '1'
-  const size = warmup ? 3 : Math.min(15, Math.max(3, Number(params.get('n')) || ROUND_SIZE))
+  const chapter = !warmup && section ? chaptersFor(section).find((c) => c.id === params.get('chapter')) : undefined
+  const size = chapter ? chapter.topics.length : warmup ? 3 : Math.min(15, Math.max(3, Number(params.get('n')) || ROUND_SIZE))
   const round = useMemo(
-    () => pickRound(warmup ? warmupTopics() : section ? sectionTopics(section) : allTopics, size, `${warmup ? 'warmup' : section ?? 'all'}-${seed}`),
-    [section, seed, size, warmup],
+    () => pickRound(chapter?.topics ?? (warmup ? warmupTopics() : section ? sectionTopics(section) : allTopics), size, `${warmup ? 'warmup' : section ?? 'all'}-${seed}`),
+    [chapter, section, seed, size, warmup],
   )
   const markActive = useGameStore((st) => st.markActive)
   const [step, setStep] = useState(0)
@@ -76,7 +78,7 @@ export function PlayPage() {
         <ComboChip combo={combo} />
       </header>
 
-      {!warmup && !done && step === 0 && results.length === 0 && (
+      {!warmup && !chapter && !done && step === 0 && results.length === 0 && (
         <label className="mb-4 flex items-center gap-2 sm:hidden">
           <span className="whitespace-nowrap text-sm font-extrabold text-dim">Mix from</span>
           <select className="field !min-h-[44px] min-w-0 flex-1 font-extrabold" value={section ?? ''} onChange={(e) => restart(e.target.value)} data-testid="play-mix">
@@ -85,7 +87,7 @@ export function PlayPage() {
           </select>
         </label>
       )}
-      {!warmup && !done && step === 0 && results.length === 0 && (
+      {!warmup && !chapter && !done && step === 0 && results.length === 0 && (
         <div className="mb-4 hidden flex-wrap items-center gap-2 sm:flex" role="group" aria-label="Pick what to mix">
           <span className="text-sm font-extrabold text-dim">Mix from</span>
           <button type="button" className={`play-pill ${!section ? 'play-pill-on' : ''}`} aria-pressed={!section} onClick={() => restart('')}>Everything</button>
@@ -100,6 +102,7 @@ export function PlayPage() {
       {done ? (
         <section className="py-4 text-center" aria-labelledby="play-result" role="status" data-testid="play-result">
           <Mascot mood={correct >= Math.ceil(round.length * 0.7) ? 'happy' : 'think'} size={130} className="mx-auto anim-pop" />
+          {chapter && <p className="mt-2 font-bold text-dim">Chapter {chapter.number} recap · {chapter.title}</p>}
           <h1 id="play-result" className="font-display mt-3 text-4xl text-chalk">{correct}/{round.length} correct</h1>
           <p className="mt-1 text-lg font-bold text-dim">
             {bestRun(results) >= 2 ? `Best run: ${bestRun(results)} in a row. ` : ''}
@@ -133,13 +136,13 @@ export function PlayPage() {
             )}
           </div>
           <div className="mt-6">
-            <ShareResult title={warmup ? 'Warm-up' : section ? `Quick play · ${shortName(SECTIONS.find((x) => x.id === section)!)}` : 'Quick play'} results={results} />
+            <ShareResult title={chapter ? `Chapter recap · ${chapter.title}` : warmup ? 'Warm-up' : section ? `Quick play · ${shortName(SECTIONS.find((x) => x.id === section)!)}` : 'Quick play'} results={results} />
           </div>
         </section>
       ) : (
         <>
           <p className="mb-2 text-sm font-extrabold text-dim">
-            {warmup ? 'Warm-up' : 'Quick play'} · from <Link to={`/topic/${item.topicSlug}`} className="text-teal hover:underline">{item.topicTitle}</Link>
+            {chapter ? `Chapter ${chapter.number} recap · ${chapter.title}` : warmup ? 'Warm-up' : 'Quick play'} · from <Link to={`/topic/${item.topicSlug}`} className="text-teal hover:underline">{item.topicTitle}</Link>
           </p>
           <QuestionRenderer
             key={`${item.question.id}-${step}-${seed}`}
