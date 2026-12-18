@@ -97,12 +97,8 @@ export const regions: RegionMeta[] = [
   { id: 'f4-databases', name: 'Databases', subtitle: 'How data is stored and queried', theme: 'emerald', topicIds: chapterIds('f4-databases'), track: 'fundamentals' },
   { id: 'f5-os', name: 'Operating Systems & Concurrency', subtitle: 'How programs share one machine', theme: 'teal', topicIds: chapterIds('f5-os'), track: 'fundamentals' },
   { id: 'f6-security', name: 'Security', subtitle: 'How systems are attacked and defended', theme: 'red', topicIds: chapterIds('f6-security'), track: 'fundamentals' },
-  { id: 'f7-cloud', name: 'Cloud & DevOps', subtitle: 'How software is shipped and run', theme: 'amber', topicIds: [...range(321, 340), 581, 582, 589, 590, 588, 681, 682, 583, 683, 684, 584, 685, 686, 688, 585, 687, 690, 689, 586, 587, ...range(738, 743)], track: 'fundamentals' },
+  { id: 'f7-cloud', name: 'Cloud & DevOps', subtitle: 'How software is shipped and run', theme: 'amber', topicIds: chapterIds('f7-cloud'), track: 'fundamentals' },
 ]
-
-function range(from: number, to: number) {
-  return Array.from({ length: to - from + 1 }, (_, i) => from + i)
-}
 
 export function orderedTopicsInRegion(regionId: RegionMeta['id']): Topic[] {
   const region = regions.find((r) => r.id === regionId)

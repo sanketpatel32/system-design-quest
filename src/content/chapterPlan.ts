@@ -85,6 +85,21 @@ export const chapterPlan: Partial<Record<RegionId, Plan[]>> = {
     { title: 'Software delivery', goal: 'Evaluate dependencies, test releases and prioritise fixes.', ids: [309, 669, 661, 578] },
     { title: 'Detection and response', goal: 'Connect useful security evidence to an incident response plan.', ids: [575, 668] },
   ],
+  'f7-cloud': [
+    { title: 'Running a container', goal: 'Follow an image into a running workload and decide when it can serve requests.', ids: [321, 322, 809] },
+    { title: 'Building and verifying images', goal: 'Build a repeatable pipeline and check which artefacts it produces.', ids: [323, 687, 739] },
+    { title: 'Delivering changes', goal: 'Roll out application and database changes while keeping older clients working.', ids: [324, 743, 325, 688] },
+    { title: 'Connecting networks', goal: 'Route traffic through private networks and across cloud boundaries.', ids: [329, 683] },
+    { title: 'Finding services', goal: 'Trace an internal service request through discovery, routing and policy.', ids: [590, 742, 588] },
+    { title: 'Operating a cluster', goal: 'Place workloads, attach storage and plan a safe upgrade.', ids: [589, 682, 681] },
+    { title: 'Access and policy', goal: 'Limit what workloads and deployment systems can change.', ids: [582, 738, 685, 686] },
+    { title: 'Reconciling deployments', goal: 'Decide which system owns a change and how it should react to drift.', ids: [585, 328] },
+    { title: 'Reliability signals', goal: 'Define service targets and investigate a change in user experience.', ids: [326, 740] },
+    { title: 'Capacity and resilience', goal: 'Measure load limits and reserve enough capacity to survive a failure.', ids: [587, 741, 684, 581] },
+    { title: 'Cost and compute', goal: 'Compare compute and transfer costs for a bursty workload.', ids: [583, 584] },
+    { title: 'Handling incidents', goal: 'Decide when to page, how to respond and which tasks to automate.', ids: [327, 690, 689] },
+    { title: 'Recovery rehearsals', goal: 'Test a recovery plan and identify the assumptions that failed.', ids: [330, 586] },
+  ],
 }
 
 export function chapterIds(region: RegionId) {
