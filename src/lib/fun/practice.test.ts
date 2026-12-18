@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { dueMistakes, recordAnswer, resetPractice, setGoal, todayCount, usePractice, MISTAKE_STEPS } from './practice'
+import { courseBookmark, touchTopic, dueMistakes, recordAnswer, resetPractice, setGoal, todayCount, usePractice, MISTAKE_STEPS } from './practice'
 import { renderHook } from '@testing-library/react'
 
 const day = (d: string) => new Date(`${d}T06:00:00Z`)
@@ -7,6 +7,16 @@ const day = (d: string) => new Date(`${d}T06:00:00Z`)
 describe('practice log', () => {
   beforeEach(() => resetPractice())
   const snap = () => renderHook(() => usePractice()).result.current
+
+  it('keeps independent bookmarks when switching courses', () => {
+    touchTopic(238, 'quiz')
+    touchTopic(530, 'lesson')
+    expect(courseBookmark(snap(), 'backend')?.id).toBe(238)
+    expect(courseBookmark(snap(), 'frontend')?.id).toBe(530)
+    expect(courseBookmark(snap(), 'networking')).toBeNull()
+    resetPractice()
+    expect(courseBookmark(snap(), 'backend')).toBeNull()
+  })
 
   it('counts answers per day and reports the goal once', () => {
     setGoal(2)

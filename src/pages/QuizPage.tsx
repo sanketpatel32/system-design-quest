@@ -210,33 +210,23 @@ export function QuizPage() {
               <StatTile label="Accuracy" color="var(--color-hero)" deep="var(--color-hero-deep)" value={`${Math.round((correctCount / total) * 100)}%`} icon={<Target />} />
               <StatTile label="Streak" color="var(--color-flame)" deep="var(--color-flame-deep)" value={`${streak}`} icon={<IconFlame size={28} />} />
             </div>
-            {claim ? (
-              <div className="mt-6 space-y-3">
-                <p className="text-[1.0625rem] font-bold text-chalk">
-                  {claim.xpGained > 0 ? `+${claim.xpGained} XP earned. ` : 'Already cleared before, so no new XP. '}
-                  {milestone ? '' : next ? `Up next · ${next.title}` : 'Choose another topic on the map.'}
+            <div className="mt-6 space-y-3">
+              <p className="text-[1.0625rem] font-bold text-chalk">
+                {claim?.xpGained ? `+${claim.xpGained} XP earned. ` : 'Progress saved. Practicing again won’t change your XP. '}
+                {!milestone && (next ? `Up next · ${next.title}` : 'Choose another topic on the map.')}
+              </p>
+              {claim && claim.newBadges.length > 0 && (
+                <p className="inline-flex items-center gap-2 rounded-2xl bg-gold-wash px-4 py-2 font-extrabold text-gold-deep">
+                  <IconBadge /> New badge: {claim.newBadges.map((b) => BADGE_LABELS[b as keyof typeof BADGE_LABELS] ?? b).join(', ')}
                 </p>
-                {claim.newBadges.length > 0 && (
-                  <p className="inline-flex items-center gap-2 rounded-2xl bg-gold-wash px-4 py-2 font-extrabold text-gold-deep">
-                    <IconBadge /> New badge: {claim.newBadges.map((b) => BADGE_LABELS[b as keyof typeof BADGE_LABELS] ?? b).join(', ')}
-                  </p>
-                )}
-                <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
-                  {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">{nextChapter ? `Start chapter ${nextChapter.number}` : 'Continue'}</Link>}
-                  <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
-                  <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
-                </div>
+              )}
+              <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
+                {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">{nextChapter ? `Start chapter ${nextChapter.number}` : claim ? 'Continue' : `Next: ${next.title}`}</Link>}
+                <Link to={sectionPath(section)} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
+                <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
               </div>
-            ) : (
-              <div className="mt-6 space-y-3">
-                <p className="font-bold text-dim">Progress saved. Practicing again won’t change your XP.</p>
-                <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
-                  {next && <Link to={`/topic/${next.slug}`} className="btn-cta min-w-[220px]">Next: {next.title}</Link>}
-                  <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
-                  <Link to={topic ? sectionPath(sectionOfTopic(topic.id)) : '/'} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
-                </div>
-              </div>
-            )}
+              {milestone && <Link to={`/revision?s=${section}&chapter=${chapter.id}`} className="btn-text text-teal">Review chapter {chapter.number} flashcards</Link>}
+            </div>
             <div className="mt-6">
               <ShareResult title={topic.title} results={topic.questions.filter((x) => x.id in results).map((x) => results[x.id]!)} path={`/topic/${topic.slug}`} />
             </div>

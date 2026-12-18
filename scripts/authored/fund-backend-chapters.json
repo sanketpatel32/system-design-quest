@@ -1,0 +1,402 @@
+[
+  {
+    "id": 803,
+    "slug": "graceful-shutdown-and-draining-requests",
+    "region": "f2-backend",
+    "order": 37,
+    "title": "Graceful Shutdown and Draining Requests",
+    "kind": "lesson",
+    "objectives": [
+      "Keep a deployment from interrupting requests that have already started.",
+      "Calculate the time left for a handler before forced termination.",
+      "Decide when a worker can safely acknowledge a job."
+    ],
+    "difficulty": 2,
+    "durationMinutes": 11,
+    "prereqIds": [
+      221
+    ],
+    "cards": [
+      {
+        "id": "t803-c1",
+        "kind": "text",
+        "title": "The missing booking reference",
+        "body": "A booking commits just as a deployment closes the server’s connections. The customer sees a network error and tries again. The first booking still exists. Draining gives the original response time to reach the customer. A stable booking key lets a retry recover the result if that response still goes missing.",
+        "teaches": [
+          "lost-reply"
+        ]
+      },
+      {
+        "id": "t803-c2",
+        "kind": "text",
+        "title": "A quiet listener can hide a busy server",
+        "body": "Mark the instance unready so the router can steer traffic elsewhere. Stop accepting new connections and tell existing connections to wind down. A single HTTP/2 connection can carry new requests on separate streams. A GOAWAY frame asks the peer to stop opening streams there while earlier work finishes.",
+        "teaches": [
+          "request-admission"
+        ]
+      },
+      {
+        "id": "t803-c3",
+        "kind": "diagram",
+        "title": "The last request still needs the database",
+        "body": "Watch one request that entered just before the server stopped admitting work. Keep the database pool open until the handlers that need it have finished or stopped.",
+        "teaches": [
+          "drain-order"
+        ],
+        "steps": [
+          "Start draining with one booking in progress",
+          "Let that handler commit through the pool",
+          "Finish sending its confirmation and retire the handler",
+          "Close the unused pool and exit"
+        ]
+      },
+      {
+        "id": "t803-c4",
+        "kind": "text",
+        "title": "Worked example · A shrinking deadline",
+        "body": "The platform allows 30 s from the start of shutdown. By the time draining begins, 6 s have elapsed. That leaves 24 s. Reserve 4 s for cancellation, cleanup and exit. The remaining handlers get at most 20 s, and any earlier request deadline still applies.",
+        "teaches": [
+          "shutdown-budget"
+        ]
+      },
+      {
+        "id": "t803-c5",
+        "kind": "text",
+        "title": "Trap: the queue looks empty",
+        "body": "The worker may already hold a job that the queue has hidden from other workers. Stop fetching more. Acknowledge a finished job after saving its result durably. If time runs out, stop the work and leave the unfinished job available for retry under the queue’s redelivery rules.",
+        "teaches": [
+          "job-recovery"
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "id": "t803-a1",
+        "concept": "request-admission",
+        "type": "multiple_choice",
+        "prompt": "An instance has stopped accepting sockets, yet its count of newly started HTTP/2 requests keeps rising. What would explain that graph?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "The proxy opened more connections to the closed listener"
+          },
+          {
+            "id": "b",
+            "label": "A connected proxy started streams on an existing socket"
+          },
+          {
+            "id": "c",
+            "label": "The database pool counted idle sessions as new requests"
+          },
+          {
+            "id": "d",
+            "label": "Finishing a response started a second copy of its handler"
+          }
+        ],
+        "correctChoiceIds": [
+          "b"
+        ],
+        "explanation": "Count requests separately from connections. One established connection can carry additional streams until the peer learns it should send new work elsewhere."
+      },
+      {
+        "id": "t803-a2",
+        "concept": "lost-reply",
+        "type": "multiple_choice",
+        "prompt": "A customer retries after a connection closes during booking. Which evidence lets the replacement instance safely return the original confirmation?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "A log line showing the first request reached the router"
+          },
+          {
+            "id": "b",
+            "label": "An empty count of open sockets on the departing server"
+          },
+          {
+            "id": "c",
+            "label": "A record that the first server started its shutdown hook"
+          },
+          {
+            "id": "d",
+            "label": "A matching committed record under the same scoped request key"
+          }
+        ],
+        "correctChoiceIds": [
+          "d"
+        ],
+        "explanation": "The saved booking ties this attempt to a durable outcome. Verify the request details match before returning it. A closed connection alone says nothing about whether the write committed."
+      },
+      {
+        "id": "t803-a3",
+        "concept": "job-recovery",
+        "type": "multiple_choice",
+        "prompt": "A worker has 3 s left before exit. Its report still needs a minute. The queue redelivers unacknowledged jobs and the report can restart from a saved checkpoint. What should the worker do?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "Stop at a checkpoint and leave the job unacknowledged"
+          },
+          {
+            "id": "b",
+            "label": "Acknowledge now and let the next worker read the checkpoint"
+          },
+          {
+            "id": "c",
+            "label": "Extend the queue lease and continue until the report finishes"
+          },
+          {
+            "id": "d",
+            "label": "Acknowledge the report once the current process stops polling"
+          }
+        ],
+        "correctChoiceIds": [
+          "a"
+        ],
+        "explanation": "The checkpoint says where to resume. The outstanding message tells a worker to resume. Extending message visibility cannot extend the lifetime of this process."
+      },
+      {
+        "id": "t803-a4",
+        "concept": "shutdown-budget",
+        "type": "multiple_choice",
+        "prompt": "Draining can continue for another 12 s. A handler’s own deadline is 4 s away. Which upper bound should it give a final dependency call before allowing for response time?",
+        "choices": [
+          {
+            "id": "a",
+            "label": "16 s by combining the two remaining intervals"
+          },
+          {
+            "id": "b",
+            "label": "12 s using the time available to the server"
+          },
+          {
+            "id": "c",
+            "label": "4 s using the earlier of the two deadlines"
+          },
+          {
+            "id": "d",
+            "label": "8 s using the gap between the two deadlines"
+          }
+        ],
+        "correctChoiceIds": [
+          "c"
+        ],
+        "explanation": "Both clocks are running together. A call that uses the full 12 s would run past the handler’s deadline. In practice, reserve part of the 4 s to return the result."
+      },
+      {
+        "id": "t803-a5",
+        "concept": "drain-order",
+        "type": "drag_order",
+        "prompt": "Shutdown starts with one transaction in progress. The handler must confirm a committed booking before it retires. The service closes its pool only after all handlers retire. Order the events.",
+        "items": [
+          {
+            "id": "s3",
+            "label": "Send its confirmation and retire the last handler"
+          },
+          {
+            "id": "s1",
+            "label": "Stop admitting new bookings while the transaction runs"
+          },
+          {
+            "id": "s4",
+            "label": "Close the pool and finish exiting"
+          },
+          {
+            "id": "s2",
+            "label": "Commit the current booking through the open pool"
+          }
+        ],
+        "correctOrder": [
+          "s1",
+          "s2",
+          "s3",
+          "s4"
+        ],
+        "explanation": "Closing the pool when shutdown begins can break the final transaction. Track the request until the response finishes so the process does not exit between commit and reply."
+      },
+      {
+        "id": "t803-a6",
+        "concept": "shutdown-budget",
+        "type": "estimation",
+        "prompt": "A service has a 45 s shutdown window. When the final drain begins, 8 s have already elapsed. Reserve 5 s for cleanup and exit. How many seconds remain for active requests before cancellation must start?",
+        "unit": "s",
+        "target": 32,
+        "assumptions": [
+          "Elapsed time comes out of the same shutdown window",
+          "Cleanup starts after draining"
+        ],
+        "formula": "Total window − elapsed time − cleanup reserve",
+        "workedAnswer": "45 − 8 = 37 s remaining. 37 − 5 = 32 s for requests.",
+        "explanation": "Sanity check the exit time by adding the reserve back. Waiting the full 37 s for requests would leave no time to release resources before forced termination.",
+        "tolerance": 0,
+        "trapAnswers": [
+          37,
+          40,
+          45
+        ]
+      }
+    ],
+    "flashcards": [
+      {
+        "id": "t803-f1",
+        "front": "Why can closing the listener leave a path for more requests?",
+        "back": "An established connection can carry new requests. Drain those connections as well."
+      },
+      {
+        "id": "t803-f2",
+        "front": "When may a worker acknowledge a completed job?",
+        "back": "After the intended result is durable. A retry should recognise work already committed."
+      },
+      {
+        "id": "t803-f3",
+        "front": "Which deadline wins during a drain?",
+        "back": "Use the earlier of the request deadline and the shutdown cutoff, leaving time for cleanup."
+      }
+    ],
+    "sources": [
+      {
+        "title": "The Twelve-Factor App · Disposability",
+        "url": "https://12factor.net/disposability"
+      },
+      {
+        "title": "IETF · HTTP/2 GOAWAY, section 6.8",
+        "url": "https://www.rfc-editor.org/rfc/rfc9113.html#section-6.8"
+      },
+      {
+        "title": "Kubernetes · Pod termination flow",
+        "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination-flow"
+      },
+      {
+        "title": "Amazon SQS · Visibility timeout and redelivery",
+        "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html"
+      }
+    ],
+    "deep": {
+      "teaches": [
+        "request-admission",
+        "drain-order",
+        "shutdown-budget",
+        "job-recovery",
+        "lost-reply"
+      ],
+      "mechanism": {
+        "title": "Rehearse a deployment with one booking in flight",
+        "steps": [
+          "Pause a test booking immediately before its database commit. Record its request key and the instance handling it. Keep a second client connected through the same proxy. You now have two useful test cases, an accepted request that should finish and a new request that should go elsewhere.",
+          "Start a rollout with another healthy instance available. Record when the platform’s grace period began. Tell the router this instance is withdrawing and stop local admission. Routing updates can take time to propagate. Check whether a late request can still enter the booking handler through a connection the proxy already holds.",
+          "Use the server’s protocol support to drain established connections. With HTTP/2, a peer receiving GOAWAY has to stop opening new streams on that connection. Requests can race with that signal. The last stream identifier sets an upper bound on which streams the sender might process. It cannot tell you whether a particular booking committed.",
+          "Release the paused transaction. Watch the booking commit and the response finish separately. A count of active database queries could reach zero while the server is still sending the receipt. Track active requests until their response completes or the connection fails. Keep shared dependencies available to the remaining handlers.",
+          "Stop queue polling when the drain starts. Inspect jobs held by workers as well as messages waiting in the queue. If a worker crashes after saving its result but before acknowledgement, another worker may see the job again. Store a durable job identifier with the result so a retry can recognise it.",
+          "At the cutoff, cancel unfinished work where supported. Bound the time spent closing pools and sending final telemetry. Record how many requests completed, how many hit the cutoff and how often the platform had to force an exit. Repeat the drill with a deliberately slow dependency."
+        ]
+      },
+      "useWhen": [
+        "Drain before a planned restart or scale-down when another instance can take new work. Check available capacity before removing several instances at once.",
+        "Use the same drill after changing a proxy or connection policy. A test that creates a fresh connection per request misses the case where a proxy reuses an old one."
+      ],
+      "avoidWhen": [
+        "Avoid relying on a fixed sleep to prove the server is idle. A short pause can waste time on a quiet server and still interrupt the slowest booking.",
+        "Avoid waiting indefinitely for a stream or export. Give long-lived clients a way to reconnect, and let a replacement worker resume an export from a durable checkpoint."
+      ],
+      "tradeoffs": {
+        "columns": [
+          "Observation",
+          "What it tells you",
+          "What to inspect next"
+        ],
+        "rows": [
+          [
+            "Readiness is false",
+            "The instance has signalled withdrawal.",
+            "Check the rate of new handlers on existing connections."
+          ],
+          [
+            "No open transactions",
+            "The database has finished its part.",
+            "Look for pending response writes and connected streams."
+          ],
+          [
+            "No visible messages",
+            "There may be jobs on loan to workers.",
+            "Compare active jobs with durable completions and acknowledgements."
+          ]
+        ]
+      },
+      "numbers": {
+        "title": "Can the last booking finish in time?",
+        "assumptions": [
+          "The platform grants 40 s in total. At the start of the drain, 7 s have elapsed.",
+          "Closing resources and exiting needs a 5 s reserve. A stalled request has 35 s left on its own deadline."
+        ],
+        "steps": [
+          "Subtract the time already spent. 40 − 7 = 33 s remain in the platform window.",
+          "Set aside the exit reserve. 33 − 5 = 28 s are available to drain.",
+          "Compare the two clocks. The drain cutoff arrives 7 s before the request’s own deadline."
+        ],
+        "result": "Cancel unfinished work at the 28 s cutoff. Starting a fresh 40 s timer here would run beyond the platform’s deadline even before cleanup."
+      },
+      "india": {
+        "title": "The seat that appeared to sell twice",
+        "label": "Illustrative example",
+        "body": "A coach operator in Bengaluru deploys a booking update while a traveller reserves seat 14. The database commits, then the old instance exits before sending the reference. The customer retries on the new instance. Have the replacement look up the original key and matching details, return the saved reference and verify that the ledger contains one reservation. Repeat the test with forced termination to check recovery when cleanup cannot run."
+      },
+      "pitfalls": [
+        {
+          "trap": "The router removed this target, so the server must be idle.",
+          "say": "Look for established connections carrying more work and for requests that began before the routing update. Track admission and completion separately."
+        },
+        {
+          "trap": "The database committed, so the customer knows the outcome.",
+          "say": "A response can disappear after commit. Keep an operation key and saved result across instances so a retry can recover the booking."
+        }
+      ],
+      "takeaways": [
+        "Stop taking new work at the router, listener and worker.",
+        "Keep dependencies alive for accepted work until the cutoff.",
+        "Budget from the platform’s actual start time.",
+        "Test recovery after a lost reply or a lost acknowledgement."
+      ]
+    },
+    "interactive": {
+      "kind": "predict",
+      "title": "One more request on the old connection",
+      "prompt": "The router sends fresh connections to a replacement server. A proxy still has an HTTP/2 connection to the departing instance. That instance closed its listener but has neither started a protocol drain nor blocked new handlers.",
+      "choices": [
+        {
+          "id": "a",
+          "label": "The proxy could still start a booking on the old connection",
+          "feedback": "An existing connection can carry additional streams until the server or proxy stops admitting them."
+        },
+        {
+          "id": "b",
+          "label": "Closing the listener cancels the running booking",
+          "feedback": "The listener accepts connections. Closing it leaves established ones available to their handlers."
+        },
+        {
+          "id": "c",
+          "label": "The replacement inherits the existing connection",
+          "feedback": "Routing fresh connections elsewhere does not transfer the state of a live stream."
+        }
+      ],
+      "correctId": "a",
+      "reveal": "Send the next test request over a reused connection. Watch which instance starts the handler, then repeat with protocol draining and local admission controls enabled."
+    },
+    "seeAlso": [
+      {
+        "topicId": 290,
+        "why": "Trace how the operating system delivers the shutdown signal."
+      },
+      {
+        "topicId": 224,
+        "why": "Recover the original booking when a response goes missing."
+      },
+      {
+        "topicId": 227,
+        "why": "Handle a job redelivered after its first worker exits."
+      },
+      {
+        "topicId": 239,
+        "why": "Propagate the earliest deadline to downstream calls."
+      }
+    ]
+  }
+]

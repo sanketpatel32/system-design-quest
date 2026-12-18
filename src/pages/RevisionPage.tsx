@@ -17,7 +17,7 @@ export function RevisionPage() {
   const sp = params.get('s') ?? undefined
   // The logo switcher picks the section (?s=…); without one, Review follows the last section visited. ?s=all reviews everything.
   const section: SectionId | 'all' = sp === 'all' ? 'all' : isSectionId(sp) ? sp : visitedSection() ?? 'all'
-  return <ReviewSession key={section} section={section} />
+  return <ReviewSession key={`${section}-${params.get('chapter') ?? ''}`} section={section} />
 }
 
 function ReviewSession({ section }: { section: SectionId | 'all' }) {
@@ -36,9 +36,9 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
     if (m === 'missed') n.set('mode', 'missed'); else n.delete('mode')
     return n
   }, { replace: true })
-  const [filter, setFilter] = useState<string>('all')
   const sectionName = section === 'all' ? 'All sections' : questName(section)
   const chapters = section === 'all' ? [] : chaptersFor(section)
+  const [filter, setFilter] = useState(() => chapters.find((c) => c.id === params.get('chapter'))?.id ?? 'all')
   const label = chapters.length ? 'chapter' : 'unit'
   const unitOptions = chapters.length ? chapters.map((c) => ({ id: c.id, name: `${c.number}. ${c.title}` })) : regions.filter((r) => r.id !== 'boss-arena' && (section === 'all' || SECTION_BY_ID.get(section)?.regionIds.includes(r.id)))
   const [flipped, setFlipped] = useState(false)

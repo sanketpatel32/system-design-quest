@@ -17,6 +17,19 @@ export const chapterPlan: Partial<Record<RegionId, Plan[]>> = {
     { title: 'Smooth interactions', goal: 'Prevent layout jumps, blocked clicks and memory leaks.', ids: [345, 346, 220, 219] },
     { title: 'Testing and monitoring', goal: 'Catch a regression in tests and measure its effect on real users.', ids: [527, 525] },
   ],
+  'f2-backend': [
+    { title: 'Inside a request', goal: 'Follow an HTTP request from the server entry point to the response and its logs.', ids: [221, 223, 229] },
+    { title: 'Identity and permissions', goal: 'Trace a session, enforce access rules and record who made a change.', ids: [222, 225, 713, 539] },
+    { title: 'Accepting user data', goal: 'Validate incoming text and files before storing or processing them.', ids: [234, 712, 232] },
+    { title: 'API contracts', goal: 'Design a paginated API that can be cached and evolve without breaking clients.', ids: [236, 235, 231, 240] },
+    { title: 'Safe retries', goal: 'Handle duplicate requests and late responses within a time budget.', ids: [224, 230, 239, 237] },
+    { title: 'Background work', goal: 'Move slow work to a queue and handle jobs that repeatedly fail.', ids: [226, 227, 535, 354] },
+    { title: 'Consistent writes', goal: 'Keep bookings and downstream events consistent when requests race.', ids: [352, 238, 353] },
+    { title: 'Money and time', goal: 'Apply the right rounding and time rules to a scheduled payment.', ids: [531, 355, 711] },
+    { title: 'Data maintenance', goal: 'Resume a large batch safely and track deletions across services.', ids: [538, 537] },
+    { title: 'Overload and capacity', goal: 'Predict when a service will saturate and decide what work to defer.', ids: [351, 233, 356, 540] },
+    { title: 'Shipping a service', goal: 'Check configuration, test service boundaries and stop a server safely.', ids: [228, 536, 803] },
+  ],
 }
 
 export function chapterIds(region: RegionId) {

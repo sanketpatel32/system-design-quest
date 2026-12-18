@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { orderedTopicsInRegion, regions, topicsById } from '../../content/catalog'
-import { chapterForTopic, chaptersFor, chapterPosition, nextInCourse, type Chapter } from '../../content/chapters'
+import { chapterForTopic, chaptersFor, chapterPosition, type Chapter } from '../../content/chapters'
 import type { Topic } from '../../content/types'
 import { regionPalette } from '../../lib/design/transitTheme'
 import { suggestionHint, topicStatus } from '../../lib/progression/unlocks'
@@ -12,8 +12,8 @@ import { Mascot } from '../art/Mascot'
 import { IconBook, IconCastle, IconCheck, IconStar } from '../icons/HudIcons'
 
 import { bosses as arenaTopics, BOSS_N, FUND_N, fundamentalRegions, LESSON_N as STATION_N, learningRegions, playbook, PLAYBOOK_ID, topicLabel } from '../../content/numbering'
-import { usePractice } from '../../lib/fun/practice'
-import { lessonTarget } from '../../lib/fun/today'
+import { courseBookmark, usePractice } from '../../lib/fun/practice'
+import { continueTarget } from '../../lib/fun/today'
 
 import { SECTION_BY_ID, sectionPalette, sectionTopics, shortName, type SectionId, questName } from '../../content/sections'
 import { sectionXp } from '../../lib/progression/sectionXp'
@@ -97,12 +97,9 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
     requestAnimationFrame(() => document.getElementById('arena')?.scrollIntoView({ block: 'start' }))
   }
 
-  /** The suggested next lesson: the first one not cleared yet in the suggested order. Everything else is open too. */
-  const lastTouched = practice.last?.id
-  /** Continue opens what the learner was last doing in this section, if it isn't cleared yet */
-  const nextId = lastTouched && trackIds.includes(lastTouched) && !completed.has(lastTouched) ? lastTouched : nextInCourse(sectionId, lastTouched, (id) => completed.has(id))?.id ?? trackIds.find((id) => !completed.has(id))
-  const nextTopic = nextId ? topicsById.get(nextId) : undefined
-  const target = nextTopic && lessonTarget({ topicProgress, lessonProgress, quizAttempts }, nextTopic)
+  const target = continueTarget({ topicProgress, lessonProgress, quizAttempts }, courseBookmark(practice, sectionId), sectionId)
+  const nextTopic = target?.topic
+  const nextId = nextTopic?.id
   const total = trackIds.length
   const doneCount = trackIds.filter((id) => completed.has(id)).length
   const unitWord = (t: Topic) => chapterPosition(t) ?? (fund ? `${shortName(section)} ${FUND_N.get(t.id) ?? ''}`.trim() : `Unit ${learningRegions.findIndex((r) => r.id === t.region) + 1}`)
@@ -225,16 +222,43 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
       <aside className="hidden lg:flex flex-col gap-5 lg:sticky lg:top-24 self-start" aria-label="Progress">
         <section className="panel p-5">
           <div className="flex items-center gap-3">
-            <Mascot mood={doneCount > 0 ? 'happy' : 'idle'} size={72} />
+            {!chapters.length && <Mascot mood={doneCount > 0 ? 'happy' : 'idle'} size={72} />}
             <div>
-              <p className="font-display text-xl">{doneCount ? 'Nice work!' : 'Ready when you are'}</p>
-              <p className="text-dim text-sm">{doneCount} of {total} {fund ? 'topics' : 'lessons'} cleared</p>
+              <p className="font-display text-xl">{chapters.length ? 'Chapter progress' : doneCount ? 'Nice work!' : 'Ready when you are'}</p>
+              <p className="text-dim text-sm">{chapters.length ? `${chaptersDone} of ${chapters.length} chapters complete` : `${doneCount} of ${total} ${fund ? 'topics' : 'lessons'} cleared`}</p>
               <p className="text-sm font-extrabold tabular-nums" style={{ color: sp.deep }} data-testid="section-xp">{xp} XP in {shortName(section)}</p>
             </div>
           </div>
           <div className="progress-track mt-4" aria-hidden>
             <div className="progress-fill" style={{ ['--fill' as string]: `${total ? (doneCount / total) * 100 : 0}%` }} />
           </div>
+          {chapters.length > 0 && (
+            <nav aria-label="Go to chapter" className="mt-3 max-h-[max(12rem,calc(100dvh-19rem))] overflow-y-auto">
+              {chapters.map((c) => {
+                const done = c.topics.every((t) => completed.has(t.id))
+                const current = c.topics.some((t) => t.id === nextId)
+                return (
+                  <button type="button" key={c.id} aria-current={current ? 'step' : undefined}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm font-bold hover:bg-paper-3"
+                    style={current ? { background: sp.soft, color: sp.deep } : undefined}
+                    onClick={() => {
+                      setQ('')
+                      setView('path')
+                      fold(c.id, false)
+                      requestAnimationFrame(() => {
+                        const header = document.getElementById(`unit-${c.id}`)?.querySelector<HTMLButtonElement>('h2 button')
+                        header?.scrollIntoView({ block: 'start' })
+                        header?.focus({ preventScroll: true })
+                      })
+                    }}>
+                    <span className="w-5 shrink-0 text-center tabular-nums">{c.number}</span>
+                    <span className="flex-1">{c.title}</span>
+                    {done && <><IconCheck size={16} color={sp.deep} /><span className="sr-only"> complete</span></>}
+                  </button>
+                )
+              })}
+            </nav>
+          )}
         </section>
         {!fund && <section className="panel p-5" aria-labelledby="arena-title" data-testid="boss-sidebar">
           <div className="flex items-center gap-3">
@@ -321,7 +345,7 @@ function Unit({ chapter, regionId, index, statusMap, completed, nextId, kicker, 
       {chapter ? (
         <h2>
           <button type="button" aria-expanded={!collapsed} onClick={() => onFold(id, !collapsed)}
-            className="panel flex w-full items-center gap-3 p-4 text-left sm:gap-4 sm:p-5"
+            className="panel flex w-full scroll-mt-24 items-center gap-3 p-4 text-left sm:gap-4 sm:p-5"
             style={hasCurrent ? { borderColor: palette.deep } : undefined} data-testid={`unit-toggle-${id}`}>
             <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full font-display text-xl"
               style={{ background: hasCurrent || done === topics.length ? palette.deep : palette.soft, color: hasCurrent || done === topics.length ? 'white' : palette.deep }}>

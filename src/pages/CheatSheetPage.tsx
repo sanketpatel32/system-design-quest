@@ -2,6 +2,7 @@ import { type ReactNode, useId, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
 import { Link, useLocation } from 'react-router-dom'
 import { SECTIONS, SECTION_BY_ID, questName, pageSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
+import { chapterForTopic, chapterPosition, chaptersFor } from '../content/chapters'
 import { topicLabel } from '../content/numbering'
 import { topicsById } from '../content/catalog'
 
@@ -51,7 +52,9 @@ function SectionSheet({ id }: { id: SectionId }) {
   const search = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
-  const topics = sectionTopics(id).filter((t) => t.deep?.takeaways?.length)
+  const chapters = chaptersFor(id)
+  const [chapter, setChapter] = useState('')
+  const topics = sectionTopics(id).filter((t) => t.deep?.takeaways?.length && (!chapter || chapterForTopic(t.id)?.id === chapter))
   const results = needle ? topics.filter((t) => [t.title, ...t.deep!.takeaways].some((text) => text.toLowerCase().includes(needle))) : topics
   return (
     <div className="space-y-5">
@@ -59,6 +62,12 @@ function SectionSheet({ id }: { id: SectionId }) {
         The key takeaways from every {s.name} lesson on one page. Open a lesson for the reasoning and sources.
       </PageHero>
       <div>
+        {chapters.length > 0 && (
+          <select className="field mb-3 w-full" value={chapter} aria-label="Chapter" onChange={(e) => setChapter(e.target.value)}>
+            <option value="">All chapters</option>
+            {chapters.map((c) => <option key={c.id} value={c.id}>{c.number}. {c.title}</option>)}
+          </select>
+        )}
         <input ref={search} type="search" className="field w-full" aria-label="Search lessons and takeaways" placeholder="Search lessons and takeaways" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="mt-1 flex min-h-11 items-center justify-between gap-2">
           <p role="status" className="text-sm font-bold text-dim">
@@ -71,7 +80,7 @@ function SectionSheet({ id }: { id: SectionId }) {
         {results.map((t) => (
           <section key={t.id} className="panel min-w-0 p-5" style={{ borderTop: `4px solid ${pal.bright}` }}>
             <h2 className="font-display text-lg text-chalk mb-2">
-              <Link to={`/topic/${t.slug}`} className="-my-2.5 block py-2.5 hover:underline"><span style={{ color: pal.deep }}>{topicLabel(t.id)}</span> {t.title}</Link>
+              <Link to={`/topic/${t.slug}`} className="-my-2.5 block py-2.5 hover:underline"><span style={{ color: pal.deep }}>{chapterPosition(t) ?? topicLabel(t.id)}</span> {t.title}</Link>
             </h2>
             <ul className="list-disc space-y-1 pl-5 text-[0.9375rem] text-chalk">
               {t.deep!.takeaways.map((k) => <li key={k}>{k}</li>)}

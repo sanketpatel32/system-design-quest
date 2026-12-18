@@ -3,7 +3,7 @@ import { chapterForTopic, chaptersFor } from '../content/chapters'
 import { SECTIONS, questName, sectionPalette, sectionPath, sectionTopics, visitedSection } from '../content/sections'
 import { useGameStore } from '../stores/gameStore'
 import { continueTarget } from '../lib/fun/today'
-import { usePractice } from '../lib/fun/practice'
+import { courseBookmark, usePractice } from '../lib/fun/practice'
 import { sectionXp } from '../lib/progression/sectionXp'
 import { RegionMotif } from '../components/map/RegionMotif'
 import { ROUND_SIZE } from '../lib/fun/fun'
@@ -64,7 +64,7 @@ export function SectionsPage() {
           const chapters = chaptersFor(s.id)
           const done = topics.filter((t) => topicProgress[t.id]?.completed).length
           const unfinished = (t: { id: number }) => !topicProgress[t.id]?.completed
-          const next = continueTarget(state, practice.last, s.id)?.topic ?? topics.find(unfinished)
+          const next = continueTarget(state, courseBookmark(practice, s.id), s.id)?.topic ?? topics.find(unfinished)
           const chapter = next && chapterForTopic(next.id)
           const cleared = chapters.filter((c) => !c.topics.some(unfinished)).length
           const p = sectionPalette(s.id)

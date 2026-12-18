@@ -6,7 +6,7 @@ import { unitOf } from '../../content/numbering'
 import { SECTIONS, SECTION_BY_ID, sectionOfTopic, sectionPalette, sectionPath, shortName, visitedSection, type Section } from '../../content/sections'
 import { useGameStore, useStreak } from '../../stores/gameStore'
 import { readingMinutes } from '../../lib/fun/fun'
-import { GOALS, dismissWelcome, dueMistakes, setGoal, todayCount, usePractice } from '../../lib/fun/practice'
+import { courseBookmark, GOALS, dismissWelcome, dueMistakes, setGoal, todayCount, usePractice } from '../../lib/fun/practice'
 import { continueTarget, dueCardCount } from '../../lib/fun/today'
 import { Mascot } from '../art/Mascot'
 import { IconCheck, IconFlame } from '../icons/HudIcons'
@@ -48,7 +48,7 @@ function Welcome({ onBrowse }: { onBrowse: () => void }) {
   const state = useGameStore()
   const [section, setSection] = useState<Section | null>(null)
   const [goal, pickGoal] = useState(p.goal)
-  const target = section && continueTarget(state, p.last, section.id)
+  const target = section && continueTarget(state, courseBookmark(p, section.id), section.id)
   const chapter = target && chapterForTopic(target.topic.id)
   const unit = target && regions.find((r) => r.id === target.topic.region)
   const unitNumber = target && unitOf(target.topic.id)
@@ -129,7 +129,7 @@ function TodayPanel() {
   const p = usePractice()
   const streak = useStreak()
   const section = p.last && topicsById.has(p.last.id) ? SECTION_BY_ID.get(sectionOfTopic(p.last.id)) : null
-  const target = section && continueTarget(state, p.last, section.id)
+  const target = section && continueTarget(state, courseBookmark(p, section.id), section.id)
   const count = todayCount(p)
   const missed = dueMistakes(p).length
   const cards = dueCardCount(state)

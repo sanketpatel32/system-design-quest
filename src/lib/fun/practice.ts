@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { sectionOfTopic, type SectionId } from '../../content/sections'
 import { kolkataDayKey } from '../streak/kolkata'
 
 /**
@@ -15,6 +16,8 @@ export type Practice = {
   days: Record<string, number>
   mistakes: Mistake[]
   last: LastTopic | null
+  /** Per-course bookmarks on this device. The most recent visit also syncs as last. */
+  bookmarks?: Partial<Record<SectionId, LastTopic>>
   welcomeDone: boolean
   goalCelebrated: string | null
 }
@@ -42,6 +45,7 @@ function load(): Practice {
       days: v.days && typeof v.days === 'object' ? v.days : {},
       mistakes: Array.isArray(v.mistakes) ? v.mistakes.filter((m) => m && typeof m.questionId === 'string' && typeof m.topicId === 'number') : [],
       last: v.last && typeof v.last.id === 'number' ? v.last : null,
+      bookmarks: v.bookmarks && typeof v.bookmarks === 'object' ? v.bookmarks : {},
       welcomeDone: Boolean(v.welcomeDone),
       goalCelebrated: typeof v.goalCelebrated === 'string' ? v.goalCelebrated : null,
     }
@@ -144,10 +148,22 @@ export function dismissWelcome() {
   update((p) => ({ ...p, welcomeDone: true }))
 }
 
+export function courseBookmark(p: Practice, section: SectionId) {
+  if (p.last && sectionOfTopic(p.last.id) === section) return p.last
+  const saved = p.bookmarks?.[section]
+  return saved && sectionOfTopic(saved.id) === section ? saved : null
+}
+
 export function touchTopic(id: number, where: 'lesson' | 'quiz', now = new Date()) {
   const cur = get().last
   if (cur && cur.id === id && cur.where === where) return
-  update((p) => ({ ...p, last: { id, where, at: now.toISOString() } }))
+  const last = { id, where, at: now.toISOString() }
+  update((p) => {
+    const bookmarks = { ...p.bookmarks }
+    if (p.last) bookmarks[sectionOfTopic(p.last.id)] = p.last
+    bookmarks[sectionOfTopic(id)] = last
+    return { ...p, last, bookmarks }
+  })
 }
 
 export const todayCount = (p: Practice, now = new Date()) => p.days[kolkataDayKey(now)] ?? 0
