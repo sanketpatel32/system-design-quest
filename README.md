@@ -4,12 +4,14 @@ Choose a course, try a short lesson and check your understanding with a quiz. Sy
 
 ## Setup
 
+Use Node.js 22.12 or newer in the 22.x series selected by [.nvmrc](.nvmrc). Guest mode works without an account or environment file. Content rebuilds also require `python3` on your path.
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:43123`.
+Open `http://127.0.0.1:43123`. The Vite server serves the client. See [Deployment](#deployment) for account sync.
 
 ## Commands
 
@@ -45,7 +47,7 @@ bosses: it re-templates boss questions and re-shuffles choices, which is why `op
 
 ## Architecture
 
-- **UI**: React 19 + TypeScript (strict) + Tailwind 4 + React Router SPA (`vercel.json` + `public/_redirects` for direct loads).
+- **UI**: React 19 + TypeScript (strict) + Tailwind 4 + React Router SPA ([`vercel.json`](vercel.json) for direct loads).
 - **Content**: `src/content/generated/topics.json`, typed in `src/content/types.ts`, indexed by `src/content/catalog.ts`.
 - **Scoring**: `src/lib/scoring/*` — MCQ, bottleneck, ordering, estimation (±50%), trade-off, boss rubric + graph semantics (`src/lib/scoring/graph.ts`).
 - **Progression**: hearts, 70% pass, XP, badges, chapter milestones — `src/lib/progression/*` + `src/stores/gameStore.ts`.
@@ -65,19 +67,22 @@ Completing all lesson quizzes in a chapter earns its milestone. Learners can sta
 
 ## Deployment
 
-Static `dist/` — any static host (Vercel, Netlify, Render static site, S3+CloudFront).
+### Guest mode
 
-```bash
-npm run build
-# publish dist/
-```
+Leave `VITE_CLERK_PUBLISHABLE_KEY` empty, run `npm run build` and publish `dist/`. Configure your host to serve `index.html` for client routes such as `/settings`. Progress stays in the current browser. Use Settings to export a backup before clearing site data.
 
-From this cloud agent environment we did not run a live deploy to Vercel (no project token / site linked in-session). Build artifacts are valid for manual or CI deploy.
+### Account sync
+
+Deploy the repository to Vercel so [api/progress.js](api/progress.js) runs alongside the client. A static upload of `dist/` omits this function.
+
+1. Set `VITE_CLERK_PUBLISHABLE_KEY` for the client build using the public key from your Clerk application.
+2. Set `CLERK_SECRET_KEY` for the server function from the same application. Keep it out of the repository and all `VITE_` variables.
+3. Rebuild and deploy. Sign in, complete a lesson and confirm the progress appears in a second browser signed in to the same account.
+
+If `/api/progress` returns 503 with `cloud save not configured`, check the server secret in that deployment environment.
 
 ## Known limitations
 
 - Content generator uses structured templates; not every topic has hand-crafted diagram uniqueness beyond the shared SVG sketch.
 - Graph grading is capability/path based, not pixel-perfect layout matching.
 - Sound uses a short WebAudio beep after explicit user gesture.
-
-See `CHECKLIST.md` for delivery status.
