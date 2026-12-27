@@ -7,9 +7,9 @@
     "title": "Startup, Readiness and Liveness Probes",
     "kind": "lesson",
     "objectives": [
-      "Choose the health check that leads to the right action.",
-      "Calculate when repeated probe failures cross a threshold.",
-      "Explain why a dependency outage can cause a restart loop."
+      "Match each health check to the action it triggers.",
+      "Count consecutive failures on a timeline.",
+      "Prevent a slow dependency from restarting healthy copies."
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -20,8 +20,8 @@
       {
         "id": "t809-c1",
         "kind": "text",
-        "title": "A slow first minute",
-        "body": "A new container loads a large search index. Its health endpoint cannot respond until the index opens. In Kubernetes a startup probe gives the container time to initialise. When configured, it holds back readiness and liveness probes until startup succeeds.",
+        "title": "When “still loading” is normal",
+        "body": "An index that needs 52 seconds to open should get a chance to finish. In Kubernetes a startup probe can protect this initial work. Until it passes, the agent on the node holds back readiness and liveness checks. Too many startup failures can still lead to a restart.",
         "teaches": [
           "probe-start"
         ]
@@ -29,8 +29,8 @@
       {
         "id": "t809-c2",
         "kind": "text",
-        "title": "Keep traffic away temporarily",
-        "body": "A running process may be unable to serve useful requests during a local refresh. A failed readiness check can mark its Pod unready. Under normal Service routing the Pod stops receiving new traffic once the routing update arrives. The process can keep running and recover.",
+        "title": "The index is open. Can it answer a search?",
+        "body": "During a refresh the process may have to rebuild a lookup table. A failed readiness check can mark the Pod unready. Once normal routing catches up, new requests can go to other copies while the refresh continues. Existing connections may still carry work.",
         "teaches": [
           "probe-ready"
         ]
@@ -38,8 +38,8 @@
       {
         "id": "t809-c3",
         "kind": "text",
-        "title": "When a restart can help",
-        "body": "A worker has stopped making progress because its main loop is stuck. A liveness probe should detect a condition a restart can fix. After enough consecutive failures the kubelet stops the container. The restart policy determines what happens next.",
+        "title": "The port is open. Is any work getting done?",
+        "body": "A worker might accept connections while its main loop is stuck. A liveness check can watch for local progress. After enough consecutive failures the node agent stops the container. Its restart policy determines what happens next.",
         "teaches": [
           "probe-live"
         ]
@@ -47,23 +47,23 @@
       {
         "id": "t809-c4",
         "kind": "diagram",
-        "title": "Worked example · Count the intervals",
-        "body": "A probe runs every ten seconds and requires three consecutive failures. With immediate failures at seconds 10, 20 and 30, the threshold is reached at second 30. Only 20 seconds pass between the first and third failures.",
+        "title": "Worked example · three misses, two gaps",
+        "body": "Checks run at 10, 20 and 30 seconds. Three immediate failures reach the threshold at second 30. The gap between the first and last failures is only 20 seconds. Try putting a success in the middle.",
         "teaches": [
           "probe-timing"
         ],
         "steps": [
-          "First failure at 10 seconds",
-          "Second failure at 20 seconds",
-          "Third failure at 30 seconds",
-          "The configured failure action begins"
-        ]
+          "The first failure starts the count at one.",
+          "A second failure in a row raises it to two. A success would reset the count.",
+          "A third consecutive failure triggers the configured response. Time to stop or restart comes afterwards."
+        ],
+        "demo": "probe-streak"
       },
       {
         "id": "t809-c5",
         "kind": "text",
-        "title": "Trap: every replica restarts together",
-        "body": "The database goes offline for a minute. If every container’s liveness check depends on that database, all replicas may restart together. Restarting a healthy process cannot repair a remote database. Keep liveness local and consider which requests can still succeed during the interruption.",
+        "title": "Trap: every copy restarts together",
+        "body": "The catalogue database goes offline. If liveness depends on a successful query, the healthy search processes can all restart together. Test what they can still serve locally and make a separate decision about routing.",
         "teaches": [
           "probe-dependency"
         ]
@@ -74,119 +74,119 @@
         "id": "t809-a1",
         "concept": "probe-start",
         "type": "multiple_choice",
-        "prompt": "A new image needs time to unpack a local index before the ordinary health checks can run. Which probe should gate those checks?",
+        "prompt": "The ordinary health checks cannot answer until the initial index opens. Which check can delay the others during that first load?",
         "choices": [
           {
             "id": "a",
-            "label": "A readiness check with a short interval"
+            "label": "A readiness probe on an open port"
           },
           {
             "id": "b",
-            "label": "A liveness check on the remote index store"
+            "label": "A liveness probe on the catalogue"
           },
           {
             "id": "c",
-            "label": "A startup check for initialisation"
+            "label": "A startup probe on initialisation"
           }
         ],
         "correctChoiceIds": [
           "c"
         ],
-        "explanation": "A startup probe delays ordinary liveness and readiness checks until initialisation succeeds."
+        "explanation": "A startup probe gives the process a separate initialisation window. When it succeeds, the agent can begin the configured readiness and liveness checks."
       },
       {
         "id": "t809-a2",
         "concept": "probe-ready",
         "type": "multiple_choice",
-        "prompt": "A replica is refreshing its local data and should temporarily stop taking new requests. What outcome best fits that condition?",
+        "prompt": "A search copy is refreshing its local data. It needs to finish the job without receiving new traffic. What should the service signal?",
         "choices": [
           {
             "id": "a",
-            "label": "Mark the replica unready"
+            "label": "Mark the copy unready"
           },
           {
             "id": "b",
-            "label": "Restart the container on each refresh"
+            "label": "Stop the process for a restart"
           },
           {
             "id": "c",
-            "label": "Increase the deployment replica count permanently"
+            "label": "Mark the rollout complete"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Readiness can withdraw the replica from normal service routing while the process finishes its refresh."
+        "explanation": "A failed readiness check lets ordinary routing withdraw the copy. The process can continue refreshing and become ready again."
       },
       {
         "id": "t809-a3",
         "concept": "probe-live",
         "type": "multiple_choice",
-        "prompt": "A process still accepts connections but its work loop is permanently stuck. Which signal could justify a restart?",
+        "prompt": "A worker accepts connections but has stopped completing tasks. Which observation gives the strongest local reason to restart it?",
         "choices": [
           {
             "id": "a",
-            "label": "A successful connection to its listening socket"
+            "label": "A test client can connect to its port"
           },
           {
             "id": "b",
-            "label": "A stalled heartbeat from the active work loop"
+            "label": "Its work counter is stuck despite queued tasks"
           },
           {
             "id": "c",
-            "label": "An increase in the remote database response time"
+            "label": "Its remote data source now takes longer to reply"
           }
         ],
         "correctChoiceIds": [
           "b"
         ],
-        "explanation": "A local progress signal can reveal a stuck loop even while the listening socket remains open. Allow enough time for legitimate slow work."
+        "explanation": "A signal updated by the actual work loop can reveal a stall even when the listening socket remains open. Account for long tasks and normal idle periods before setting a timeout."
       },
       {
         "id": "t809-a4",
         "concept": "probe-dependency",
         "type": "multiple_choice",
-        "prompt": "A shared database outage causes all application replicas to restart. What change would address this feedback loop?",
+        "prompt": "A slow optional recommendation service causes all search replicas to restart. Search results are available locally. Which change addresses this?",
         "choices": [
           {
             "id": "a",
-            "label": "Run the same database check more frequently"
+            "label": "Query the recommendations service more often"
           },
           {
             "id": "b",
-            "label": "Base liveness on local process health"
+            "label": "Use local progress to judge liveness"
           },
           {
             "id": "c",
-            "label": "Restart the entire deployment after each failure"
+            "label": "Restart all workers after a slow recommendation"
           }
         ],
         "correctChoiceIds": [
           "b"
         ],
-        "explanation": "A local check distinguishes a stuck worker from a remote outage. Decide separately how to handle requests that need the database."
+        "explanation": "A local check distinguishes a stuck search worker from a delay in recommendations. Show results without suggestions while the optional service recovers."
       },
       {
         "id": "t809-a5",
         "concept": "probe-start",
         "type": "drag_order",
-        "prompt": "Sequence a normal launch with a startup check and a readiness check that initially fails.",
+        "prompt": "An index opens before the lookup table is usable. Put the checks for this launch in order. The Pod has no other readiness conditions.",
         "items": [
           {
             "id": "s3",
-            "label": "The first readiness check reports temporary unavailability"
+            "label": "The first readiness check finds an incomplete table"
           },
           {
             "id": "s1",
-            "label": "The container process starts"
+            "label": "The search process starts"
           },
           {
             "id": "s4",
-            "label": "A later readiness check succeeds and the Pod becomes ready"
+            "label": "A later readiness check passes and the Pod becomes ready"
           },
           {
             "id": "s2",
-            "label": "The startup probe confirms initialisation"
+            "label": "The startup check finds the index open"
           }
         ],
         "correctOrder": [
@@ -195,21 +195,22 @@
           "s3",
           "s4"
         ],
-        "explanation": "Startup gates the other probes. A later successful readiness check makes an otherwise healthy Pod eligible for normal Service traffic."
+        "explanation": "The startup check must succeed first. The Pod can then stay unready during the remaining work. Successful readiness makes it eligible for ordinary Service traffic."
       },
       {
         "id": "t809-a6",
         "type": "estimation",
         "concept": "probe-timing",
-        "prompt": "The first failed check finishes at second 6. Checks repeat every 8 seconds and the threshold is four consecutive failures. At which second is the threshold reached?",
+        "prompt": "The first failed check finishes at second 6. Checks repeat every 8 seconds. At which second does the fourth consecutive failure reach the threshold?",
         "unit": "seconds",
         "target": 30,
         "assumptions": [
-          "Checks finish instantly at their scheduled times and none succeeds."
+          "Each check finishes immediately",
+          "No check succeeds before the threshold"
         ],
-        "formula": "First failure time plus three intervals",
-        "workedAnswer": "The failures occur at seconds 6, 14, 22 and 30.",
-        "explanation": "Sanity check the timing by counting the three gaps between four observations. Container termination and startup can add more time after the threshold is reached.",
+        "formula": "First failure time + (failure threshold − 1) × interval",
+        "workedAnswer": "The failures occur at seconds 6, 14, 22 and 30. The fourth finishes at second 30.",
+        "explanation": "Sanity check. There are three gaps between four observations. The answer marks the decision time. Stopping a process and starting another can add more delay.",
         "tolerance": 0,
         "trapAnswers": [
           24,
@@ -221,18 +222,18 @@
     "flashcards": [
       {
         "id": "t809-f1",
-        "front": "Which probe can stop new traffic without restarting the container?",
-        "back": "A readiness probe can mark the Pod unready while the container continues running."
+        "front": "Which probe can pause new requests during a refresh?",
+        "back": "Readiness can withdraw a Pod from normal routing while its process continues."
       },
       {
         "id": "t809-f2",
-        "front": "What does startup success enable?",
-        "back": "The kubelet can begin the configured readiness and liveness checks."
+        "front": "What happens after startup succeeds?",
+        "back": "The node agent can begin the configured readiness and liveness checks."
       },
       {
         "id": "t809-f3",
-        "front": "Why avoid a shared database check for liveness?",
-        "back": "An outage could restart healthy application containers together without fixing the dependency."
+        "front": "Why keep an optional provider out of liveness?",
+        "back": "A provider delay could restart local workers that can still answer useful requests."
       }
     ],
     "sources": [
@@ -254,103 +255,192 @@
         "probe-dependency"
       ],
       "mechanism": {
-        "title": "Design checks by choosing the response first",
+        "title": "Choose a response before designing the check",
         "steps": [
-          "Start with a user request and describe what the replica must do before the request can succeed. A search service may need a readable index and an event loop that can accept work. A remote recommendation service might be optional because the page can still show search results without recommendations.",
-          "Measure startup on a new machine with an empty cache. Record how long it takes to load the largest realistic index under normal resource limits. Choose a startup allowance that includes ordinary variation. If the allowance is too short, the service can restart repeatedly before it has a chance to finish.",
-          "Decide when traffic should return. A process may have loaded its files while still building a lookup table in memory. Readiness can stay false until the table is usable. Include other Pod conditions when explaining why a successful container check might not immediately produce a ready endpoint.",
-          "Define a separate local condition that indicates a stuck process. A heartbeat updated by the actual work loop can tell you more than a response generated by an independent monitoring thread. Make sure a worker waiting for its first job can report healthy idle time.",
-          "Rehearse an interruption and watch the number of ready endpoints, the restart count and client errors together. If a single replica withdraws from traffic, the remaining replicas take extra load. Check that the resulting slowdown does not cause them to fail their own checks."
+          "Start with a passenger searching for a train. The service needs a readable timetable and a worker that can accept jobs. The recommendation service supplies suggestions for a return trip, but the passenger can still find the outbound train without it. Write down the smallest set of local conditions needed for a useful answer.",
+          "Measure startup with an empty cache on a machine with realistic limits. Use the largest expected timetable and measure several launches. If the startup threshold is too low, each attempt can end just before the data becomes usable. A long allowance also delays detection of a process that cannot start. Plan a separate way to surface configuration errors quickly.",
+          "Check the transition to ready. The process may finish reading files while it is still building a lookup table in memory. Readiness can stay false until the table works. The Pod may also have other containers or conditions that must become ready. Observe when a request actually arrives after the change reaches the routing system.",
+          "Choose a local condition for liveness. A heartbeat updated by the worker handling searches can be useful. A separate monitoring thread could continue responding even when that worker is stuck. Make sure a worker waiting for its first job can still signal healthy idle time. A restart should have a reasonable chance of restoring progress.",
+          "Rehearse an interruption and watch the ready count, restarts and client errors together. If one copy withdraws, the others take more load. Give them enough room to keep answering. Also test a slow recommendation provider. Passengers should still get the timetable when the optional suggestions disappear."
         ]
       },
       "useWhen": [
-        "A workload has a long initialisation phase and needs a different failure threshold once it begins handling ordinary requests.",
-        "A process can remain alive while its internal state prevents it from doing useful work, and a restart has been shown to restore progress."
+        "Slow initialisation needs a different allowance from ordinary operation.",
+        "A local stall can persist after the process has opened its network port."
       ],
       "avoidWhen": [
-        "The proposed health check performs an expensive full search on each replica every few seconds. Account for the extra work before adding it to an overloaded system.",
-        "An optional dependency occasionally responds slowly and the application has a useful fallback. Withdrawing every replica would remove that fallback for all users."
+        "A frequent full search would add significant load during a busy period.",
+        "An optional feature is slow but users can still complete their main task."
       ],
       "tradeoffs": {
         "columns": [
-          "Signal",
-          "Typical response",
-          "What to watch"
+          "After repeated failures",
+          "What happens",
+          "What to check"
         ],
         "rows": [
           [
-            "Startup failure threshold reached",
+            "Startup",
             "Stop the container and apply its restart policy",
-            "A slow but healthy process might never finish loading"
+            "Could the largest index finish in time?"
           ],
           [
-            "Readiness failure threshold reached",
-            "Mark the Pod unready for normal Service routing",
-            "Traffic shifts to the remaining ready endpoints"
+            "Readiness",
+            "Withdraw from normal routing",
+            "Can the other copies absorb the requests?"
           ],
           [
-            "Liveness failure threshold reached",
-            "Stop a container that cannot recover on its own",
-            "A false alarm interrupts work and adds another startup delay"
+            "Liveness",
+            "Stop the container and apply its restart policy",
+            "Would a restart restore progress?"
           ]
         ]
       },
       "numbers": {
-        "title": "Can this service tolerate a cold start?",
+        "title": "When can a larger timetable first pass?",
         "assumptions": [
-          "A startup check first runs at second 5 and repeats every 5 seconds. It fails immediately until the application is ready. The failure threshold is 12."
+          "The first check runs at second 5",
+          "Checks repeat every 5 seconds and finish immediately",
+          "The restart threshold is 12 consecutive failures"
         ],
-        "result": "Test the configuration under the same CPU and storage limits that new replicas receive during a busy rollout.",
+        "result": "Measure slow starts under realistic CPU and storage limits. Give normal variation enough room while keeping a clear signal for a failed launch.",
         "steps": [
-          "With continuous failures the twelfth check occurs at second 60. This is the time of the threshold under this schedule, before any termination delay.",
-          "A process that finishes loading at second 52 can pass at second 55. The earlier failures stay below the threshold and the ordinary checks can begin.",
-          "A larger index that needs 68 seconds will miss that deadline on every identical attempt. Measure the slowest expected startup before adjusting the threshold or changing the loading strategy."
+          "With continuous failures the twelfth check arrives at second 60. Stopping the process can take longer.",
+          "A load that finishes at second 52 passes at second 55 after ten failures. The ordinary checks can then begin.",
+          "A larger index needing 68 seconds misses the deadline. With the same timing on each attempt the service keeps restarting before the first successful check."
         ]
       },
       "india": {
-        "title": "A catalogue refresh in Chennai",
-        "label": "Illustrative example",
-        "body": "A shop prepares a new product index before a festival sale. Each search replica needs a minute to unpack the data. During the rollout the team sees a rising restart count but no successful queries on the new replicas. A rehearsal shows that the previous image loaded a much smaller index. The team adjusts the startup allowance and keeps the previous replicas serving traffic until the replacements pass readiness."
+        "title": "A larger timetable before a festival",
+        "label": "Illustrative rollout in Chennai",
+        "body": "A station adds extra services for a festival weekend. The new timetable takes longer to unpack. During rehearsal the restart count rises while the original replicas continue answering searches. The team measures the larger file on a cold machine, adjusts the startup allowance and checks that the replacement can serve a real journey before retiring the earlier copies."
       },
       "pitfalls": [
         {
-          "trap": "An open port proves the application can serve a search.",
-          "say": "A listening socket can open before the index exists. Check the smallest local condition that shows a real search can start."
+          "trap": "Treat an open port as proof a search can succeed",
+          "say": "Test the smallest local condition that shows the index can answer a search."
         },
         {
-          "trap": "A failed readiness check cancels every existing request.",
-          "say": "Routing changes take time and existing connections can continue carrying work. Handle in-flight requests explicitly when shutting down a replica."
+          "trap": "Assume an unready Pod has no active connections",
+          "say": "Allow for routing updates and handle work already in progress during shutdown."
         }
       ],
       "takeaways": [
-        "Give initialisation its own measured time allowance.",
-        "Use readiness to manage traffic and liveness for failures a restart can resolve.",
-        "Measure probe decisions alongside client errors and available capacity."
+        "Time the first load on a cold machine.",
+        "Use readiness to change routing.",
+        "Reserve liveness for local failures a restart can fix.",
+        "Count the gaps between observations."
       ]
     },
     "interactive": {
       "kind": "predict",
-      "title": "Choose the response during a refresh",
-      "prompt": "A replica needs 15 seconds to rebuild its only lookup table. The process is healthy and restarting would start the rebuild again. Other replicas have spare capacity. What should happen?",
+      "title": "One search replica needs 15 seconds",
+      "prompt": "A copy is rebuilding its only lookup table. Restarting would start the work again. Other copies have room for new requests. Which response makes sense?",
       "correctId": "b",
-      "reveal": "Once the table is ready, the next successful readiness checks can return the replica to normal routing without repeating startup.",
+      "reveal": "Once the table is usable, readiness can pass again. Check both the time it takes routing to change and how the remaining copies handle the extra requests.",
       "choices": [
         {
           "id": "a",
-          "label": "Fail liveness until the table exists",
-          "feedback": "A restart would discard the progress already made on the table."
+          "label": "Fail liveness while the table loads",
+          "feedback": "A restart could discard the rebuild and put the process back at the beginning."
         },
         {
           "id": "b",
-          "label": "Report unready until the table is usable",
-          "feedback": "Other replicas can serve traffic while the current process finishes rebuilding."
+          "label": "Report unready until the table works",
+          "feedback": "The remaining copies can serve searches while the refresh finishes."
         },
         {
           "id": "c",
-          "label": "Keep routing new requests to this replica",
-          "feedback": "Requests that require the table would reach a replica that cannot answer them."
+          "label": "Keep routing fresh searches to this copy",
+          "feedback": "Users could reach the copy while it still lacks the data needed to answer."
         }
       ]
+    },
+    "problem": {
+      "view": "trace",
+      "title": "The search box keeps starting over",
+      "prompt": "The index needs 52 seconds to open. Checks run at 5, 10, 15 seconds and so on. Allow the smallest number of consecutive failures that avoids a restart.",
+      "caption": "Cold start · current limit 6",
+      "labels": [
+        "Last check",
+        "Failures",
+        "Result"
+      ],
+      "before": [
+        "30 s",
+        "6",
+        "Restarts"
+      ],
+      "actions": [
+        {
+          "label": "Allow 10 failed checks",
+          "values": [
+            "50 s",
+            "10",
+            "Restarts"
+          ],
+          "feedback": "The tenth failure is at second 50. The next check would have succeeded, but the restart discards the work."
+        },
+        {
+          "label": "Allow 11 failed checks",
+          "values": [
+            "55 s",
+            "10",
+            "Opens"
+          ],
+          "feedback": "The index opens after the tenth failure. Check 11 succeeds at second 55. In a real rollout, allow margin for slower machines.",
+          "solved": true
+        },
+        {
+          "label": "Allow 14 failed checks",
+          "values": [
+            "55 s",
+            "10",
+            "Opens"
+          ],
+          "feedback": "This works, but a shorter allowance also covers the measured load time. Find the first check after second 52."
+        }
+      ],
+      "experiment": {
+        "kind": "test",
+        "conditions": [
+          "52-second load",
+          "68-second load"
+        ],
+        "prompt": "The index doubles in size. Now it needs 68 seconds. With checks every five seconds starting at second 5, choose the smallest safe threshold offered.",
+        "before": [
+          "30 s",
+          "6",
+          "Restarts"
+        ],
+        "outcomes": [
+          {
+            "values": [
+              "50 s",
+              "10",
+              "Restarts"
+            ],
+            "feedback": "This threshold stops the container 18 seconds before it could finish loading."
+          },
+          {
+            "values": [
+              "55 s",
+              "11",
+              "Restarts"
+            ],
+            "feedback": "The old threshold no longer works. Check 11 still finds an incomplete index."
+          },
+          {
+            "values": [
+              "70 s",
+              "13",
+              "Opens"
+            ],
+            "feedback": "Thirteen checks fail through second 65. Check 14 finds the index ready at second 70 and the process can continue.",
+            "solved": true
+          }
+        ]
+      }
     }
   }
 ]

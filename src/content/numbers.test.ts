@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { allTopics } from './catalog'
+import { fullCatalog as allTopics } from '../test/topics'
+import { calculate } from '../lib/interactive/calculator'
 
 /**
  * Recomputes the arithmetic written in lesson text, explanations and worked answers.
@@ -14,7 +15,17 @@ function texts(): { where: string; text: string }[] {
   const out: { where: string; text: string }[] = []
   for (const t of allTopics) {
     const push = (where: string, text?: string) => text && out.push({ where: `topic ${t.id} ${where}`, text })
-    t.cards.forEach((c) => push(`card ${c.id}`, c.body))
+    t.cards.forEach(c => {
+      push(`card ${c.id}`, c.body)
+      c.steps?.forEach(s => push(`card ${c.id} step`, s))
+      push(`card ${c.id} note`, c.note)
+      push(`card ${c.id} rehearsal`, c.rehearsal?.example)
+    })
+    t.problem.actions.forEach(a => push('problem feedback', a.feedback))
+    const test = t.problem.experiment
+    if (test?.kind === 'test') test.outcomes.forEach(a => push('alternate feedback', a.feedback))
+    if (t.interactive?.kind === 'slider') push('slider', t.interactive.takeaway)
+    if (t.interactive && t.interactive.kind !== 'slider') push('practice', t.interactive.reveal)
     t.flashcards.forEach((f) => push(`flashcard ${f.id}`, f.back))
     const qs = [...t.questions, ...(t.bossStages ?? []).flatMap((s) => s.questions)]
     for (const q of qs) {
@@ -47,18 +58,17 @@ export function arithmeticErrors(text: string): string[] {
     const actual = a / d
     if (Math.abs(actual - claimed) / actual > 0.1) errors.push(`"${m[0]}" but ${a}/${d} = ${actual.toFixed(2)}`)
   }
-  // Match the entire left side, including any divisions before the final multiplication.
-  const product = new RegExp(String.raw`(${NUM}(?:\s*[×÷/]\s*${NUM})*)\s*×\s*${NUM}\s*=\s*${NUM}`, 'g')
-  for (const m of text.matchAll(product)) {
+  // Match the whole expression. A baseline such as 60 + 80 × 2.5 must count too.
+  const equation = new RegExp(String.raw`(${NUM}(?:\s*[+−×÷/]\s*${NUM})+)\s*=\s*${NUM}(?:\s*%)?`, 'g')
+  for (const m of text.matchAll(equation)) {
     const [expression, result] = m[0].split('=')
-    let actual = 1
-    for (const operand of expression!.matchAll(new RegExp(String.raw`([×÷/]?)\s*${NUM}`, 'g'))) {
-      const value = num(operand[2]!, operand[3])
-      actual = operand[1] === '÷' || operand[1] === '/' ? actual / value : actual * value
-    }
+    const normalised = expression!.replace(new RegExp(NUM, 'g'), (_, n, unit) => String(num(n, unit)))
+    const actual = calculate(normalised)
     const claim = new RegExp(NUM).exec(result!)!
-    const claimed = num(claim[1]!, claim[2])
-    if (Math.abs(actual - claimed) / actual > 0.1) errors.push(`"${m[0]}" but the product is ${actual}`)
+    // Some examples start from percentage points (100 ÷ 5), others from a fraction (1 ÷ 5).
+    const ratio = result!.endsWith('%') && actual !== null && Math.abs(actual) <= 1 && !/×\s*100\s*$/.test(expression!)
+    const claimed = num(claim[1]!, claim[2]) / (ratio ? 100 : 1)
+    if (actual === null || Math.abs(actual - claimed) > Math.abs(actual) * 0.1) errors.push(`"${m[0]}" evaluates to ${actual}`)
   }
   return errors
 }
@@ -74,6 +84,14 @@ describe('content arithmetic', () => {
   })
 
   it('evaluates chained multiplication and division without treating KB as thousand', () => {
+    expect(arithmeticErrors('60 + 80 × 2.5 = 260 MB')).toHaveLength(0)
+    expect(arithmeticErrors('60 + 80 × 2.5 = 200 MB')).toHaveLength(1)
+    expect(arithmeticErrors('200 − 80 = 120 ms')).toHaveLength(0)
+    expect(arithmeticErrors('200 − 80 = 280 ms')).toHaveLength(1)
+    expect(arithmeticErrors('8 ÷ 40 = 20%')).toHaveLength(0)
+    expect(arithmeticErrors('8 ÷ 40 = 30%')).toHaveLength(1)
+    expect(arithmeticErrors('8 ÷ 40 × 100 = 20%')).toHaveLength(0)
+    expect(arithmeticErrors('100 ÷ 5 = 20%')).toHaveLength(0)
     expect(arithmeticErrors('16 × 16 × 4,000 = 1,024,000 requests')).toHaveLength(0)
     expect(arithmeticErrors('16 × 16 × 4,000 = 64,000 requests')).toHaveLength(1)
     expect(arithmeticErrors('12,000 ÷ 1,000 × 0.5 = 6 expected bugs')).toHaveLength(0)

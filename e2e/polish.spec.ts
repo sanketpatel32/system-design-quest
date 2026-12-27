@@ -103,3 +103,41 @@ test('the streak shows in the phone header at 360 and 390px', async ({ page }) =
     }
   }
 })
+
+test('interactive practice and reference screens have no serious accessibility violations', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  async function inspect(label: string) {
+    await page.evaluate(() => document.fonts.ready)
+    const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+    const issues = report.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
+      .flatMap(v => v.nodes.map(n => v.id + ' ' + n.target.join(' ') + ' ' + n.failureSummary))
+    expect.soft(issues, label).toEqual([])
+  }
+  for (const route of ['/find?mode=experiments', '/sets', '/sets/checkout', '/cheat-sheet?s=frontend', '/interview', '/boss/url-shortener']) {
+    await page.goto(route)
+    await page.locator('main h1').first().waitFor()
+    await inspect(route)
+  }
+  await page.goto('/topic/idempotent-api-endpoints')
+  await page.getByRole('button', { name: 'Retry with a new ID' }).click()
+  await page.getByRole('button', { name: 'Reuse the payment ID' }).click()
+  await page.getByText('Compare last two tries').click()
+  await inspect('Two attempts')
+  await page.getByRole('button', { name: 'Labs', exact: true }).click()
+  await page.getByRole('button', { name: 'View diagram' }).click()
+  await page.getByRole('button', { name: 'Trace arrows' }).click()
+  await inspect('Trace arrows')
+  await page.getByTestId('diagram-zoom').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await inspect('Diagram viewer')
+  await page.goto('/topic/relational-model-and-keys')
+  await page.getByTestId('problem-lab').getByRole('button', { name: /Require a matching customer/ }).click()
+  await page.getByRole('button', { name: 'Try it in SQL' }).click()
+  const lab = page.getByTestId('sql-lab')
+  await lab.getByRole('button', { name: 'Run SQL' }).click()
+  await expect(lab.getByRole('status')).toContainText('FOREIGN KEY')
+  await inspect('SQL error')
+  await page.goto('/topic/the-system-design-interview#deep-how-it-works')
+  await page.getByRole('button', { name: 'Next step' }).click()
+  await inspect('Walkthrough')
+})

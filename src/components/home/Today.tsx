@@ -1,16 +1,116 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { regions, topicsById } from '../../content/catalog'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { allTopics, regions, topicsById } from '../../content/catalog'
 import { chapterForTopic, chaptersFor } from '../../content/chapters'
 import { learningRegions, unitOf } from '../../content/numbering'
 import { SECTIONS, SECTION_BY_ID, sectionOfTopic, sectionPalette, sectionPath, shortName, visitedSection, type Section } from '../../content/sections'
 import { useGameStore, useStreak } from '../../stores/gameStore'
-import { readingMinutes } from '../../lib/fun/fun'
+import { readingMinutes, rng } from '../../lib/fun/fun'
 import { courseBookmark, GOALS, dismissWelcome, dueMistakes, setGoal, todayCount, usePractice } from '../../lib/fun/practice'
 import { continueTarget, dueCardCount } from '../../lib/fun/today'
 import { Mascot } from '../art/Mascot'
 import { IconCheck } from '../icons/HudIcons'
 import { RegionMotif } from '../map/RegionMotif'
+import { ProblemLab } from '../ProblemLab'
+import { trialResult, type Trial } from '../../lib/interactive/experiments'
+import { sets } from '../../content/sets'
+
+const starters = [224, 801, 15, 243, 261, 281, 301, 321]
+type Picker = { id: number; filter: string; attempts: Record<number, Trial>; freshMix: boolean }
+
+function FirstProblem({ returning = false }: { returning?: boolean }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const saved = location.state?.picker as Picker | undefined
+  const freshMix = saved?.freshMix ?? !returning
+  const [sample] = useState(() => {
+    const random = rng(new Date().toDateString())
+    const others = allTopics.filter(t => !freshMix || !starters.includes(t.id))
+      .map(t => ({ id: t.id, sort: random() })).sort((a, b) => a.sort - b.sort)
+      .map(t => t.id)
+    return freshMix ? [...starters, ...others] : others
+  })
+  const filter = saved?.filter && sample.some(id => sectionOfTopic(id) === saved.filter) ? saved.filter : ''
+  const attempts = saved?.attempts ?? {}
+  const lineup = filter ? sample.filter(id => sectionOfTopic(id) === filter) : sample
+  const index = Math.max(0, saved ? lineup.indexOf(saved.id) : 0)
+  const topic = topicsById.get(lineup[index]!)!
+  const section = SECTION_BY_ID.get(sectionOfTopic(topic.id))!
+  const series = sets.find(s => s.steps[0][0] === topic.id)
+  const experiment = topic.experiments.find(lab => lab.sql) ?? topic.experiments[0]
+  const trial = attempts[topic.id]
+  const fixed = trialResult(topic.problem, trial).choice?.solved
+  const title = useRef<HTMLDivElement>(null)
+  // Keep the daily deck in this history entry. Back restores the same problem
+  // and choices without writing experiments to progress or adding extra stops.
+  const remember = (id: number, course: string, trials = attempts) => {
+    const picker: Picker = { id, filter: course, attempts: trials, freshMix }
+    navigate(location.pathname + location.search + location.hash, { replace: true, state: { ...location.state, picker } })
+  }
+  const show = (i: number) => {
+    remember(lineup[i]!, filter)
+    requestAnimationFrame(() => {
+      const heading = title.current?.querySelector('h1, h2')
+      if (heading instanceof HTMLElement) {
+        heading.tabIndex = -1
+        heading.focus({ preventScroll: true })
+        if (heading.getBoundingClientRect().top < 70) title.current?.scrollIntoView({ block: 'start' })
+      }
+    })
+  }
+  return (
+    <div className="panel starter mb-7 scroll-mt-20 px-4 pb-5 sm:px-7 sm:pb-8" ref={title} data-testid="starter">
+      <div className="starter-menu">
+        <label className="case-subject" style={{ color: sectionPalette(section.id).deep }}>
+          <RegionMotif regionId={section.regionIds[0]!} color="currentColor" size={22} />
+          <span>{shortName(section)}</span>
+          <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden><path d="M2 5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <select value={filter} aria-label="Choose a course for these problems" onChange={event => {
+            const course = event.target.value
+            remember(sample.find(id => !course || sectionOfTopic(id) === course)!, course)
+          }}>
+            <option value="">Mix all courses</option>
+            {SECTIONS.filter(s => sample.some(id => sectionOfTopic(id) === s.id)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <div className="flex items-center">
+          {index > 0 && (
+            <button type="button" className="btn-text size-11 justify-center !p-0 text-teal" aria-label="Previous problem" onClick={() => show(index - 1)}>
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          )}
+          <button type="button" className="btn-text gap-2 !px-1 text-sm text-teal" disabled={lineup.length < 2}
+            aria-label="Another problem" onClick={() => show((index + 1) % lineup.length)}>
+            <span>Another<span> problem</span></span>
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden><path d="M3 7a7 7 0 0 1 12-2l2 3m0-5v5h-5m5 5a7 7 0 0 1-12 2l-2-3m0 5v-5h5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        </div>
+      </div>
+      <ProblemLab key={topic.id} heading={returning ? 'h2' : 'h1'} problem={topic.problem}
+        initial={attempts[topic.id]} onTry={trial => remember(topic.id, filter, { ...attempts, [topic.id]: trial })}
+        next={<>
+          <Link to={`/topic/${topic.slug}?step=explain`} state={{ trial }} className="btn-cta w-full">
+            {topic.kind === 'boss' ? 'Explore the brief' : 'See how it works'}
+          </Link>
+          {experiment && experiment.step > 1 && (
+            <Link to={`/topic/${topic.slug}?step=${experiment.step}`} state={{ trial }}
+              className="btn-text w-full justify-center text-sm text-teal">{experiment.sql ? 'Try it in SQL' :
+                experiment.kind === 'trace' ? 'Trace a request' : experiment.kind === 'rehearsal' ? 'Rehearse an answer' : 'Jump to the experiment'}</Link>
+          )}
+          {series && fixed && (
+            <Link to={'/sets/' + series.slug} state={{ visit: { step: 1, attempts: { [topic.id]: trial } } }}
+              className="btn-text mt-1 w-full justify-center text-sm text-teal">
+              {series.title} · 2 more fixes
+            </Link>
+          )}
+          {!series && fixed && (
+            <button type="button" className="btn-text w-full justify-center text-sm text-teal"
+              onClick={() => show((index + 1) % lineup.length)}>Next problem →</button>
+          )}
+        </>} />
+    </div>
+  )
+}
 
 export function GoalRing({ count, goal, size = 50 }: { count: number; goal: number; size?: number }) {
   const r = 30, c = 2 * Math.PI * r, f = goal ? Math.min(1, count / goal) : 0
@@ -68,25 +168,21 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
   const unitNumber = target && unitOf(target.topic.id)
 
   return (
-    <section className="panel welcome-card mx-auto max-w-4xl sm:p-8" aria-labelledby="welcome-title" data-testid="welcome">
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="font-extrabold text-hero-deep">Step {section ? 2 : 1} of 2</span>
-        <button type="button" className="btn-text text-teal" onClick={onBrowse} data-testid="welcome-dismiss">Browse all sections</button>
-      </div>
-      <div className="flex items-center gap-4">
-        <Mascot mood="happy" size={76} className="shrink-0 max-sm:hidden" />
-        <div>
+    <section className="welcome-card mx-auto max-w-[68rem]" aria-labelledby="welcome-title" data-testid="welcome">
+      {!section && !planning && <FirstProblem />}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+        {!section && !planning ? (
+          <h2 ref={title} id="welcome-title" tabIndex={-1} className="font-display text-xl sm:text-2xl">Pick your course</h2>
+        ) : (
           <h1 ref={title} id="welcome-title" tabIndex={-1} className="scroll-mt-24 font-display text-2xl leading-tight text-chalk sm:text-3xl">
             {section ? `Your ${shortName(section)} plan` : 'Pick your course'}
           </h1>
-          <p className={`mt-1 font-bold text-dim max-sm:text-sm ${chapter ? '[@media(max-height:600px)]:hidden' : ''}`}>
-            {section ? chapter?.goal ?? section.blurb : 'Preview a lesson. You can switch anytime.'}
-          </p>
-        </div>
+        )}
+        <button type="button" className="btn-text text-teal" onClick={onBrowse} data-testid="welcome-dismiss">Browse all sections</button>
       </div>
       {!section ? (
         <>
-          <ul aria-label="Sections" className="mt-4 grid grid-cols-2 gap-3 min-[352px]:auto-rows-fr sm:mt-5 sm:grid-cols-4">
+          <ul aria-label="Sections" className="mt-2 grid grid-cols-2 gap-3 min-[352px]:auto-rows-fr sm:mt-3 sm:grid-cols-4">
             {SECTIONS.map((s) => {
               const count = chaptersFor(s.id).length
               const palette = sectionPalette(s.id)
@@ -106,7 +202,12 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
               )
             })}
           </ul>
-          <Link to="/play?warmup=1" className="btn-text mt-3 w-full justify-center text-sm text-teal" data-testid="welcome-try">Try 3 mixed questions instead</Link>
+          <div className="flex flex-wrap justify-center gap-x-5 mt-3 text-sm">
+            <Link to="/sets" className="btn-text text-teal">Try a set of 3 problems</Link>
+            <Link to="/find?mode=experiments" className="btn-text text-teal">Browse labs</Link>
+            <Link to="/find?mode=sql" className="btn-text text-teal">Practise SQL</Link>
+            <Link to="/play?warmup=1" className="btn-text text-teal" data-testid="welcome-try">Try 3 mixed questions</Link>
+          </div>
         </>
       ) : (
         <>
@@ -119,6 +220,7 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
               <p className="mt-1 font-display text-xl leading-tight text-chalk [overflow-wrap:anywhere] [@media(max-height:600px)]:text-lg" data-testid="welcome-lesson">
                 {target?.topic.title ?? 'Revisit any lesson'}
               </p>
+              <p className="mt-2 font-semibold">{target?.topic.problem.prompt ?? section.blurb}</p>
               {target && (
                 <p className="mt-1 text-sm font-bold text-dim">
                   {target.resumed ? target.detail : `${readingMinutes(target.topic)} min read · ${target.topic.kind === 'boss' ? 'Boss fight' : `${target.topic.questions.length} questions`}`}
@@ -127,7 +229,7 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
               {chapter && (
                 <details className="lesson-goals mt-2 -mb-2 border-t border-current/15 text-sm text-chalk">
                   <summary className="flex cursor-pointer items-center gap-2 py-3 font-extrabold"><span>Lessons in this chapter</span> ({chapter.topics.length})</summary>
-                  <p className="mb-2 hidden [@media(max-height:600px)]:block">{chapter.goal}</p>
+                  <p className="mb-2">{chapter.goal}</p>
                   <ol className="list-decimal space-y-2 pb-3 pl-5">
                     {chapter.topics.map((t) => (
                       <li key={t.id} className="font-bold">
@@ -139,9 +241,9 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
               )}
             </div>
             <div>
-              <p className="mb-2 text-sm font-extrabold">Questions per day</p>
+              <p className="mb-2 text-sm font-extrabold">Daily goal (optional)</p>
               <GoalPicker goal={goal} onPick={pickGoal} compact />
-              <p className="mt-2 text-sm text-dim [@media(max-height:650px)]:hidden">You can change this in Settings.</p>
+              <p className="mt-2 text-sm text-dim">Quiz answers and reviews count towards this goal.</p>
             </div>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-5">
@@ -230,10 +332,16 @@ export function HomeToday({ children }: { children: ReactNode }) {
   return (
     <div className="space-y-4 sm:space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-display text-2xl text-chalk sm:text-4xl">All sections</h1>
+        <h1 className="font-display text-2xl text-chalk sm:text-4xl">Your practice</h1>
         <button type="button" className="btn-text text-teal max-sm:text-sm" onClick={() => setPlanning(true)}>Plan a lesson</button>
       </div>
       <TodayPanel />
+      <nav aria-label="Short practice" className="flex flex-wrap justify-between items-center gap-x-2 text-sm sm:justify-start sm:gap-x-6">
+        <Link className="btn-text text-teal" to="/sets">Sets of 3</Link>
+        <Link className="btn-text text-teal" to="/find?mode=experiments">Browse labs</Link>
+        <Link className="btn-text text-teal" to="/find?mode=sql">Practise SQL</Link>
+      </nav>
+      <FirstProblem returning />
       {children}
     </div>
   )

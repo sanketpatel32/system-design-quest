@@ -12,7 +12,8 @@ export function HelpShortcuts() {
     document.addEventListener('sdq-toggle-help', onToggle)
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.metaKey || e.ctrlKey ||
+        t.closest('input, textarea, select, dialog, [role="menu"]') || t.isContentEditable) return
       if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) {
         e.preventDefault()
         setOpen((v) => !v)
@@ -38,7 +39,7 @@ export function HelpShortcuts() {
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="panel anim-pop max-w-md w-full p-6 space-y-4"
+        className="panel anim-pop max-w-md w-full p-5 space-y-4 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-start gap-3">
@@ -49,11 +50,13 @@ export function HelpShortcuts() {
         </div>
         <ul className="font-bold text-chalk space-y-3">
           <li><kbd className="kbd">?</kbd> Toggle this help</li>
-          <li><kbd className="kbd">1</kbd> to <kbd className="kbd">4</kbd> Select an MCQ option (quiz)</li>
-          <li><kbd className="kbd">Enter</kbd> Submit the current question</li>
+          <li><kbd className="kbd">Ctrl</kbd> or <kbd className="kbd">⌘</kbd> + <kbd className="kbd">K</kbd> Find a problem outside a quiz</li>
+          <li><kbd className="kbd">1</kbd> to <kbd className="kbd">4</kbd> Choose a multiple-choice answer</li>
+          <li><kbd className="kbd">Enter</kbd> Submit that answer</li>
           <li><kbd className="kbd">←</kbd> and <kbd className="kbd">→</kbd> Previous or next lesson card</li>
+          <li><kbd className="kbd">Ctrl</kbd> or <kbd className="kbd">⌘</kbd> + <kbd className="kbd">Enter</kbd> Run SQL in the editor</li>
         </ul>
-        <p className="text-sm text-dim">Shortcuts pause while focus is in a text field.</p>
+        <p className="text-sm text-dim">Page shortcuts pause while you type. Press Esc to close this guide.</p>
       </div>
     </div>
   )

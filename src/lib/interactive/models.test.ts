@@ -20,6 +20,11 @@ describe('interactive models', () => {
   it('cache-hit: 20K reads at 90% leaves 2,000 for the DB', () => {
     expect(v('cache-hit', 90, { reads: 20_000, dbCapacity: 3000 }).rows[1]!.value).toBe('2,000/s')
   })
+  it('accepts the exact cache threshold and rejects one point less', () => {
+    const p = { reads: 20_000, dbCapacity: 3000 }
+    expect(v('cache-hit', 85, p).verdict?.ok).toBe(true)
+    expect(v('cache-hit', 84, p).verdict?.ok).toBe(false)
+  })
   it('quorum overlap needs R + W > N', () => {
     expect(v('quorum', 2, { n: 5, w: 3 }).verdict?.ok).toBe(false)
     expect(v('quorum', 3, { n: 5, w: 3 }).verdict?.ok).toBe(true)
@@ -99,15 +104,24 @@ describe('fundamentals models', () => {
   it('bdp-window: 64 KiB over 100 ms is about 5.2 Mbit/s', () => {
     expect(val(MODELS['bdp-window'].run(64, { rttMs: 100, linkMbps: 100 }), 1)).toBe('5.2 Mbit/s')
   })
-  it('context-switch: 10 ms slice, 5 µs switch = 0.05%; 11 threads wait 100 ms', () => {
+  it('context-switch: ten competing slices and eleven switches before the next turn', () => {
     const o = MODELS['context-switch'].run(10, { switchUs: 5, runnable: 11 })
     expect(val(o, 2)).toBe('0.05%')
-    expect(val(o, 3)).toBe('100 ms')
+    expect(val(o, 3)).toBe('100.055 ms')
+    expect(o.verdict?.ok).toBe(false)
+    const short = MODELS['context-switch'].run(0.25, { switchUs: 5, runnable: 11 })
+    expect(val(short, 1)).toBe('3,922')
+    expect(val(short, 2)).toBe('1.96%')
+    expect(short.verdict?.ok).toBe(false)
   })
   it('hash-cost: each +1 doubles the cost (50 ms at 10 -> 200 ms at 12)', () => {
-    const o = MODELS['hash-cost'].run(12, { msAt10: 50, attackerPerSecAt10: 100000 })
+    const params = { msAt10: 50, logins: 30, cores: 6 }
+    const o = MODELS['hash-cost'].run(12, params)
     expect(val(o, 1)).toBe('200 ms')
-    expect(val(o, 3)).toBe('25K')
+    expect(val(o, 3)).toBe('6 cores')
+    expect(v('hash-cost', 11, params).verdict?.neutral).toBe(true)
+    expect(o.verdict?.ok).toBe(true)
+    expect(v('hash-cost', 13, params).verdict?.ok).toBe(false)
   })
   it('fr-tracks: 1000 px, 200 px fixed, two 20 px gaps, 3 fr -> 1fr = 253.3 px', () => {
     const o = MODELS['fr-tracks'].run(1000, { fixedPx: 200, gapPx: 20, gaps: 2, frTotal: 3 })
@@ -147,8 +161,10 @@ describe('fundamentals models', () => {
     expect(val(o, 4)).toBe('140 GB · 3 cache nodes')
     // the recommended design (a small cache cluster) is not marked as a failure
     expect(o.verdict!.ok).toBe(true)
-    expect(o.verdict!.text).toContain('the hot set in cache (3 nodes)')
-    expect(MODELS['capacity'].run(100, p).verdict!.ok).toBe(false)
+    expect(o.verdict!.text).toContain('3 nodes for the hot set in cache')
+    expect(MODELS['capacity'].run(1, p).verdict!.text).toContain('fits on one node')
+    expect(MODELS['capacity'].run(100, p).verdict!.text).toContain('30 nodes for the hot set in cache')
+    expect(MODELS['capacity'].run(100, p).verdict!.neutral).toBe(true)
   })
   it('load-shed: 1,500/s into 1,000/s capacity for 60 s queues 30,000 and waits 30 s; any sustained excess warns', () => {
     const p = { capacity: 1000, timeoutS: 2, seconds: 60 }
@@ -162,6 +178,12 @@ describe('fundamentals models', () => {
     const small = MODELS['load-shed'].run(1010, p)
     expect(small.verdict!.ok).toBe(false)
     expect(small.verdict!.text).toContain('after about 200 s')
+  })
+  it('distinguishes new arrivals from callers at the front of the queue', () => {
+    const p = { capacity: 1000, timeoutS: 2, seconds: 60 }
+    // 2,040 rows wait, but requests finishing now are only 2,040 / 1,034 seconds old.
+    expect(val(MODELS['load-shed'].run(1034, p), 2)).toBe('1,000/s')
+    expect(val(MODELS['load-shed'].run(1035, p), 2)).toBe('0/s')
   })
   it('virtual-list: 10,000 rows x 8 elements = 80,000; virtualized window of 27 rows = 216', () => {
     const o = MODELS['virtual-list'].run(10000, { rowPx: 48, viewportPx: 800, overscan: 5, nodesPerRow: 8, domBudget: 1400 })
@@ -177,13 +199,17 @@ describe('fundamentals models', () => {
     expect(o.verdict!.ok).toBe(false)
     expect(MODELS['layout-thrash'].run(40, { layoutMs: 0.25, frameMs: 16.7 }).verdict!.ok).toBe(true)
   })
-  it('long-task: a 400 ms task splits into 8 pieces of 50 ms; in a worker the tap barely waits', () => {
-    const o = MODELS['long-task'].run(400, { chunkMs: 50, goodInpMs: 200 })
-    expect(val(o, 1)).toBe('8 pieces')
-    expect(val(o, 2)).toBe('50 ms')
-    expect(val(o, 3)).toBe('about 0 ms')
+  it('counts handler and paint even when the worker removes the input delay', () => {
+    const p = { chunkMs: 50, goodInpMs: 200, handlerPaintMs: 80 }
+    const o = MODELS['long-task'].run(400, p)
+    expect(val(o, 0)).toBe('480 ms')
+    expect(val(o, 1)).toBe('8')
+    expect(val(o, 2)).toBe('130 ms')
+    expect(val(o, 3)).toBe('80 ms')
     expect(o.verdict!.ok).toBe(false)
-    expect(MODELS['long-task'].run(150, { chunkMs: 50, goodInpMs: 200 }).verdict!.text).toContain('handler and paint')
+    expect(MODELS['long-task'].run(120, p).verdict!.ok).toBe(true)
+    expect(MODELS['long-task'].run(121, p).verdict!.ok).toBe(false)
+    expect(val(MODELS['long-task'].run(20, p), 2)).toBe('100 ms')
   })
   it('amdahl: 10 s serial + 90 s parallel -> 19 s (5.3×) on 10 cores, 13 s (7.7×) on 30, ceiling 10×', () => {
     const p = { serialS: 10, parallelS: 90 }
@@ -191,7 +217,11 @@ describe('fundamentals models', () => {
     expect(val(ten, 0)).toBe('19 s')
     expect(val(ten, 1)).toBe('5.3×')
     expect(val(ten, 2)).toBe('10×')
-    expect(val(ten, 3)).toBe('53%')
+    expect(val(ten, 3)).toBe('52.6%')
+    expect(MODELS.amdahl.run(8, p).verdict?.ok).toBe(false)
+    expect(MODELS.amdahl.run(9, p).verdict?.ok).toBe(true)
+    expect(MODELS.amdahl.run(11, p).verdict?.ok).toBe(true)
+    expect(MODELS.amdahl.run(12, p).verdict?.ok).toBe(false)
     expect(ten.verdict!.ok).toBe(true)
     const thirty = MODELS.amdahl.run(30, p)
     expect(val(thirty, 0)).toBe('13 s')

@@ -8,14 +8,14 @@
       "nosql"
     ],
     "mechanism": {
-      "title": "How to choose a database from access patterns, step by step",
+      "title": "Work backwards from the slowest screen",
       "steps": [
         "Write down the entities and the five to ten queries the product must serve, with rough rates: “get order by id, 2,000/s”, “list a user’s orders newest first, 500/s”, “monthly revenue by city, once a day”.",
-        "Mark which operations must change several rows atomically (move money, reserve a seat and create a booking). These want ACID transactions across rows or tables, which relational databases give you by default.",
-        "Mark which queries need joins or ad hoc filters you cannot predict yet. SQL handles unknown future queries well because the schema is normalised and the planner can combine tables.",
-        "Estimate data size and write rate. A single well-tuned PostgreSQL or MySQL primary on modern hardware comfortably serves a few terabytes and thousands of writes per second; most products never outgrow that.",
-        "Only if one machine clearly cannot hold the data or absorb the writes, or the access pattern is a pure key lookup at huge scale, consider a NoSQL family: key-value for lookups by id, document for self-contained nested records, wide-column for very high write rates partitioned by key, graph for many-hop relationship queries.",
-        "Validate the choice against the hardest query, not the easiest one, and say what you give up (joins, multi-row transactions, flexible queries) if you pick NoSQL."
+        "Mark edits that must succeed together. For the cinema, group the ticket and reservation in one transaction. Use a constraint or conditional update to stop two concurrent buyers claiming the same seat. A transaction boundary alone doesn’t tell the database which business rules matter.",
+        "List the relationships you need to follow. Support might look up a customer’s orders today and ask for refunds by city tomorrow. SQL joins make it easy to combine records that share a key. Check whether the joins need new indexes as the questions change.",
+        "Estimate retained bytes and peak rates separately. A dataset can fit on disk while a popular row serialises every write. Test with a traffic distribution that includes busy products and repeated customers. Watch the latency of successful checkouts as well as raw throughput.",
+        "Look at the shape of each operation. A document can hold nested product attributes. A key-value store can return a session by ID. A wide-column store can group events by driver. A graph database can answer questions about paths between people.",
+        "Compare the candidate with the system you already run. Supporting two stores means two backup plans and a way to repair missed updates between them. Check the specific guarantees of each product. For example, some document databases support multi-document transactions."
       ]
     },
     "useWhen": [
@@ -23,7 +23,7 @@
       "Huge write-heavy streams read by a known key (sensor readings, chat messages by conversation, activity feeds): a wide-column or key-value store partitioned by that key fits."
     ],
     "avoidWhen": [
-      "Do not pick NoSQL “because it scales” when the data is a few hundred gigabytes and relational; you lose joins and transactions for capacity you do not need.",
+      "A large row count alone doesn’t justify moving. Identify the actual limit on latency, storage or write throughput.",
       "Do not force a relational schema onto highly variable records that are always read whole, such as product attribute bags that differ by category; a document model or a JSONB column is simpler."
     ],
     "tradeoffs": {
@@ -67,46 +67,46 @@
       ]
     },
     "numbers": {
-      "title": "Does one SQL primary fit?",
+      "title": "What happens to those orders during a sale?",
       "assumptions": [
-        "10 million users, 20 orders each per year, 2 KB per order row with indexes",
-        "Peak 3,000 order writes per second during a sale"
+        "The shop receives 3,000 orders per second for 20 minutes.",
+        "Each order takes 2 KB including indexes.",
+        "A test system sustains 2,500 orders per second at the required latency."
       ],
       "steps": [
-        "Orders per year = 10,000,000 × 20 = 200,000,000.",
-        "Storage per year = 200,000,000 × 2 KB = 400,000,000 KB, which is about 400 GB.",
-        "Five years of orders is about 2 TB: large, but within what one primary with replicas can hold on modern SSDs.",
-        "3,000 writes per second is within reach of one tuned primary with batching and good indexes; reads go to replicas and caches."
+        "The sale brings 3,000 × 1,200 seconds = 3.6 million orders. That’s about 7.2 GB of new data.",
+        "The write path falls behind by 500 orders per second. A queue with room for 50,000 would fill in 100 seconds.",
+        "Over the full sale the gap reaches 600,000 orders. Keeping those customers waiting is unlikely to meet the checkout promise."
       ],
-      "result": "A single relational primary plus read replicas fits this workload for years. Shard or move a specific table to NoSQL only when measured growth says one machine will not cope."
+      "result": "Disk space is a poor guide to whether the sale will succeed. Investigate contention and slow statements, then retest before choosing a different store."
     },
     "india": {
-      "title": "A kirana-ordering app’s catalogue and orders",
-      "label": "Illustrative estimate",
-      "body": "Imagine a quick-commerce app in Bengaluru. Orders, payments and stock reservations live in PostgreSQL, because confirming an order must atomically decrement stock in one dark store and create the order; a partial write would sell items that are not on the shelf. Product details, though, vary wildly by category: atta has weight and brand, a phone charger has wattage and connector type. Those attribute bags are stored as a JSON document per product, either in a document store or in a JSONB column, and served through a cache. The live delivery-partner location stream, many small writes per second keyed by rider id, goes to a key-value or wide-column store with a short retention. Three stores, each chosen by its access pattern, not by fashion."
+      "title": "The flour and the charger",
+      "label": "Illustrative example",
+      "body": "A neighbourhood shop in Bengaluru sells flour by weight and chargers by connector type. Which details must every product share? Keep the product ID and price in checked columns. Store the changing descriptions with each product. At checkout, reserve stock and create the order together. Try stopping the server after it reserves the last charger. Recovery should leave either a complete order or a charger someone else can buy."
     },
     "pitfalls": [
       {
-        "trap": "“I’ll use MongoDB because it scales better.”",
-        "say": "“Orders need multi-row transactions and joins, and two terabytes fits one PostgreSQL primary with replicas, so I’d start relational and move only the location stream to a key-value store.”"
+        "trap": "Picking a store from its headline throughput.",
+        "say": "Measure a complete checkout transaction with the intended indexes. Run a refund report alongside it."
       },
       {
-        "trap": "Naming a database before listing the queries.",
-        "say": "“Let me list the access patterns and rates first, then pick a store per pattern.”"
+        "trap": "Adding a second store without deciding who owns the order.",
+        "say": "Keep an authoritative order record. Document how to rebuild any searchable or cached copies from it."
       }
     ],
     "takeaways": [
-      "Choose by access pattern, invariants and size, not by brand.",
-      "One relational primary with replicas covers far more scale than most designs need.",
-      "NoSQL trades joins and multi-row transactions for partitioned scale; say that trade out loud.",
-      "Mixed workloads often deserve two or three stores, each with a clear job."
+      "Start with the operations and the rules they must preserve.",
+      "Compare storage and write capacity separately.",
+      "Check the transaction and query support of the specific product.",
+      "A second store needs a recovery plan."
     ],
     "extraQuestions": [
       {
         "id": "t21-d1",
         "type": "multiple_choice",
         "concept": "choose",
-        "prompt": "An app stores 400 GB per year of orders that need multi-row transactions at 3,000 writes/s. What is the best starting choice?",
+        "prompt": "The shop needs multi-row transactions and stores 400 GB a year. A test primary handles peak writes with spare capacity. Where would you start if reports now compete with checkout?",
         "choices": [
           {
             "id": "a",
@@ -128,10 +128,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The data is relational, needs transactions, and fits a single tuned primary for years; replicas handle reads."
+        "explanation": "Keep the transactions on the primary. A replica can take reports that tolerate replication delay. Test the reports and monitor that delay."
       }
     ],
-    "diagram": "access patterns --> need multi-row ACID or joins? --yes--> SQL (+ replicas, cache)\n                         |\n                         no --> lookup by key? -> key-value\n                                nested record? -> document\n                                huge writes by key? -> wide-column\n                                many hops? -> graph"
+    "diagram": "Seat B4 and ticket in one transaction\nCommit → sold seat and a ticket\nRoll back → free seat and no ticket\nShuttle → look up the last position by bus ID"
   },
   "22": {
     "teaches": [
@@ -142,14 +142,14 @@
       "partition-key"
     ],
     "mechanism": {
-      "title": "Query-first modelling in a partitioned NoSQL store",
+      "title": "Design the key from a request you can write down",
       "steps": [
         "List every query with its filter and sort, for example “messages in conversation C, newest first, 50 at a time”.",
-        "Choose the partition key from the equality filter of the main query (conversation_id). All rows with the same partition key live together on one node, so the query reads one partition.",
-        "Choose the sort (clustering) key from the ordering you need (message timestamp or a time-ordered id). Inside the partition rows are stored sorted, so “newest 50” is a contiguous range read.",
-        "For each extra query with a different filter, create another table or a secondary index keyed for that query, and write to both. Duplicating data is normal; joins at read time are not available or are expensive.",
-        "Check partition size and heat: a single partition should stay well below the store’s comfortable limit (tens to low hundreds of megabytes in Cassandra guidance) and should not take a large share of all traffic.",
-        "If one key is too big or too hot, add a bucket to the key, such as (conversation_id, month) or (item_id, shard 0–9), and read the buckets you need."
+        "The conversation ID is known before the read. It makes a useful partition key. All records for that key belong to one logical partition. Replication can place copies on several machines, so one partition doesn’t imply only one physical copy.",
+        "Use descending message time followed by a unique ID for clustering. A request for the first 50 can read one contiguous slice in an active bucket. Keep both fields in the paging cursor so messages with the same timestamp are neither skipped nor repeated.",
+        "A moderation screen may ask for one person’s comments across every group. That query knows the author before it knows the chat. Consider another table keyed by author or an index suited to this read. Budget for the additional writes and a way to repair missing copies.",
+        "Check byte size and request rate independently. A quiet group with years of history can be large. A newly created live event can be tiny and still attract more requests than a single set of replicas can handle.",
+        "For size, group rows into time buckets and search from the newest bucket backwards. For traffic, use several active buckets when necessary. That splits today’s writes, but a read now has to merge the latest messages across those buckets."
       ]
     },
     "useWhen": [
@@ -169,10 +169,10 @@
       ],
       "rows": [
         [
-          "High-cardinality partition key",
+          "Many distinct partition keys",
           "user_id",
-          "Even spread, one-partition reads per user",
-          "Queries across users need another table"
+          "Can spread ordinary users across nodes",
+          "One busy user can still dominate a partition"
         ],
         [
           "Low-cardinality partition key",
@@ -195,24 +195,23 @@
       ]
     },
     "numbers": {
-      "title": "Sizing a chat partition",
+      "title": "Fifty messages across a month boundary",
       "assumptions": [
-        "Average message row 300 bytes",
-        "A busy group sends 2,000 messages a day",
-        "Target partition under 100 MB"
+        "The newest bucket has 12 messages, the previous one has 26, and the one before that has 80.",
+        "The first page needs 50 messages in descending time order.",
+        "Each non-empty bucket is known, and each request fetches at most the number still needed."
       ],
       "steps": [
-        "Bytes per day = 2,000 × 300 = 600,000 bytes, about 0.6 MB.",
-        "Days to reach 100 MB = 100 ÷ 0.6 ≈ 167 days.",
-        "A conversation-only partition key would cross the target in under six months for busy groups and keep growing.",
-        "Bucketing by month, (conversation_id, month), caps a busy partition at about 0.6 × 31 ≈ 18.6 MB."
+        "Read 12 messages from the current month. You need 38 more.",
+        "Ask the previous bucket for up to 38. It returns 26, bringing the total to 38.",
+        "Ask the oldest bucket for 12 and stop. Save its month, timestamp and message ID in the cursor."
       ],
-      "result": "Partition by conversation and month: newest-first reads touch one or two buckets, and no partition grows without bound."
+      "result": "The first page needed three partition reads. The next one can start inside the oldest bucket you reached, without reading the two newer buckets again."
     },
     "india": {
-      "title": "Modelling a payments-history screen",
-      "label": "Illustrative estimate",
-      "body": "Suppose a UPI app shows “your transactions, newest first” and also lets support staff look up a transaction by its reference number. A NoSQL design would keep two tables: transactions_by_user with partition key user_id plus month and sort key timestamp descending, and transactions_by_ref with partition key reference_number. Each payment writes both rows. A user scrolling history reads one or two partitions; a support lookup reads exactly one row. Monthly buckets matter because a heavy merchant account can receive thousands of payments a day, which would make a single user_id partition grow without limit. The ledger of record still lives in a transactional store; this table is the read model."
+      "title": "Two ways to find the same payment",
+      "label": "Illustrative example",
+      "body": "Ravi scrolls through his June payments. Support has only a reference from his receipt. Design a fast lookup for each. One view groups payments by account and month, ordered by time and ID. Another maps a reference to a payment. Both come from the ledger. If the receipt lookup works before June’s list catches up, tell Ravi the list is refreshing and check the ledger before starting a second payment."
     },
     "pitfalls": [
       {
@@ -220,22 +219,22 @@
         "say": "“I design one table per query: messages_by_conversation keyed by (conversation_id, month) with a time-ordered sort key.”"
       },
       {
-        "trap": "Picking a low-cardinality partition key like country or status.",
-        "say": "“I’d use a high-cardinality key such as user_id and add a bucket if one key gets hot.”"
+        "trap": "Assuming every group with many possible keys gets even traffic.",
+        "say": "Check the busiest key in a peak minute. Choose time buckets for size and multiple active partitions if writes still concentrate on one group."
       }
     ],
     "takeaways": [
-      "List queries first; the schema follows the queries.",
-      "Partition key spreads data and decides which node answers; sort key orders rows inside it.",
-      "Duplicate data per query instead of joining at read time.",
-      "Bucket keys that grow without limit or get hot."
+      "The partition key groups messages the reader needs together.",
+      "A sort key puts the next page in reach.",
+      "A copied view trades extra writes for cheaper reads.",
+      "Time buckets limit growth. A busy current bucket may still need attention."
     ],
     "extraQuestions": [
       {
         "id": "t22-d1",
         "type": "multiple_choice",
         "concept": "partition-key",
-        "prompt": "A busy chat group writes 0.6 MB per day into a partition keyed only by conversation_id. What is the standard fix?",
+        "prompt": "A group adds 0.6 MB daily to its history. How could you stop one partition growing for years?",
         "choices": [
           {
             "id": "a",
@@ -257,10 +256,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Bucketing by month caps partition size (about 18.6 MB per month here) while newest-first reads still touch only one or two partitions."
+        "explanation": "Include a time bucket in the partition key. A 31-day month adds about 18.6 MB here. The reader needs to know how to continue into earlier months."
       }
     ],
-    "diagram": "partition key (conversation_id, month) -> one node\n  sort key: message_ts DESC\n  [m_500][m_499][m_498] ... read newest 50 = one contiguous slice"
+    "diagram": "Partition = chat 7 and June\nNewest first by time and ID\n09:15 #45 → 09:15 #44 → 09:13 #43\nNeed more? Continue in May."
   },
   "23": {
     "teaches": [
@@ -270,13 +269,13 @@
       "btree"
     ],
     "mechanism": {
-      "title": "What a B-tree lookup and an LSM write actually do",
+      "title": "From an order ID to a page on disk",
       "steps": [
         "B-tree read: start at the root page, compare the key with the separators, follow one child pointer per level, and land on the leaf page holding the key or a pointer to the row.",
-        "With pages holding a few hundred keys each, three or four levels cover hundreds of millions of rows, and the top levels stay in RAM, so a lookup costs about one or two disk reads.",
-        "B-tree write: find the leaf, update it in place, and split the page if it is full; every extra index on the table repeats this work for the same insert.",
+        "A tree can be wide and shallow because a page holds many keys. The number of child pointers per internal page is its fan-out. Page size, key width and how full the pages are all affect depth. Use a full tree as an estimate and inspect the actual index before promising a latency.",
+        "To insert into a B-tree, locate the leaf for the new key. If the page is full it may split, which can also change the parent page. Every additional index covering the new row needs its own entry. A partial index has a condition that decides which rows it includes.",
         "LSM write: append to a write-ahead log for durability, insert into an in-memory sorted table (memtable), and acknowledge. When the memtable fills, flush it as an immutable sorted file (SSTable).",
-        "LSM read: check the memtable, then SSTables newest first; Bloom filters skip files that cannot contain the key, but a miss may still touch several files.",
+        "To read a key, check recent changes and any sorted files whose ranges could include it. A Bloom filter can rule out many files quickly. If the filter says a key may be present, you still need to check. A deleted key can leave a marker that hides an older value.",
         "LSM compaction runs in the background, merging SSTables and dropping overwritten or deleted values; it costs extra disk I/O (write amplification) and can cause latency spikes if it falls behind."
       ]
     },
@@ -285,7 +284,7 @@
       "LSM: write-heavy workloads such as event logs, metrics and messaging, as in Cassandra, RocksDB and ScyllaDB."
     ],
     "avoidWhen": [
-      "Do not add an index for every column “just in case”; each one slows every insert and update and uses storage and memory.",
+      "Avoid adding indexes just because a column exists. Check which queries actually benefit and how insert throughput changes.",
       "Do not choose an LSM store for a read-mostly workload with many point reads of cold keys unless you have measured read amplification."
     ],
     "tradeoffs": {
@@ -318,46 +317,46 @@
       ]
     },
     "numbers": {
-      "title": "How few levels a B-tree needs",
+      "title": "How much does a second index cost in space?",
       "assumptions": [
-        "Fan-out of 200 keys per page",
-        "500 million rows"
+        "There are 500 million orders.",
+        "The new index needs an estimated 32 bytes per entry, including its row reference.",
+        "Assume leaves are 80% full and only count leaf storage."
       ],
       "steps": [
-        "One level covers 200 keys; two levels cover 200 × 200 = 40,000.",
-        "Three levels cover 40,000 × 200 = 8,000,000.",
-        "Four levels cover 8,000,000 × 200 = 1,600,000,000, which is more than 500 million.",
-        "So any row is at most four page reads away, and with the root and second level cached, about two reads from disk."
+        "At full packing, 500 million × 32 bytes = 16 GB.",
+        "Allowing for free space, 16 ÷ 0.8 = 20 GB of leaf pages on one copy.",
+        "A primary and two replicas would together store about 60 GB of leaves for this new index alone."
       ],
-      "result": "A B-tree over half a billion rows is only four levels deep, which is why an indexed lookup takes milliseconds while a full scan of 500 million rows takes minutes."
+      "result": "Add space for internal pages, logging and temporary work during the build. Compare that cost with the number of report reads the index saves."
     },
     "india": {
-      "title": "Searching orders by phone number",
-      "label": "Illustrative estimate",
-      "body": "A food-delivery app’s support tool lets agents in a Hyderabad support centre find orders by customer phone number and date. Without an index, PostgreSQL scans the whole orders table, perhaps hundreds of millions of rows, for each lookup. A composite index on (phone, created_at) lets the planner jump to that phone’s entries and read them already sorted by date. The leftmost-prefix rule matters: the same index helps “phone = X” and “phone = X and created_at > Y” but not “created_at > Y” alone. The cost is that every new order now writes one more index entry, so the team adds this index and drops two unused ones rather than piling on more."
+      "title": "A support call in Hyderabad",
+      "label": "Illustrative query",
+      "body": "An agent has a customer’s phone number and wants the last few orders. A B-tree on (phone, created_at) lets the database find one phone’s entries and walk them in time order. The operations team wants all orders since midnight, across every phone number. That request has no leading phone filter. Check its plan separately before assuming the support index will speed it up too."
     },
     "pitfalls": [
       {
-        "trap": "“Indexes make everything faster.”",
-        "say": "“Indexes speed the reads they match and slow every write; I’d add a composite index on (user_id, created_at) for the feed query and nothing else until I see slow queries.”"
+        "trap": "Testing only the query that motivated the index.",
+        "say": "Measure order creation too. An index used once a week may cost more than it saves."
       },
       {
-        "trap": "Expecting an index on (a, b) to help a query filtering only on b.",
-        "say": "“Composite indexes follow the leftmost prefix, so a filter on b alone needs its own index or a different column order.”"
+        "trap": "Treating the first column rule as an absolute prohibition.",
+        "say": "Leading columns usually make the scan narrower. Some engines can skip between groups. Check the plan for the actual data."
       }
     ],
     "takeaways": [
-      "B-trees give a few-level lookup path and are the default for OLTP.",
-      "LSM-trees turn writes into sequential appends and pay later in compaction and read amplification.",
-      "Composite indexes follow the leftmost-prefix rule.",
-      "Every index is a tax on writes; index for the queries you actually run."
+      "Pick a key order that groups the rows you need.",
+      "Count index pages separately from disk reads.",
+      "Every extra entry adds work to inserts.",
+      "LSM-trees pay for background merges and can check several files on a read."
     ],
     "extraQuestions": [
       {
         "id": "t23-d1",
         "type": "multiple_choice",
         "concept": "btree",
-        "prompt": "With 200 keys per page, how many B-tree levels are needed to index 500 million rows?",
+        "prompt": "A full tree fits 200 entries in a leaf and has 200 children per internal page. How many levels cover 500 million entries?",
         "choices": [
           {
             "id": "a",
@@ -379,10 +378,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "200 keys a page gives 200, 40,000, 8 million and 1.6 billion entries for one to four levels, so 500 million needs four. Two levels hold only 40,000, nine would need a far smaller fan-out, and 500 levels would be a list, not a tree."
+        "explanation": "Three levels cover 8 million entries. A fourth level reaches 1.6 billion. A real tree may have partially filled pages."
       }
     ],
-    "diagram": "B-tree:  [root] -> [internal] -> [leaf: keys + row pointers]   (3-4 levels)\nLSM:     write -> WAL + memtable -> flush -> SSTable L0 -> compaction -> L1, L2 ..."
+    "diagram": "Index ordered by city, then newest first\nRoot → branch for Pune → newest Pune order\nRead ten entries and stop."
   },
   "24": {
     "teaches": [
@@ -391,14 +390,14 @@
       "denormalise-process"
     ],
     "mechanism": {
-      "title": "From normalised tables to a denormalised read model",
+      "title": "Decide which edits should change which screens",
       "steps": [
-        "Normalise first: each fact lives in one place. Orders reference customers by customer_id; the customer’s name lives only in the customers table.",
-        "Reads assemble data with joins. This keeps writes simple and consistent: changing a name is one update.",
-        "Measure: if a hot read joins five tables thousands of times per second and is slow even with indexes, consider denormalising that one read path.",
+        "Start with the meaning of a field. A saved address belongs to a customer. A shipping destination belongs to a particular order. They can contain identical text without representing the same fact. Write the meaning down alongside the field name.",
+        "Keep the current customer name on the customer record. An order stores the customer ID. To show the current name, match those IDs in a join. A rename takes one write and the next query can fetch the new value without a background repair.",
+        "Time the list query with production-sized tables. Inspect its plan and check the indexes on the joining columns. A scan, a network round trip per order or an unnecessary sort may be responsible. Removing a join helps only if it’s a meaningful part of the cost.",
         "Denormalise by copying the fields the read needs onto the row it reads, or by building a separate read table, for example an order_summary row that includes the customer name and the restaurant name.",
-        "Decide how copies are kept in step: in the same transaction, by an event or change-data-capture consumer, or by accepting that historical copies are deliberately frozen (the address at the time of the order).",
-        "Document which copy is the source of truth, and add a repair job or check for drift."
+        "For live fields, update a small number of copies in one transaction if that stays cheap. For a large list, a background consumer can read change events and refresh summaries. Give it a version to check before applying an update that arrived late.",
+        "Document which record owns a current value. Track the age of the oldest unprocessed update. Make sure a repair job can rebuild the display table without changing historical receipts."
       ]
     },
     "useWhen": [
@@ -430,10 +429,10 @@
           "Copies drift if a sync fails"
         ],
         [
-          "Snapshot (frozen copy)",
-          "One-row reads",
-          "Written once",
-          "Correct by design for historical facts"
+          "Purchase snapshot",
+          "Read the recorded value",
+          "Write at purchase",
+          "A later correction needs an explicit history policy"
         ]
       ]
     },
@@ -453,32 +452,31 @@
       "result": "Copy fields that are snapshots or rarely change; look up fields that change and must be current."
     },
     "india": {
-      "title": "Delivery address on an order",
-      "label": "Illustrative estimate",
-      "body": "When someone in Pune orders food, the app copies the delivery address, item names and prices onto the order. This is deliberate denormalisation: if the customer later edits their saved address or the restaurant changes a price, the old order must still show what was actually delivered and charged, which also matters for GST invoices. Meanwhile the customer profile itself stays normalised, so editing the saved address is a single update. The order-history screen reads one denormalised row per order instead of joining orders, items, restaurants and addresses for every scroll."
+      "title": "Which orders change when a café rebrands?",
+      "label": "Illustrative design",
+      "body": "A Pune café changes its name. The restaurant directory should show the new name. A receipt from last week should still say what the shop called itself then. The search index also needs the new name, but a few seconds of delay are fine. That gives you three different jobs for similar text. Edit the café record, refresh the search index and leave the receipt alone."
     },
     "pitfalls": [
       {
-        "trap": "“Denormalisation is always faster, so I’ll denormalise everything.”",
-        "say": "“I’ll keep the core normalised and add a denormalised order-history read model fed by events, because that list is read hundreds of times per order written.”"
+        "trap": "Copying six fields to fix a single slow join.",
+        "say": "Measure the original query and a version with only the needed name in the summary. Compare the time and storage cost."
       },
       {
-        "trap": "Forgetting how copies stay in sync.",
-        "say": "“The read model is updated by a CDC consumer; if it lags, the source of truth is still the orders table.”"
+        "trap": "Treating a background update as guaranteed delivery.",
+        "say": "Keep a version, a lag metric and a repair path from the authoritative record."
       }
     ],
     "takeaways": [
-      "Normalise for correct writes; denormalise specific hot reads.",
-      "Snapshots of historical facts are the safest denormalisation.",
-      "Every copied field needs a sync plan and a source of truth.",
-      "Measure before denormalising."
+      "Keep a current value in one authoritative place.",
+      "Copy fields for a measured read problem and decide how to repair the copies.",
+      "A historical snapshot should survive unrelated edits."
     ],
     "extraQuestions": [
       {
         "id": "t24-d1",
         "type": "multiple_choice",
         "concept": "denormalise",
-        "prompt": "Why is copying the delivery address onto each order a sensible denormalisation?",
+        "prompt": "Why save a delivery address on a completed order if the profile already has an address?",
         "choices": [
           {
             "id": "a",
@@ -500,10 +498,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "It is a snapshot of a historical fact: the parcel went to that address even if the profile changes later, so it never needs syncing. SQL joins those tables fine, editing a saved address is unaffected, and customers still need their own table."
+        "explanation": "The shipment has a destination that stays fixed when the customer moves. The profile describes where to send a future parcel."
       }
     ],
-    "diagram": "normalised:   orders(customer_id) --join--> customers(name)\ndenormalised: order_summary(customer_name_at_order, restaurant_name, total)"
+    "diagram": "Current profile → edited address in Kochi\nOrder history → saved delivery address in Pune\nThe new address applies to future orders."
   },
   "25": {
     "teaches": [
@@ -513,14 +511,14 @@
       "transaction-flow"
     ],
     "mechanism": {
-      "title": "What happens inside a transaction from BEGIN to COMMIT",
+      "title": "What happens between BEGIN and the reply?",
       "steps": [
-        "BEGIN: the database gives the transaction a snapshot or start point and starts tracking its changes.",
-        "Each statement takes the locks or version checks it needs and writes its changes to pages in memory, recording them in the write-ahead log (WAL).",
-        "Constraints (foreign keys, unique, check) are verified; a violation aborts the statement or the whole transaction.",
-        "COMMIT: the database writes a commit record to the WAL and flushes the log to durable storage (fsync) before telling the client “committed”. That flush is what durability means.",
-        "If the process crashes before the commit record is durable, recovery replays the log and discards the incomplete transaction, so none of its changes survive. That is atomicity.",
-        "Data pages are written to disk later by checkpoints; the log is enough to rebuild them after a crash."
+        "BEGIN starts a transaction. The database tracks work that belongs to it. The isolation level determines when your reads get a view of the data and what they can see if other transactions commit while you’re working.",
+        "To move points, take the locks or perform the version checks needed to protect the balances. Having all transfers lock accounts in the same order reduces the risk of two transfers waiting for each other. Check the available points while that protection is in place.",
+        "A constraint can reject a negative balance or a duplicate operation ID. It won’t infer that a transfer should conserve the total. Make the two edits from the same amount and roll back if a check fails or an expected account wasn’t updated.",
+        "In a typical synchronous local commit, the database records the changes and the decision to commit in the write-ahead log. It waits for a durable log flush before replying. Other configurations can trade some crash protection for a quicker reply. Check the setting behind the promise.",
+        "A crash can interrupt an unfinished transfer or lose the reply to a completed one. On recovery, the database uses durable records to determine which transactions committed. The caller may have to check an operation ID to tell these outcomes apart.",
+        "Data pages can reach disk separately. A checkpoint limits how much of the log needs to be scanned during recovery. The log records needed to redo a page change have to reach durable storage before that changed page is written out."
       ]
     },
     "useWhen": [
@@ -550,8 +548,8 @@
         ],
         [
           "Isolation",
-          "Concurrent transactions do not see each other’s partial work",
-          "Locks or MVCC snapshots"
+          "Concurrent results follow the selected level",
+          "Locks, snapshots and conflict checks"
         ],
         [
           "Durability",
@@ -561,46 +559,46 @@
       ]
     },
     "numbers": {
-      "title": "Why commit latency is about the log flush",
+      "title": "What if fifty transfers share one log flush?",
       "assumptions": [
-        "SSD fsync takes about 0.1–1 ms",
-        "Group commit batches 50 transactions per flush",
-        "Flush time 1 ms"
+        "Each log flush takes 1 ms in this example.",
+        "The log can flush one group at a time.",
+        "Ignore all other work and assume each group is full."
       ],
       "steps": [
-        "Without batching, one flush per commit at 1 ms allows about 1,000 commits per second per log.",
-        "With group commit, 50 transactions share each flush, so throughput rises to about 50 × 1,000 = 50,000 commits per second at the same flush rate.",
-        "Each transaction still waits about 1 ms for its flush, so latency stays similar while throughput rises."
+        "There are 1,000 milliseconds in a second, so at most 1,000 flushes fit.",
+        "With a separate flush per transaction that allows 1,000 commits per second.",
+        "With fifty commits sharing a flush the same log could cover 50,000 commits per second. Each individual transfer still waits for its group."
       ],
-      "result": "Durability is paid for at commit time with a log flush; databases batch commits to keep throughput high."
+      "result": "You increased potential throughput. A player’s own transfer can still wait a millisecond or longer, including any wait to join a group."
     },
     "india": {
-      "title": "A UPI transfer between two bank accounts",
-      "label": "Illustrative estimate",
-      "body": "Inside one bank, moving ₹500 from savings to a recurring deposit is a classic local transaction: debit one row, credit another, insert a ledger entry, commit. If the server crashes in the middle, the WAL ensures that either all three changes survive or none do, so money is never created or lost. A UPI payment between two different banks is different: no single database transaction spans both banks. NPCI’s switch coordinates request and response messages, each bank commits its own side locally, and reversals and reconciliation handle failures. Knowing where a local ACID transaction ends is the key interview point."
+      "title": "Points arrive but the notification doesn’t",
+      "label": "Illustrative design",
+      "body": "A Bengaluru quiz league moves 50 points between two players and sends each a notification. Keep the account changes and a row describing the pending notification in one transaction. A worker reads that row and sends the messages later. If a notification service is slow, a successful transfer still stands. Give each notification a stable ID so retrying the send doesn’t announce a second transfer."
     },
     "pitfalls": [
       {
-        "trap": "Saying ACID “C” means the same as CAP “C”.",
-        "say": "“ACID consistency means invariants hold after each transaction; CAP consistency means every read sees the latest write across replicas.”"
+        "trap": "Assuming a transaction enforces a rule nobody wrote down.",
+        "say": "State what must be true at commit. Use constraints and a transaction that preserves the rule even when another player acts at the same time."
       },
       {
-        "trap": "Calling a payment gateway inside an open transaction.",
-        "say": "“I commit a pending payment row, call the gateway outside the transaction, then update the row with the result.”"
+        "trap": "Waiting on an external service while holding row locks.",
+        "say": "Save a pending operation, commit and let a separate worker handle the external call with a retry plan."
       }
     ],
     "takeaways": [
-      "Atomicity and durability both come from the write-ahead log.",
-      "The client is told “committed” only after the log is durable.",
-      "ACID consistency is about invariants, not replicas.",
-      "Keep transactions short and local; use sagas or outboxes across services."
+      "Atomicity keeps a change together.",
+      "Consistency depends on the rules you enforce.",
+      "Isolation governs concurrent work.",
+      "Durability protects committed changes from the failures the database promises to survive."
     ],
     "extraQuestions": [
       {
         "id": "t25-d1",
         "type": "multiple_choice",
         "concept": "durability",
-        "prompt": "When may a database safely tell a client that a transaction is committed?",
+        "prompt": "A database uses a write-ahead log and promises a synchronous local commit. When can it first confirm success?",
         "choices": [
           {
             "id": "a",
@@ -622,10 +620,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Durability means the commit record is on disk before acknowledging; data pages can be rebuilt from the log."
+        "explanation": "Once the changes and commit record are durable in the log, the database can redo the updates during recovery. It needn’t wait for a checkpoint."
       }
     ],
-    "diagram": "BEGIN -> writes in memory + WAL records -> constraints ok? -> COMMIT record -> fsync WAL -> ack client\n crash before fsync: replay log, discard   |   crash after fsync: replay log, keep"
+    "diagram": "Start     A 100   B 50    Total 150\nMove 50   A 50    B 100   Total 150\nCommit → keep both edits\nRollback → restore both starting balances"
   },
   "26": {
     "teaches": [
@@ -634,14 +632,14 @@
       "default-level"
     ],
     "mechanism": {
-      "title": "The anomalies each isolation level allows",
+      "title": "Four ways concurrent work can surprise you",
       "steps": [
         "Dirty read: transaction B reads a row that A has changed but not committed. Read Committed prevents this by only showing committed data.",
         "Non-repeatable read: A reads a row twice and sees two different committed values because B updated it in between. Repeatable Read (or Snapshot Isolation) gives A one consistent snapshot for the whole transaction.",
-        "Phantom: A runs “count bookings for room 7 tonight” twice and sees a new row the second time. Serializable prevents phantoms; snapshot isolation hides them from reads but does not prevent the conflicting write.",
-        "Write skew: two transactions each read the same set, each decide a change is safe, and write different rows. Both commit and together break an invariant. Snapshot isolation allows this; Serializable (in PostgreSQL, Serializable Snapshot Isolation) detects it and aborts one.",
-        "Defaults differ: PostgreSQL and Oracle default to Read Committed; MySQL InnoDB defaults to Repeatable Read.",
-        "Fixes without full Serializable: lock the rows you read with SELECT … FOR UPDATE, add a unique constraint that encodes the invariant, or materialise the conflict as a row both transactions must update."
+        "A phantom is a change in the set of rows matching a query. For example, the second count of bookings for a room includes a reservation that arrived after the first count. Ordinary queries in PostgreSQL Repeatable Read keep the same snapshot, so they won’t see that new booking midway through.",
+        "Write skew involves a decision as well as a read. Two transactions check the same condition. Each writes a different row. Both commits together would be impossible if the second operator had checked after the first had left. PostgreSQL Serializable detects dangerous patterns of dependencies and can reject a transaction.",
+        "Check the effective isolation level for the session. In PostgreSQL, Read Uncommitted behaves like Read Committed. This is one reason a table of textbook isolation levels can be misleading when you’re trying to reproduce a real error.",
+        "If a rule fits a unique constraint, let the database enforce it. For a rota you could have every change lock one shared shift record before checking who remains. Locking only a row that happens to exist today won’t necessarily stop a conflicting insert."
       ]
     },
     "useWhen": [
@@ -654,15 +652,15 @@
     ],
     "tradeoffs": {
       "columns": [
-        "Level",
+        "PostgreSQL level",
         "Dirty read",
-        "Non-repeatable read",
-        "Phantom / write skew"
+        "Different value on reread",
+        "Write skew"
       ],
       "rows": [
         [
           "Read Uncommitted",
-          "Possible",
+          "Prevented",
           "Possible",
           "Possible"
         ],
@@ -673,10 +671,10 @@
           "Possible"
         ],
         [
-          "Repeatable Read / Snapshot",
+          "Repeatable Read",
           "Prevented",
           "Prevented",
-          "Write skew possible"
+          "Possible"
         ],
         [
           "Serializable",
@@ -687,23 +685,23 @@
       ]
     },
     "numbers": {
-      "title": "How often a check-then-insert race bites",
+      "title": "How likely is another booking during the check?",
       "assumptions": [
-        "A popular slot gets 20 booking attempts per second",
-        "Each check-then-insert takes 50 ms between the read and the commit"
+        "One slot receives 20 attempts per second on average.",
+        "A check and insert are separated by 50 ms.",
+        "For this estimate, assume independent arrivals at a steady rate, a Poisson model."
       ],
       "steps": [
-        "In any 50 ms window, the expected number of attempts is 20 × 0.05 = 1.",
-        "So overlapping attempts on the same slot are routine rather than rare: under an expected one arrival per window, the chance of at least one other attempt is about 63% (1 minus e to the power −1).",
-        "Under Read Committed both see “slot free” and both insert, creating a double booking.",
-        "A unique constraint on (slot_id) makes the second insert fail cleanly, at almost no cost."
+        "In 0.05 seconds you expect 20 × 0.05 = one additional arrival on average.",
+        "Under this model the chance of zero arrivals is e to the power of −1, about 37%.",
+        "That leaves roughly a 63% chance of at least one more attempt in the gap."
       ],
-      "result": "At realistic contention the race is not theoretical; encode the invariant in a constraint or lock, not in a read followed by a write."
+      "result": "An overlap is an opportunity for a race. It doesn’t tell you the chance of a duplicate booking. A unique constraint on the slot can still reject a second reservation."
     },
     "india": {
-      "title": "Tatkal train booking",
-      "label": "Illustrative estimate",
-      "body": "When Tatkal booking opens on IRCTC at 10:00, very many people try to book the same berths within seconds. A naive design reads 'berths available = 3', then inserts a booking, and with Read Committed two sessions can both see 3 available and both book the last berth. Any correct design must make the decrement and the booking atomic: for example, UPDATE inventory SET available = available − 1 WHERE train_id = ? AND available > 0, then check that exactly one row changed before creating the booking. This is a conditional write rather than a read followed by a write, so concurrent attempts serialise on that one row. We are describing the general technique, not IRCTC's internal implementation."
+      "title": "The last berth on a train",
+      "label": "Illustrative design",
+      "body": "Imagine two travellers requesting the last berth. Both screens showed one remaining. In the booking transaction, subtract one only if the remaining count is positive. Check the number of rows that changed. If it’s zero, tell the second traveller the berth has gone. If it’s one, save the reservation in the same transaction. A failed reservation must roll back the decrement too."
     },
     "pitfalls": [
       {
@@ -716,17 +714,17 @@
       }
     ],
     "takeaways": [
-      "Know the four anomalies and which level prevents each.",
-      "PostgreSQL defaults to Read Committed, MySQL InnoDB to Repeatable Read.",
-      "Write skew survives snapshot isolation; use Serializable, locks or constraints.",
-      "Prefer conditional writes and unique constraints for booking invariants."
+      "Read Committed hides unfinished edits from other transactions.",
+      "A stable snapshot can still allow write skew.",
+      "A constraint can protect a simple rule even when callers race.",
+      "After a serialisation failure, recheck the whole decision."
     ],
     "extraQuestions": [
       {
         "id": "t26-d1",
         "type": "multiple_choice",
         "concept": "write-skew",
-        "prompt": "Two doctors each check “at least one other doctor is on call” and both go off call. Which anomaly is this?",
+        "prompt": "Two changes read the same set of rows and write different ones. Together they break a rule that either change alone would preserve. What is this called?",
         "choices": [
           {
             "id": "a",
@@ -748,10 +746,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Both read the same set and wrote different rows; snapshot isolation allows it, Serializable or locking prevents it."
+        "explanation": "Write skew can happen without either transaction reading uncommitted work. Check the set each decision relied on."
       }
     ],
-    "diagram": "T1: read on_call=2 ----- set Alice off ----- commit\nT2:   read on_call=2 ----- set Bob off ----- commit\nresult: on_call=0  (write skew under snapshot isolation)"
+    "diagram": "Anu sees Dev on duty → Anu clocks out\nDev sees Anu on duty → Dev clocks out\nIf both commit, nobody remains on duty.\nOne shared check must protect the last shift."
   },
   "27": {
     "teaches": [
@@ -761,13 +759,13 @@
       "base-flow"
     ],
     "mechanism": {
-      "title": "How an eventually consistent write spreads and conflicts are settled",
+      "title": "What happens to a write during a network delay?",
       "steps": [
         "The client writes to one replica (or a few), which accepts the write and acknowledges without waiting for every other replica.",
-        "The change is shipped to the other replicas asynchronously through a replication log, hinted handoff or gossip.",
-        "Until it arrives, readers of other replicas see the old value. With no new writes, all replicas converge to the same value: that is eventual consistency.",
-        "If two replicas accept different writes to the same key concurrently, the system must resolve the conflict: last-writer-wins by timestamp, keep both versions (siblings) for the app to merge, or use a data type that merges automatically (a CRDT such as a counter or set).",
-        "Background repair (read repair and anti-entropy with Merkle trees) finds replicas that missed updates and fixes them.",
+        "The writer sends changes to other replicas in the background. Some systems stream a log of updates. Others exchange versions or keep a reminder to deliver an update when a machine comes back. During a disconnection the window of disagreement can grow far beyond its usual length.",
+        "Until the update arrives, a request sent to an older replica may show the old answer. Even a user who just saw 101 could see 100 on the next refresh if a different replica answers. Preserving a user’s own view takes an additional rule.",
+        "For conflicting edits, a merge rule can choose one version, preserve both copies for the user, or combine the changes. A conflict-free replicated data type (CRDT) comes with rules that allow independent updates to converge. One example is a counter that tracks each region’s contribution separately.",
+        "For a counter that only grows, take the greatest value reported by each region. Suppose you receive 7, then a delayed 5 from the same region. Keep 7. A repeated report of 7 leaves the answer unchanged too. A counter that also decreases needs a different design.",
         "The application designs around the window: show the user their own write from local state, make actions idempotent, and avoid invariants that need a global view at write time."
       ]
     },
@@ -811,43 +809,44 @@
     "numbers": {
       "title": "How stale can a read be?",
       "assumptions": [
-        "Replication lag averages 200 ms, and peaks at 2 s",
-        "A key is read 1,000 times per second just after a write"
+        "One replica normally trails by 200 ms. In a busy period you observe a two-second lag.",
+        "There are 1,000 reads per second of a recently changed key, all sent to this replica.",
+        "Assume a steady rate and one update at the start."
       ],
       "steps": [
-        "Reads that might be stale right after one write at average lag = 1,000 × 0.2 = 200.",
-        "At peak lag the window is 2 s, so up to 1,000 × 2 = 2,000 reads could see the old value.",
-        "For a like count, 2,000 slightly old counts are harmless; for a seat count they could oversell."
+        "In 0.2 seconds, the replica can return the old value to about 200 readers.",
+        "A two-second delay exposes about 2,000 reads to the old answer.",
+        "That’s ten times as many opportunities to act on stale data. Check what each screen lets the user do next."
       ],
       "result": "Quantify the staleness window and the number of reads inside it, then decide per feature whether that is acceptable."
     },
     "india": {
-      "title": "View counts on a cricket highlight",
-      "label": "Illustrative estimate",
-      "body": "When a highlight clip is uploaded during an India match, views pour in from across the country. Counting every view through a single strongly consistent row would make that row a bottleneck. Instead, regional servers count locally and merge their counts periodically; the number shown in the app may lag by a few seconds and differ slightly between two phones in the same room. Nobody is harmed, and the system keeps accepting views even if one region is cut off. The same company would never count wallet balances this way."
+      "title": "Two phones disagree about a cricket clip",
+      "label": "Illustrative example",
+      "body": "Two friends in Jaipur replay the winning catch. Their screens differ by five views even after a refresh. Each region has counted different arrivals. Send the regions’ separate contributions again, including one duplicate delivery. The displayed totals should eventually agree without counting that repeated batch twice. If the number decides a prize, set a closing time and verify the eligible views before announcing a winner."
     },
     "pitfalls": [
       {
-        "trap": "“Eventual consistency means data might be lost.”",
-        "say": "“Eventual consistency means replicas converge once writes stop; loss only happens with a lossy conflict rule like last-writer-wins.”"
+        "trap": "Confusing convergence with a guarantee that every change survives.",
+        "say": "Ask how the system resolves two simultaneous updates and how it recovers changes after a node fails."
       },
       {
-        "trap": "Using BASE for everything to sound scalable.",
-        "say": "“Counts and feeds can be eventual; payments and inventory stay strongly consistent.”"
+        "trap": "Applying the same freshness rule to the seat map and the sale.",
+        "say": "Let the map catch up. Recheck availability and reserve the seat in one protected operation."
       }
     ],
     "takeaways": [
-      "Eventual consistency trades read freshness for availability and latency.",
-      "Conflicts need an explicit rule: LWW, siblings or CRDTs.",
-      "Quantify the staleness window per feature.",
-      "Keep money and inventory off eventually consistent paths."
+      "Replicas can temporarily disagree without a fixed deadline for catching up.",
+      "A merge rule can lose a change even if all replicas converge.",
+      "The right conflict rule depends on what the data means.",
+      "Separate display data from decisions that grant exclusive rights."
     ],
     "extraQuestions": [
       {
         "id": "t27-d1",
         "type": "multiple_choice",
         "concept": "conflicts",
-        "prompt": "Two replicas accept different values for the same key concurrently and the system uses last-writer-wins. What is the risk?",
+        "prompt": "All replicas show the same profile after two simultaneous edits. What risk remains with last-write-wins?",
         "choices": [
           {
             "id": "a",
@@ -869,10 +868,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "LWW keeps the write with the highest timestamp and drops the other, even if it mattered."
+        "explanation": "The system may have discarded one edit. Convergence describes agreement between copies. The merge rule determines which work survives."
       }
     ],
-    "diagram": "client -> replica A (ack) --async--> replica B, replica C\nread from C before arrival -> old value; after -> converged"
+    "diagram": "Shared starting count   100\nEast adds                 2\nWest adds                 3\nMerge once              105"
   },
   "28": {
     "teaches": [
@@ -882,19 +881,19 @@
       "multi-leader"
     ],
     "mechanism": {
-      "title": "How leader-follower replication moves a write",
+      "title": "What is a follower ready to do?",
       "steps": [
         "All writes go to the leader, which applies them and appends them to its replication log (in PostgreSQL, the WAL; in MySQL, the binlog).",
         "Followers stream the log and apply changes in the same order, so each follower is a copy of the leader at some recent point.",
-        "Synchronous: the leader waits for at least one follower to confirm before acknowledging the client. No acknowledged write is lost if the leader dies, but each write pays a network round trip and stalls if that follower is down.",
-        "Asynchronous: the leader acknowledges immediately. Writes are fast, but if the leader dies, the last few hundred milliseconds of writes may never have reached a follower and are lost on failover.",
+        "For a synchronous write, specify which followers must confirm and what their reply means. Waiting for a durable log record protects against losing the leader alone if you promote a follower with that record. Waiting for a new query to see the change can take longer.",
+        "In asynchronous replication, the leader can reply after its own commit. A slow follower needn’t delay a checkout. If the leader fails, the surviving log might end earlier. Choose a recovery point objective, the amount of recent data you can afford to lose, and test against it.",
         "Reads can go to followers to scale, but a follower may lag, so a user can write and then read an older value. Read-your-writes fixes this by routing that user’s reads to the leader for a short time, or by waiting until the follower has reached the write’s log position.",
-        "Failover: detect the dead leader, promote the most up-to-date follower, repoint clients, and fence the old leader so it cannot accept writes if it comes back."
+        "When a leader stops responding, prevent it from accepting writes before allowing another machine to take over. That step is called fencing. Check which eligible survivor has the needed records, replay them, promote it and redirect clients. An isolated old leader mustn’t resume writing when the network heals."
       ]
     },
     "useWhen": [
       "Read-heavy workloads: scale reads with followers while one leader keeps writes simple and ordered.",
-      "High availability: a follower ready to be promoted, with semi-synchronous replication if losing acknowledged writes is unacceptable."
+      "Use a standby for failover. Specify the failures it must survive, which changes it needs and how you’ll test a promotion."
     ],
     "avoidWhen": [
       "Do not send read-after-write paths such as “show my just-edited profile” to a lagging follower without a read-your-writes rule.",
@@ -909,48 +908,49 @@
       ],
       "rows": [
         [
-          "Synchronous (all followers)",
-          "Slowest replica’s round trip",
-          "None",
-          "Stalls if any follower is down"
+          "Wait for every follower",
+          "Slowest required confirmation",
+          "Durable copies on each confirming machine",
+          "One missing reply can stall writes"
         ],
         [
-          "Semi-synchronous (one follower)",
-          "One round trip",
-          "None if that follower is promoted",
-          "Good"
+          "Wait for one durable follower",
+          "One remote confirmation",
+          "Protected on that follower",
+          "Needs an eligible follower"
         ],
         [
           "Asynchronous",
-          "Local only",
-          "The unreplicated tail",
-          "Best"
+          "Local commit",
+          "Changes absent from surviving logs",
+          "Can continue while followers lag"
         ],
         [
-          "Multi-leader",
-          "Local per region",
-          "Conflicts instead of loss",
-          "Writes continue in each region"
+          "Multiple leaders",
+          "Depends on the protocol",
+          "Loss and conflicting updates are both possible",
+          "Regions may continue independently"
         ]
       ]
     },
     "numbers": {
-      "title": "How much data asynchronous failover can lose",
+      "title": "Can a follower catch up before the restart?",
       "assumptions": [
-        "Leader takes 2,000 writes per second",
-        "Replication lag 300 ms at the moment of failure"
+        "A follower has 60,000 entries left to apply.",
+        "The leader produces 2,000 changes per second.",
+        "The follower applies 5,000 entries per second."
       ],
       "steps": [
-        "Unreplicated writes = 2,000 × 0.3 = 600 writes.",
-        "Those 600 writes were acknowledged to clients but exist only on the dead leader.",
-        "With semi-synchronous replication to one follower, every acknowledged write has already reached that follower’s log (received, though not necessarily applied), so failing over to it loses no acknowledged writes, at the cost of about one network round trip per commit (often under 1 ms in the same zone)."
+        "Each second, 5,000 entries leave the backlog while 2,000 new entries arrive.",
+        "The gap shrinks by 3,000 entries per second.",
+        "At a steady rate, clearing 60,000 entries takes 20 seconds. If arrivals climb to 5,000 per second, the gap stops shrinking."
       ],
-      "result": "Asynchronous replication can lose roughly “write rate × lag” acknowledged writes on failover; size that number before choosing."
+      "result": "Allow time to catch up before a planned switch. Confirm the log position directly because a new burst can change the estimate."
     },
     "india": {
-      "title": "Profile edits on a jobs portal",
-      "label": "Illustrative estimate",
-      "body": "A user on a job portal in Hyderabad updates their résumé headline and is immediately taken to their profile page. If that page reads from a follower lagging by a second, they see the old headline and think the save failed, and may edit again. The portal routes a user’s own profile reads to the leader for, say, 10 seconds after any edit, using a timestamp in their session, while recruiters browsing thousands of profiles read from followers. Writes stay on one leader; read load is spread out; and the one user who would notice lag never sees it."
+      "title": "Editing a profile on a jobs site",
+      "label": "Illustrative design",
+      "body": "A developer in Hyderabad edits a résumé headline. The app records the log position of that update. When the edit page redirects to the public profile, a follower is still one second behind. The service sends this read to the leader. Later that day recruiters open the same page. By then several followers have applied the change and can share the traffic."
     },
     "pitfalls": [
       {
@@ -963,17 +963,17 @@
       }
     ],
     "takeaways": [
-      "One leader orders all writes; followers replay the log.",
-      "Synchronous costs latency, asynchronous risks losing the unreplicated tail.",
-      "Read-your-writes needs explicit routing or waiting for log position.",
-      "Failover must promote the freshest follower and fence the old leader."
+      "Acknowledging, storing and applying a write are separate events.",
+      "Route a recent writer to a copy that has applied their change.",
+      "Estimate loss from log records missing on the replacement.",
+      "Stop the old leader from accepting writes before promoting another."
     ],
     "extraQuestions": [
       {
         "id": "t28-d1",
         "type": "multiple_choice",
         "concept": "sync-async",
-        "prompt": "A leader handles 2,000 writes/s with asynchronous replication and 300 ms lag when it crashes. About how many acknowledged writes can be lost?",
+        "prompt": "The leader acknowledges 2,000 writes/s. Its only follower hasn’t received the last 300 ms of the log. How many writes are at risk if the leader is lost?",
         "choices": [
           {
             "id": "a",
@@ -995,10 +995,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "2,000 writes/s × 0.3 s of lag ≈ 600 writes acknowledged but not yet on the replica. None would need synchronous replication, 6 and 2,000,000 are off by factors of 100 and 3,000."
+        "explanation": "Multiply the rate by the missing time in seconds. At 2,000 writes/s, a gap of 0.3 seconds holds about 600 writes."
       }
     ],
-    "diagram": "client --write--> LEADER --log--> follower 1 (sync ack)\n                        \\--log--> follower 2 (async)\nreads --> followers (may lag) | own recent writes --> leader"
+    "diagram": "Edit → leader v8 → follower still at v7\nImmediate refresh → leader v8\nAfter the copy catches up → follower v8"
   },
   "29": {
     "teaches": [
@@ -1008,14 +1008,14 @@
       "quorum-limits"
     ],
     "mechanism": {
-      "title": "How a quorum read and write work in a leaderless store",
+      "title": "What the overlap rule can prove",
       "steps": [
         "Each key is stored on N replicas (often N = 3), chosen by the partitioner.",
         "A write is sent to all N replicas and succeeds once W of them acknowledge.",
-        "A read is sent to replicas and returns once R of them respond; the coordinator returns the value with the newest version (timestamp or version vector).",
-        "If R + W > N, every read set overlaps every write set in at least one replica, so a read normally includes at least one copy of the latest successful write.",
-        "When the read sees replicas with older values, the coordinator writes the newest value back to them: read repair. A background anti-entropy process compares replicas using Merkle trees to fix keys that are rarely read.",
-        "If too few replicas are reachable, a sloppy quorum may store the write on a stand-in node with a hint and hand it back later (hinted handoff). This keeps writes available but temporarily breaks the overlap guarantee."
+        "The coordinator waits for R replies. Suppose versions have an unambiguous order and only one update is in progress. Comparing version numbers can then identify the latest one among those replies. When writes are concurrent, a version vector may instead tell you that two changes conflict.",
+        "Draw N boxes. Shade the W machines that stored the change. At most N − W boxes remain unshaded. To guarantee a shaded box in every read, require at least N − W + 1 responses. Rearranging that inequality gives R + W > N.",
+        "A read can expose different versions. The system can use read repair to update an older copy, either before or after answering, depending on its implementation. Background repair compares copies too. It reaches infrequently read keys that might otherwise remain out of date.",
+        "A sloppy quorum can use a temporary substitute when a normal replica is unreachable. A hint records where to deliver the change when that replica returns. This is called hinted handoff. If the substitute counts towards W but sits outside the usual N, redo the overlap argument before relying on it."
       ]
     },
     "useWhen": [
@@ -1054,53 +1054,53 @@
         ],
         [
           "R = 1, W = 1",
-          "Fast",
-          "Fast",
-          "No overlap: stale reads possible"
+          "One reply",
+          "One acknowledgement",
+          "The two groups can miss each other"
         ]
       ]
     },
     "numbers": {
-      "title": "Checking overlap and fault tolerance",
+      "title": "Can seven replicas survive three failures?",
       "assumptions": [
-        "N = 3 replicas",
-        "Option A: R = 2, W = 2; option B: R = 1, W = 1"
+        "Each key has seven fixed replicas.",
+        "A write waits for five acknowledgements.",
+        "We need at least one shared replica on a subsequent read."
       ],
       "steps": [
-        "Option A: R + W = 4, which is greater than 3, so read and write sets share at least one replica.",
-        "Option A tolerates one replica down: two of three still answer reads and acknowledge writes.",
-        "Option B: R + W = 2, which is not greater than 3, so a read can hit a replica that missed the latest write.",
-        "With N = 5, R = 3, W = 3 gives 6 > 5 and tolerates two replicas down."
+        "Seven minus five leaves two replicas outside the write group. A read needs at least three replies.",
+        "With three offline, four machines remain. Three can still answer a read but five can’t acknowledge a write.",
+        "If both reads and writes need to work, try four replies on each side. Four plus four exceeds seven, so overlap still holds."
       ],
-      "result": "Pick R and W so R + W > N when you need fresh reads, and so that N − W and N − R cover the failures you expect."
+      "result": "The balanced setting tolerates three failures for either operation. It asks one more machine to reply to each read than the original setting."
     },
     "india": {
-      "title": "Seat-map reads for a cinema chain",
-      "label": "Illustrative estimate",
-      "body": "Consider a ticketing service storing seat-hold metadata in a Cassandra-style cluster with N = 3 replicas per key across three availability zones in Mumbai. Writes use QUORUM (W = 2) and reads use QUORUM (R = 2), so a hold written in one zone is seen by a read in another, and the service survives losing a whole zone. Analytics reads of how many seats were viewed use ONE for speed, because staleness there is harmless. The final payment-and-confirm step does not rely on quorum reads at all; it uses a conditional write (lightweight transaction) so two people cannot confirm the same seat."
+      "title": "Everyone can see B4. Who owns it?",
+      "label": "Illustrative example",
+      "body": "A Mumbai cinema stores three copies of the seat map. Two have accepted the latest hold on B4. Read any two and at least one reply comes from a copy that accepted it. Compare the versions. Now imagine two customers both saw the seat free a moment earlier. Their screens can’t decide the winner. A conditional reservation at the store has to settle that race."
     },
     "pitfalls": [
       {
-        "trap": "“R + W > N means it’s strongly consistent.”",
-        "say": "“R + W > N gives overlap, so reads usually see the latest acknowledged write, but sloppy quorums and concurrent writes still allow anomalies; for strict cases I’d use a conditional write or consensus.”"
+        "trap": "Assuming overlap makes simultaneous reservations safe.",
+        "say": "Use a conditional update or transaction for the last seat. Seeing an available seat is only a read."
       },
       {
-        "trap": "Choosing W = N to be safe.",
-        "say": "“W = N makes every write depend on every replica; QUORUM on both sides gives overlap and tolerates one failure.”"
+        "trap": "Asking every replica to acknowledge just in case.",
+        "say": "Count the replies available during the outage you expect. A write that requires every machine stalls when even one is missing."
       }
     ],
     "takeaways": [
-      "R + W > N makes read and write sets overlap.",
-      "N − W and N − R decide how many failures writes and reads tolerate.",
-      "Read repair and anti-entropy fix stale replicas.",
-      "Quorums are not linearizability; use conditional writes for invariants."
+      "Overlap requires R + W > N for a fixed replica set.",
+      "Check that R and W can each be met during the planned outage.",
+      "Distinguish one fresh reply from a rule for conflicting updates.",
+      "Repair stale replicas during reads or in the background."
     ],
     "extraQuestions": [
       {
         "id": "t29-d1",
         "type": "multiple_choice",
         "concept": "quorum-overlap",
-        "prompt": "With N = 5, which setting guarantees read and write sets overlap while tolerating two replicas down?",
+        "prompt": "Five fixed replicas hold a key. Two can go offline. Which setting lets both operations finish and guarantees overlap?",
         "choices": [
           {
             "id": "a",
@@ -1122,10 +1122,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "3 + 3 = 6 > 5, so sets overlap, and 5 − 3 = 2 replicas can be down for reads or writes."
+        "explanation": "With only three machines left, neither operation can require more than three replies. Three plus three exceeds five, so these groups must intersect."
       }
     ],
-    "diagram": "N=3:  [r1][r2][r3]\nwrite W=2 -> r1, r2 ack\nread  R=2 -> r2, r3 reply -> r2 has newest -> return it, repair r3"
+    "diagram": "Write v2 → A and B confirm, C still has v1\nRead B and C → compare v2 with v1 → return v2\nAny two replies include A or B."
   },
   "30": {
     "teaches": [
@@ -1135,14 +1135,14 @@
       "cross-shard"
     ],
     "mechanism": {
-      "title": "Sharding a table, step by step",
+      "title": "What happens when a customer’s shard moves?",
       "steps": [
         "Pick a shard key that appears in almost every query and spreads load: user_id for user data, tenant_id for B2B SaaS, conversation_id for chat.",
         "Choose how keys map to shards: hash partitioning (hash the key, then map the hash to a shard) for even spread, or range partitioning (key ranges per shard) when you need efficient range scans.",
-        "Keep a routing map from key or hash range to shard, held by a router, a config service or the client library.",
-        "Queries with the shard key go to one shard. Queries without it must scatter to every shard and gather results, which gets slower as shards are added.",
-        "Avoid cross-shard transactions by keeping data that changes together on the same shard (co-locate a user’s orders with the user). If unavoidable, use a saga or two-phase commit.",
-        "Plan resharding: split hot or full shards and move data online, ideally with many small logical shards mapped onto fewer machines so moves are cheap."
+        "Keep a map from each logical shard to the machine that owns it. A router or client library uses that map for every request. Include a version so a machine can recognise an out-of-date route and ask the caller to refresh it.",
+        "A request with the customer ID can go to one owner. An admin query by delivery address may have no such route. Without a secondary lookup it may need to ask every shard and combine the answers. That’s a scatter-gather query. A single slow response can delay the page.",
+        "Keep rows that must change together on one shard where practical. If a change crosses shards, decide whether it requires a distributed atomic commit or whether the business process can recover through explicit compensating actions. Those guarantees are different.",
+        "To move shard 17, copy its rows, catch up on changes made during the copy and verify the destination. Switch write ownership and update the routing map without allowing both machines to accept independent writes. Keep a recovery plan until you have verified the move."
       ]
     },
     "useWhen": [
@@ -1163,9 +1163,9 @@
       "rows": [
         [
           "Hash of key",
-          "Even",
-          "Need scatter-gather",
-          "Low, unless one key is hot"
+          "Often even for varied keys",
+          "May need multiple destinations",
+          "A single popular key still has one owner"
         ],
         [
           "Range of key",
@@ -1188,47 +1188,46 @@
       ]
     },
     "numbers": {
-      "title": "How many shards?",
+      "title": "Is twelve machines really enough for 64 shards?",
       "assumptions": [
-        "8 TB of data, growing 2 TB per year",
-        "Each shard comfortably holds 1 TB with headroom",
-        "Peak writes 40,000 per second; one shard handles 5,000"
+        "There are 64 equal logical shards holding 12 TB in total.",
+        "Each physical machine should hold at most 1 TB of this dataset.",
+        "A logical shard has to fit on one machine. Ignore replicas for this check."
       ],
       "steps": [
-        "Shards for today’s storage = 8 ÷ 1 = 8.",
-        "Shards for writes = 40,000 ÷ 5,000 = 8.",
-        "Shards for storage in 2 years = (8 plus 4) ÷ 1 = 12.",
-        "Start with, say, 64 logical shards placed on 12 machines, so later growth moves logical shards instead of re-splitting data."
+        "Each shard holds 12 ÷ 64 = 0.1875 TB.",
+        "Five shards take 0.9375 TB. Six take 1.125 TB and exceed the target.",
+        "Twelve machines can take only 60 shards. To place 64 at five per machine you need at least thirteen."
       ],
-      "result": "Size shards by the larger of storage and write needs, add growth headroom, and use many logical shards so rebalancing is a move, not a rewrite."
+      "result": "Total capacity alone suggested twelve. The size of the pieces matters too. Smaller logical shards make it easier to fill the gaps without overloading a machine."
     },
     "india": {
-      "title": "Merchant data in a payments platform",
-      "label": "Illustrative estimate",
-      "body": "A payments company serving lakhs of merchants might shard its transactions by merchant_id: a merchant’s dashboard, settlements and refunds then hit one shard. The trouble is skew: a large e-commerce merchant during a sale can produce far more transactions than thousands of small kirana merchants combined, so one shard runs hot. Common fixes are to give very large merchants their own dedicated shard via a directory lookup, or to add a sub-key such as (merchant_id, day) for the transaction log while keeping merchant settings on the home shard. Queries such as “all transactions above ₹1 lakh across all merchants” go to a separate analytics store, not a scatter-gather over production shards."
+      "title": "A single merchant fills the machine",
+      "label": "Illustrative example",
+      "body": "A payments dashboard groups purchases by shop. That works until one marketplace runs a sale and sends most of the day’s transactions to one machine. Would adding another empty machine help? Only if work moves. Try assigning that merchant a separate home. If its writes alone exceed one machine’s limit, split its transaction history into smaller groups and measure the extra work of gathering the daily total."
     },
     "pitfalls": [
       {
-        "trap": "“We’ll shard by created_at.”",
-        "say": "“Timestamps send all new writes to the last range shard; I’d hash user_id instead and use a separate store for time-range analytics.”"
+        "trap": "Choosing a time range because reports use dates.",
+        "say": "Measure current inserts as well. A second layout can serve reports without routing every new write to one range."
       },
       {
-        "trap": "Ignoring cross-shard queries.",
-        "say": "“Most queries include user_id, so they hit one shard; the admin search goes to an indexed copy in Elasticsearch rather than scattering.”"
+        "trap": "Checking only the average load.",
+        "say": "Replay a busy hour and inspect the largest customer, the busiest machine and the slowest query that crosses shards."
       }
     ],
     "takeaways": [
-      "Choose a shard key used by most queries and with high cardinality.",
-      "Hash for even spread, range for scans; watch sequential keys.",
-      "Co-locate data that changes together to avoid cross-shard transactions.",
-      "Pre-split into many logical shards to make resharding cheap."
+      "Start with the key your most common reads already know.",
+      "Check the busiest value as well as the number of possible values.",
+      "Plan how a shard will move and how a stale route will recover.",
+      "Size for storage, writes and the largest pieces you have to place."
     ],
     "extraQuestions": [
       {
         "id": "t30-d1",
         "type": "multiple_choice",
         "concept": "hash-vs-range",
-        "prompt": "Why is range-sharding on created_at risky for a write-heavy table?",
+        "prompt": "You split an event log into hourly ranges and add ten future ranges. Why might that leave today’s bottleneck unchanged?",
         "choices": [
           {
             "id": "a",
@@ -1250,10 +1249,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Sequential keys concentrate all inserts on the newest range, creating a hot shard."
+        "explanation": "Extra empty ranges give you more space for future data. Every live insertion still belongs to the present hour."
       }
     ],
-    "diagram": "key -> hash(key) mod 64 logical shards -> routing map -> 12 physical nodes\n user 42 -> shard 17 -> node 5  (orders co-located with user)"
+    "diagram": "Customer 42 → logical shard 17 of 64\nRouting map → machine 5 of 12\nMove the shard → change the routing map"
   },
   "31": {
     "teaches": [
@@ -1262,13 +1261,13 @@
       "vnodes"
     ],
     "mechanism": {
-      "title": "How consistent hashing places and moves keys",
+      "title": "Place machines, place keys, then move one machine",
       "steps": [
-        "Hash every node identifier onto a large circular space, for example 0 to 2 to the power 32 minus 1.",
-        "Hash each key onto the same circle and walk clockwise to the first node: that node owns the key. Replicas are the next distinct nodes clockwise.",
-        "Adding a node places it at one point; it takes over only the keys between its predecessor and itself. Every other key stays put.",
-        "Removing a node hands its keys to the next node clockwise; again, nothing else moves.",
-        "With few nodes, the arcs are uneven. Virtual nodes fix this: each physical node is hashed to many points (say 100–256), so its share is the sum of many small arcs and evens out.",
+        "Choose a circular address space. The lesson uses a clock so you can do the lookup by hand. In a real service, hash each server identifier to a position in a much larger space. All routers need the same view of which servers own which positions.",
+        "Hash each key into that same space. Find the first server at or after the key’s position, wrapping to the start when needed. If the system stores extra copies on the ring, choose distinct physical machines. Two positions owned by the same server don’t protect against losing it.",
+        "Adding one point transfers the interval after the preceding point up to and including the new one. The other primary ranges keep their owners. A cache can repopulate on demand. A durable store needs a plan to copy data and handle writes while ownership changes.",
+        "Remove that point and the next point clockwise takes over its interval. On the clock, removing 12 sends key 10 past the end of the dial to server 4. With replication, check which extra copies also need moving.",
+        "Give each physical machine several positions to reduce unevenness. More virtual nodes mean more ranges to track, stream and repair. Start with a candidate count, simulate several membership changes and compare the busiest server with the average.",
         "Virtual nodes also let a bigger machine own more points, and they spread the work of a failed node across many survivors instead of one neighbour."
       ]
     },
@@ -1310,23 +1309,23 @@
       ]
     },
     "numbers": {
-      "title": "Keys moved when a cache cluster grows",
+      "title": "How many extra database reads should you plan for?",
       "assumptions": [
-        "100 million cached keys",
-        "Cluster grows from 10 to 11 nodes"
+        "One hundred million keys are cached before a ten-to-eleven expansion.",
+        "During the next hour, clients request 11 million distinct keys spread uniformly.",
+        "No keys move in advance. Count one extra database read on the first request for each remapped key."
       ],
       "steps": [
-        "With hash mod n, a key stays only if hash mod 10 equals hash mod 11, which happens for about 1 in 11 keys.",
-        "So about 10 ÷ 11 of keys move: 100,000,000 × 10 ÷ 11 ≈ 91 million cache misses.",
-        "With consistent hashing, about 1 ÷ 11 of keys move: roughly 9.1 million.",
-        "Consistent hashing moves about one tenth as many keys as mod-n in this case."
+        "On a balanced ring the new owner gets about one eleventh of those requested keys. That’s a million cold reads.",
+        "Using the remainder rule, about ten elevenths of the requested keys moved. That’s ten million cold reads.",
+        "If a million cold reads arrive evenly in an hour, they add about 278 per second. If they arrive in a minute, they add about 16,700 per second."
       ],
-      "result": "Adding one node to a mod-n cache empties almost the whole cache and can stampede the database; consistent hashing moves only the new node’s fair share."
+      "result": "The number of keys that move is only a starting point. When people next request them determines whether the database can keep up."
     },
     "india": {
-      "title": "Scaling a session cache before a festival sale",
-      "label": "Illustrative estimate",
-      "body": "Ahead of a Diwali sale, an e-commerce team adds cache nodes to absorb traffic. If their client used hash(key) mod n, going from 10 to 11 nodes would remap about 91% of keys at the worst possible moment, sending a flood of misses to the database. With a consistent hashing ring and around 200 virtual nodes per server, the new node takes only about 9% of keys, gathered from all existing nodes in small slices, so the extra misses are spread thin and the warm cache survives. Doing the scale-up a day before the sale, not during it, avoids even that dip."
+      "title": "Add a cache before the sale",
+      "label": "Illustrative example",
+      "body": "Ten warm caches hold a shop’s catalogue. The team adds an eleventh an hour before a Diwali sale. With a simple remainder rule, roughly ten keys in eleven can change homes. On a well-balanced ring, the newcomer takes about one in eleven. Run a sample of real keys through both layouts. Check how many requests move too. Taking one popular product can cost more than taking a thousand quiet ones."
     },
     "pitfalls": [
       {
@@ -1334,22 +1333,22 @@
         "say": "“With mod n, changing n remaps almost every key; the ring moves only about 1 ÷ (n + 1) of keys.”"
       },
       {
-        "trap": "Forgetting virtual nodes.",
-        "say": "“With few nodes, arcs are uneven, so each server gets about 200 virtual nodes to even out load and spread failover.”"
+        "trap": "Assuming the ring shares one popular key among servers.",
+        "say": "A ring chooses one primary per key. Use read replicas or local caches if one key attracts too much traffic."
       }
     ],
     "takeaways": [
-      "mod-n remaps almost every key when n changes.",
-      "The ring moves only about 1 ÷ (n + 1) of keys on a change.",
-      "Virtual nodes balance load and spread failover.",
-      "Hot single keys need replication or splitting, not just hashing."
+      "Walk clockwise to place a key.",
+      "A new point takes just the range behind it.",
+      "Virtual nodes spread the ranges assigned to one machine.",
+      "Measure how many remapped keys clients actually request."
     ],
     "extraQuestions": [
       {
         "id": "t31-d1",
         "type": "multiple_choice",
         "concept": "mod-n",
-        "prompt": "A cache using hash mod n grows from 10 to 11 nodes. Roughly what share of keys remap?",
+        "prompt": "A ten-machine cache uses hash mod 10 with evenly spread input. A release adds one machine and now uses hash mod 11. What percentage of lookups will move?",
         "choices": [
           {
             "id": "a",
@@ -1371,10 +1370,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A key stays only when hash mod 10 equals hash mod 11, about 1 in 11, so about 10 ÷ 11 ≈ 91% move."
+        "explanation": "In each block of 110 consecutive hash values, ten give the same remainder for both divisors. The other hundred move, about 91%."
       }
     ],
-    "diagram": "        n1\n   k3 /    \\ k1 -> n2\n    n4      n2\n      \\    /\n        n3  <- k2\nadd n5 between n2 and n3: only keys in that arc move"
+    "diagram": "Clockwise caches at 4, 8 and 12\nBefore   5 → 8    7 → 8\nAdd 6    5 → 6    7 → 8\nOnly the keys in the new slice change homes."
   },
   "32": {
     "teaches": [
@@ -1383,14 +1382,14 @@
       "cap-flow"
     ],
     "mechanism": {
-      "title": "What CAP actually forces during a partition",
+      "title": "Follow one completed write across a broken link",
       "steps": [
         "Model: data is replicated on nodes in two places, and the network link between them fails (a partition). Clients can still reach nodes on both sides.",
         "A write arrives on side A. Side B cannot learn about it until the link heals.",
-        "A read arrives on side B. B has two choices: refuse or wait (choosing consistency, CP) or answer with what it has, which may be stale (choosing availability, AP).",
-        "Without a partition, a well-designed system can be both consistent and available; CAP only forces the choice while partitioned.",
-        "CP systems (ZooKeeper, etcd, a single-leader database with synchronous failover) keep one truth; the minority side stops accepting writes.",
-        "AP systems (Cassandra or DynamoDB at low consistency levels, DNS) keep answering everywhere and reconcile later. The choice can differ per operation in the same product."
+        "Consider two possible histories. In one, A sold the seat. In the other, A did nothing. B has received the same messages in both histories, so it can’t distinguish them. Giving the same definite seat answer in both histories must be wrong in one of them.",
+        "A design that favours consistency can decline work it can’t safely verify. In a majority-based service the isolated minority might have to wait. A design that favours availability can reply from local state on each side, accepting that some answers can be stale.",
+        "CAP’s consistency means a single real-time order for operations, also called linearizability. ACID uses the same word for preserving data rules across transactions. State which property you mean when deciding whether a booking can proceed.",
+        "After the partition heals, copies need to catch up. For a local counter that means merging independent contributions. If both sides accepted changes to one profile field, decide whether the app keeps both versions, chooses one or asks the user to resolve the conflict."
       ]
     },
     "useWhen": [
@@ -1411,15 +1410,15 @@
       "rows": [
         [
           "CP",
-          "Minority side rejects or waits",
-          "etcd, ZooKeeper, bank ledger",
-          "Errors or timeouts on one side"
+          "Wait or reject when verification is impossible",
+          "Confirm a seat",
+          "Temporary failure on an isolated side"
         ],
         [
           "AP",
-          "Both sides answer",
-          "Cassandra at ONE, DNS, shopping cart",
-          "Possibly stale or conflicting data"
+          "Answer using local state",
+          "Show a film list",
+          "A possibly old answer"
         ],
         [
           "Per-operation mix",
@@ -1430,50 +1429,50 @@
       ]
     },
     "numbers": {
-      "title": "How much a partition costs each choice",
+      "title": "How many requests really need to stop?",
       "assumptions": [
-        "Partition lasts 2 minutes",
-        "Side B serves 30% of 10,000 requests per second"
+        "During a two-minute split, 360,000 requests reach the isolated region.",
+        "Only 5% try to confirm a booking.",
+        "The other 95% can use dated copies of the guide."
       ],
       "steps": [
-        "Requests on side B during the partition = 10,000 × 0.3 = 3,000 per second.",
-        "Over 120 seconds that is 3,000 × 120 = 360,000 requests.",
-        "CP: up to 360,000 requests fail or wait on side B, but no one sees inconsistent data.",
-        "AP: those 360,000 requests succeed, and some may read stale data or create conflicts to resolve later."
+        "Refusing everything would interrupt all 360,000 requests.",
+        "Pausing only confirmations interrupts 360,000 × 0.05 = 18,000 attempts.",
+        "The other 342,000 requests can still receive a useful answer without creating a new reservation."
       ],
-      "result": "CAP is a per-operation business choice: count who is affected and what a wrong answer costs."
+      "result": "Classifying requests by the promise they make can preserve most of the service during a split. Check that browsing doesn’t silently reserve inventory."
     },
     "india": {
-      "title": "Wallet balance versus offers carousel",
-      "label": "Illustrative estimate",
-      "body": "In a payments app, imagine the link between two data centres breaks for a few minutes. The “pay ₹2,000 to a merchant” operation must not run against a balance that might be stale, or a user could spend the same money twice, so that path is CP: if the authoritative ledger cannot be reached, the app shows “please try again” rather than guessing. The offers carousel and cashback banners on the same home screen are AP: showing yesterday’s offers is fine. One app, two choices, decided by what an incorrect answer costs."
+      "title": "The offers load. Why can’t I pay?",
+      "label": "Illustrative example",
+      "body": "A shopper in Hyderabad sees a cashback banner during a network interruption. The local server has a copy of the offer but cannot reach the store that authorises spending. Showing the dated offer may be acceptable. Approving a purchase from an old balance could spend the same funds twice. Keep the offer visible, explain that payment is unavailable and check the offer again before the next purchase."
     },
     "pitfalls": [
       {
-        "trap": "“My system is CA.”",
-        "say": "“Partitions will happen, so the real question is what each operation does during one: checkout is CP, browsing is AP.”"
+        "trap": "Describing a distributed service as immune to partitions.",
+        "say": "Draw the missing link and name the requests you can still answer correctly on each side."
       },
       {
-        "trap": "Claiming an AP system “loses data” during a partition.",
-        "say": "“AP keeps accepting writes on both sides; nothing is lost by default, but conflicting writes must be merged when the link heals, by a rule I would state.”"
+        "trap": "Assuming availability tells you how to resolve conflicts.",
+        "say": "Specify a merge rule and test it with two simultaneous changes to the same record."
       },
       {
-        "trap": "Treating CAP as permanent labels for whole databases.",
-        "say": "“Many databases let you pick consistency per query, so I’d choose per operation.”"
+        "trap": "Giving a database one permanent CAP label.",
+        "say": "State the guarantee needed for each operation and the settings that provide it."
       }
     ],
     "takeaways": [
-      "CAP only forces a choice during a network partition.",
-      "CP refuses or waits on the minority side; AP answers and reconciles later.",
-      "Choose per operation, by the cost of a wrong answer.",
-      "“CA” is not a real option for a distributed system."
+      "A partition can leave both sides reachable by customers.",
+      "A correct answer can require waiting for contact.",
+      "A local answer can be stale even when the machine is healthy.",
+      "Decide how to handle each operation and how to reconcile afterwards."
     ],
     "extraQuestions": [
       {
         "id": "t32-d1",
         "type": "multiple_choice",
         "concept": "cp-ap",
-        "prompt": "During a partition, a node cannot reach the ledger leader and receives a payment request. What does a CP design do?",
+        "prompt": "An isolated node can’t verify the latest balance. What should it do with a debit that requires that check?",
         "choices": [
           {
             "id": "a",
@@ -1495,10 +1494,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A node cut off from the ledger leader cannot know the current balance, so a CP design refuses or delays the payment and the client can retry. Approving from a cached balance or approving now and reconciling later risks spending money twice, which is the AP choice, and silently dropping the request is neither: the client must get an answer, even an error."
+        "explanation": "A stale balance could approve a second use of the same funds. Return a clear temporary failure if the operation never started, or a pending status if the outcome is uncertain."
       }
     ],
-    "diagram": "  side A  ==X== side B\nwrite x=2 at A | read x at B -> CP: error/wait  |  AP: return x=1 (stale)"
+    "diagram": "Mumbai sells B4 → link breaks\nChennai cannot confirm the current owner.\nSale → pause or decline safely\nFilm guide → show a dated local copy"
   },
   "33": {
     "teaches": [
@@ -1507,14 +1506,14 @@
       "labels"
     ],
     "mechanism": {
-      "title": "Reading a PACELC label, step by step",
+      "title": "Read a label as two decisions",
       "steps": [
-        "PACELC says: if there is a Partition (P), choose Availability or Consistency (A or C); Else (E), when the network is healthy, choose Latency or Consistency (L or C).",
-        "The “else” half matters more day to day, because partitions are rare but every request pays latency.",
-        "Consistency without a partition costs latency because a write (or read) must wait for other replicas, possibly in other zones or regions, before answering.",
-        "PA/EL systems (Cassandra and DynamoDB at default settings) answer fast from nearby replicas and accept staleness.",
-        "PC/EC systems (Spanner, etcd, a synchronously replicated database) wait for agreement and pay the round trip on every write.",
-        "Many systems are tunable per request, so the label describes defaults; state the setting you would use for each operation."
+        "Start with a concrete request such as “show the estimated price on a search result”. Decide whether a recently changed value would confuse the shopper, lead to a wrong charge or simply need a correction when the product opens.",
+        "Break the link between the two regions on paper. Can the isolated side still complete that request with a local answer? If yes, the design favours availability during a partition. If it must wait for the authority, it favours consistency there.",
+        "Restore the link. Time the nearest copy, the leader and any extra replicas involved in the decision. Draw the calls that must wait for earlier results. A series of four round trips costs more time than four parallel calls of the same duration.",
+        "PA/EL combines availability during a partition with a preference for low latency in ordinary conditions. A regional cache of product descriptions illustrates the idea. Specify the freshness policy and how an update reaches each copy after a network failure.",
+        "PC/EC favours consistency in both conditions. A seat confirmation might require agreement among replicas before it can proceed, even on an ordinary day. If the service can’t reach the required participants, it can report that confirmation is unavailable.",
+        "Use the label for the behaviour you actually configured. A database may allow different settings per request. The name of the product alone tells you little about which machines must reply before the customer sees success."
       ]
     },
     "useWhen": [
@@ -1523,84 +1522,83 @@
     ],
     "avoidWhen": [
       "Do not quote PACELC labels as fixed facts about a product; consistency levels are often configurable.",
-      "Do not ignore it for single-region systems; even cross-zone synchronous replication adds about a millisecond per write."
+      "Don’t assume a single region has no coordination cost. Measure cross-zone traffic too."
     ],
     "tradeoffs": {
       "columns": [
-        "System (default)",
-        "P: A or C",
-        "E: L or C",
-        "Practical meaning"
+        "Operation in this shop",
+        "During a split",
+        "Healthy network",
+        "What the customer notices"
       ],
       "rows": [
         [
-          "Cassandra, DynamoDB default",
+          "Browse a description",
           "A",
           "L",
-          "Fast local reads and writes, eventual by default"
+          "A quick page with a possible delay after an edit"
         ],
         [
-          "Spanner, etcd",
+          "Confirm a seat",
           "C",
           "C",
-          "Every write waits for a majority"
+          "A pause for confirmation or a temporary error"
         ],
         [
-          "MongoDB (majority writes)",
+          "Check a final price",
           "C",
           "C",
-          "Writes wait for a replica-set majority"
+          "An authoritative price before accepting the order"
         ],
         [
-          "Single-leader with async replicas",
-          "C on leader",
-          "L for replica reads",
-          "Replica reads fast but stale"
+          "Display a view count",
+          "A",
+          "L",
+          "Different screens may briefly disagree"
         ]
       ]
     },
     "numbers": {
-      "title": "Latency of consistency in the “else” case",
+      "title": "How much waiting can one batch remove?",
       "assumptions": [
-        "Same-zone round trip 0.5 ms",
-        "Mumbai to Hyderabad round trip about 20 ms (illustrative)",
-        "Mumbai to Singapore about 60 ms (illustrative)"
+        "An order needs 50 remote edits.",
+        "Each remote round trip takes 20 ms in this example.",
+        "Ignore processing time and assume the edits can safely be grouped."
       ],
       "steps": [
-        "Local write acknowledged by one node: about 0.5 ms network.",
-        "Majority across three zones in one region: wait for the second-fastest reply, about 1–2 ms.",
-        "Majority across Mumbai, Hyderabad and Singapore with the leader in Mumbai: wait for Hyderabad, so at least about 20 ms per write.",
-        "At 50 sequential writes in one checkout flow, 20 ms each adds 50 × 20 = 1,000 ms of waiting."
+        "Fifty separate requests in sequence spend 50 × 20 ms = 1,000 ms on the network.",
+        "Five batches of ten spend 5 × 20 ms = 100 ms.",
+        "One request containing all fifty edits spends 20 ms on the network before allowing for processing and transfer size."
       ],
-      "result": "Strong consistency costs a round trip to a quorum on every write; across regions that is tens of milliseconds, so EC is reserved for data that needs it."
+      "result": "The difference comes from how many times the caller waits. Batching doesn’t give a transaction guarantee on its own. Check what happens when one edit fails."
     },
     "india": {
-      "title": "Multi-region carts versus orders",
-      "label": "Illustrative estimate",
-      "body": "Suppose an Indian retailer runs in Mumbai and Hyderabad regions. Shopping carts are PA/EL: each region writes locally, replicates asynchronously, and merges carts if a user somehow hits both. Adding an item feels instant. Order placement and payment status are PC/EC: they go to the order’s home region and wait for a synchronous replica before confirming, adding roughly the inter-region round trip, here estimated at about 20 ms. The team pays that latency only where a stale or lost write would cost real money."
+      "title": "Why checkout gets a slower answer",
+      "label": "Illustrative example",
+      "body": "A shopper adds a shirt in Mumbai. A local cart copy can respond immediately and send the change to Hyderabad later. At checkout, the retailer wants an order to survive the loss of one site. Waiting for a second site adds a network round trip even on a healthy day. Estimate that cost for one order. Would you also pay it every time the shopper changes a size?"
     },
     "pitfalls": [
       {
-        "trap": "Only discussing CAP.",
-        "say": "“CAP covers partitions; PACELC adds that in normal operation I’m trading latency for consistency, which is the cost users feel every day.”"
+        "trap": "Planning only for a broken link.",
+        "say": "Measure the normal path too. A healthy remote call can dominate the time a page takes to load."
       },
       {
-        "trap": "Stating a product’s label as fixed.",
-        "say": "“Cassandra defaults to PA/EL, but with QUORUM reads and writes it behaves closer to EC for that query.”"
+        "trap": "Guessing a database’s label from its brand.",
+        "say": "Describe the read settings, which nodes must reply and what happens when one can’t answer."
       }
     ],
     "takeaways": [
-      "PACELC adds the everyday latency versus consistency trade.",
-      "Strong consistency means waiting for a quorum on every write.",
-      "Cross-region quorums cost tens of milliseconds per write.",
-      "Labels are defaults; choose per operation."
+      "Ask what happens during a network split.",
+      "When the link works, measure the waiting time for a stronger guarantee.",
+      "Count sequential network trips.",
+      "Label a configured operation so readers can see what you assumed."
     ],
     "extraQuestions": [
       {
         "id": "t33-d1",
         "type": "multiple_choice",
         "concept": "el-ec",
-        "prompt": "A database waits for a cross-region majority on every write even when the network is healthy. In PACELC terms it is:",
+        "prompt": "Even on healthy days a service waits for agreement across regions before confirming every change. Which part of PACELC describes that?",
         "choices": [
           {
             "id": "a",
@@ -1622,10 +1620,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Waiting for a cross-region majority when nothing is wrong spends latency to stay consistent, which is EC. EL would answer before replicas agree, and the question says nothing about behaviour during a partition, so PA and PC labels are guesses; PC/EL would also contradict the waiting it does every day."
+        "explanation": "EC means the system is willing to wait for consistency in normal operation. We haven’t learned what it does if a link fails."
       }
     ],
-    "diagram": "Partition?  yes -> choose A or C\n            no  -> choose L (answer locally) or C (wait for quorum)"
+    "diagram": "Four sequential price reads\nLocal copy    4 × 2 ms  =   8 ms\nLeader        4 × 60 ms = 240 ms\nBatched leader read → one 60 ms trip"
   },
   "34": {
     "teaches": [
@@ -1635,14 +1633,14 @@
       "strong-cost"
     ],
     "mechanism": {
-      "title": "The ladder of consistency models, weakest to strongest",
+      "title": "Match each guarantee to a different failure",
       "steps": [
-        "Eventual: replicas converge if writes stop; a read may return any recent value.",
-        "Monotonic reads: a user never sees time go backwards; once they have seen version 5, they never see version 4. Achieved by pinning a user to one replica or tracking the version they have seen.",
-        "Read-your-writes: a user always sees their own writes. Achieved by reading from the leader after a write, or waiting for a replica to reach the write’s position.",
-        "Causal: if B saw A’s message and replied, everyone sees A’s message before B’s reply. Achieved with version vectors or dependency tracking.",
-        "Linearizable (strong): every read sees the latest completed write, as if there were one copy. Needs consensus or a single leader with synchronous replication, and costs a quorum round trip.",
-        "Pick the weakest model each feature can tolerate, because each rung up costs latency or availability."
+        "With eventual consistency the copies converge after updates stop and communication recovers. The guarantee alone doesn’t bound how old a read can be. If your service promises a maximum delay, specify how you will monitor it and what to do when a copy falls behind.",
+        "A monotonic read never returns an older version of the same item than the session has seen. A version token can travel with the next request. A server below that version has to wait, forward the request or decline it.",
+        "Read-your-writes applies a similar lower bound based on the last successful write. A client that writes version 13 but has only ever read version 12 needs to carry the newer token. A service can honour both bookmarks by using the larger version on a single ordered history.",
+        "Causal consistency preserves dependencies. A user replies to “Meet at six” with “I’ll be there”. A reader who can see the reply needs a history that includes the invitation. Two unrelated posts may still appear in different orders for different people.",
+        "Linearizability makes operations on an object appear to take effect one at a time between their start and finish, respecting real-time order. If a write finishes before a read starts, the read can’t return a version older than that write. Concurrent operations require more care.",
+        "These are distinct promises. Ask whose view matters, which operations depend on one another and whether the service can safely wait for a newer copy. A profile and a booking can use different rules even if the same database stores both."
       ]
     },
     "useWhen": [
@@ -1663,9 +1661,9 @@
       "rows": [
         [
           "Eventual",
-          "Converges eventually",
-          "Async replication",
-          "Cheapest"
+          "Converge after changes stop",
+          "Replicate and repair",
+          "Temporary disagreement"
         ],
         [
           "Monotonic reads",
@@ -1687,54 +1685,53 @@
         ],
         [
           "Linearizable",
-          "One up-to-date copy",
-          "Consensus or synchronous leader",
-          "Highest latency, less availability"
+          "One real-time order per object",
+          "Leader or suitable coordination protocol",
+          "May wait or refuse during a split"
         ]
       ]
     },
     "numbers": {
-      "title": "Cost of leader reads for read-your-writes",
+      "title": "What if every editor reads from the leader?",
       "assumptions": [
-        "A profile service gets 10,000 reads per second",
-        "200 profile edits per second across all users",
-        "Leader-read window: 10 seconds after an edit; such a user makes about 5 reads in that window"
+        "A profile service receives 10,000 reads per second.",
+        "It also accepts 200 edits per second.",
+        "In this example each edit causes five subsequent reads that must use the leader. Count each read once."
       ],
       "steps": [
-        "Each edit opens a 10-second leader-read window for that user.",
-        "Reads routed to the leader = 200 × 5 = 1,000 per second.",
-        "Share of reads on the leader = 1,000 ÷ 10,000 = 10%.",
-        "The other 90% stay on followers, so read-your-writes adds modest leader load instead of sending everything to the leader."
+        "Every second, 200 edits add 200 × 5 = 1,000 reads to the leader’s steady load.",
+        "That is 1,000 ÷ 10,000 = 10% of the total.",
+        "Followers can still serve the other 9,000 reads per second. A follower that catches up can also take some editor reads if it can prove which version it has."
       ],
-      "result": "Targeted read-your-writes costs a small fraction of reads; full linearizable reads would send all 10,000 per second through the leader or a quorum."
+      "result": "A session rule limits the work you need to route specially. Measure the actual pattern of edits and refreshes to check whether this estimate holds."
     },
     "india": {
-      "title": "Posting a status in a social app",
-      "label": "Illustrative estimate",
-      "body": "When a user in Kochi posts a photo and immediately opens their profile, they must see it: that is read-your-writes, handled by reading their own profile from the leader for a few seconds. Their friends in Delhi can see it a second or two later, which is eventual and fine. Comments on the post need causal order so a reply never appears above the comment it answers. Only the username claimed at sign-up needs linearizability, because two people must not get the same handle. Four features, four models, each as weak as it can safely be."
+      "title": "The photo that disappeared on refresh",
+      "label": "Illustrative example",
+      "body": "A photographer in Kochi posts a picture at version 18. The nearest profile copy still has version 17. Carry the saved version with the next request and use a copy that has reached it. Now let a friend read the post, refresh and hit that older copy. The friend never wrote anything. They need a record of the last version they read to keep the picture from disappearing."
     },
     "pitfalls": [
       {
-        "trap": "“I’ll make everything strongly consistent to be safe.”",
-        "say": "“Linearizability costs a quorum round trip and availability; I’d give read-your-writes to profiles, causal order to comments, and keep it for usernames and balances.”"
+        "trap": "Assuming every guarantee is a step on one ladder.",
+        "say": "A reader can see someone else’s update without writing. A writer can post before reading. Check both histories."
       },
       {
-        "trap": "Confusing read-your-writes with strong consistency.",
-        "say": "“Read-your-writes only guarantees the writer sees their own write; other users may still see stale data briefly.”"
+        "trap": "Using a timer as proof of freshness.",
+        "say": "A ten-second wait can fail during longer lag. Carry the version you need into the next request."
       }
     ],
     "takeaways": [
-      "Consistency is a ladder, not a switch.",
-      "Pick the weakest model each feature tolerates.",
-      "Read-your-writes and monotonic reads fix most user-visible confusion cheaply.",
-      "Reserve linearizability for invariants like uniqueness and balances."
+      "Monotonic reads preserve the reader’s place.",
+      "Read-your-writes remembers the writer’s changes.",
+      "Causal order keeps a reply with its context.",
+      "Linearizability respects the real-time order of completed operations on an object."
     ],
     "extraQuestions": [
       {
         "id": "t34-d1",
         "type": "multiple_choice",
         "concept": "monotonic",
-        "prompt": "A user sees a comment count of 12, refreshes, and sees 10. Which guarantee was violated?",
+        "prompt": "The displayed count falls from 12 to 10. Which guarantee is violated if the logs show the reader went from version 9 back to version 7?",
         "choices": [
           {
             "id": "a",
@@ -1756,10 +1753,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Monotonic reads promise a user never sees an older state after a newer one, usually by sticking to one replica."
+        "explanation": "An older version after a newer one breaks monotonic reads. A smaller count on its own would be inconclusive because someone might have deleted comments."
       }
     ],
-    "diagram": "eventual < monotonic reads < read-your-writes < causal < linearizable\ncheap, fast, available  ---------------------------->  costly, slower"
+    "diagram": "Read 12 → ask for at least 12.\nWrite 13 → ask for at least 13.\nFollower on 12 → wait or use the leader."
   },
   "35": {
     "teaches": [
@@ -1768,23 +1765,23 @@
       "when-shard"
     ],
     "mechanism": {
-      "title": "A scaling ladder for the data layer",
+      "title": "Decide what to measure before adding a machine",
       "steps": [
-        "Start with one relational primary, good schema and indexes. Fix slow queries with EXPLAIN before anything else.",
-        "Add a cache (Redis) for hot reads and a CDN for static content.",
-        "Add read replicas for read-heavy traffic, with read-your-writes routing where needed.",
-        "Scale the primary vertically (more CPU, RAM, faster disks), and move heavy analytics off it to a warehouse.",
-        "Move specialised workloads to purpose-built stores: search to Elasticsearch, files to object storage, metrics to a time-series database, events to Kafka.",
-        "Only when one primary cannot take the writes or hold the data, shard the hottest tables by a key used in most queries, or move them to a distributed database."
+        "Start with the operation a user is waiting for. Capture a slow example and its frequency. A ten-second export once a day and a hundred-millisecond phone search repeated thousands of times a minute need different investigations. Start with the biggest cost to users.",
+        "For a selective lookup, inspect the query plan. In PostgreSQL, EXPLAIN shows the planned operations. EXPLAIN ANALYSE actually runs the statement and adds observed counts and timings. Use an appropriate test environment and representative values, especially for statements with side effects.",
+        "Check how much of the work repeats. A catalogue query that returns the same page to thousands of people can benefit from a cache. For distinct reads, consider a replica and decide which callers can tolerate its delay after an edit.",
+        "Test a larger machine when measurements point to CPU, memory or disk limits. Keep the workload fixed and compare response times at peak. Moving a large analytical report to a separate system may save more than a hardware change if reporting is the source of contention.",
+        "Compare the operations your database already supports with what a specialised system adds. For search, test the quality of ranking and the speed of updates. For photos, compare how a database backup grows when it includes the files themselves.",
+        "If writes or storage really do outgrow a machine, pick a routing key and check the busiest shard. Try moving data while the service is still running. Estimate the cost of cross-shard queries, backups and recovery before committing to the design."
       ]
     },
     "useWhen": [
-      "Use the ladder to justify each component in an interview: say which numbers made you climb a rung.",
-      "Use purpose-built stores when a workload has a distinct access pattern: full-text search, blobs, time series, graphs."
+      "You can identify an expensive operation and test it with representative data.",
+      "A specific requirement, such as large file delivery, has different storage and access needs from the rest of the app."
     ],
     "avoidWhen": [
-      "Do not jump to sharding or a distributed database before replicas and caching; you take on lasting complexity for unproven needs.",
-      "Do not add a new datastore for each feature; every store needs backups, monitoring, on-call expertise and data sync."
+      "Avoid changes that leave the measured limit untouched. Extra readers won’t absorb an independent stream of writes.",
+      "Avoid a separate store for every new feature. Each additional service needs recovery, monitoring and a way to keep copies current."
     ],
     "tradeoffs": {
       "columns": [
@@ -1799,9 +1796,9 @@
           "ACID, flexible queries"
         ],
         [
-          "Hot key lookups",
-          "Redis, DynamoDB",
-          "Sub-millisecond to single-digit ms by key"
+          "Frequent key lookups",
+          "Redis or a key-value store",
+          "Fetch a value from a known ID"
         ],
         [
           "Full-text and faceted search",
@@ -1826,70 +1823,70 @@
       ]
     },
     "numbers": {
-      "title": "When does a single primary run out?",
+      "title": "How much CPU can one index save?",
       "assumptions": [
-        "Primary handles about 10,000 simple writes per second",
-        "Product grows writes 2× per year from 1,500 per second today"
+        "A support search runs 200 times per second.",
+        "The old plan uses 18 ms of CPU per search.",
+        "The new plan uses 3 ms. Index maintenance adds 0.5 ms per order across 1,000 inserts/s."
       ],
       "steps": [
-        "Year 1: 1,500 × 2 = 3,000 per second.",
-        "Year 2: 3,000 × 2 = 6,000 per second.",
-        "Year 3: 6,000 × 2 = 12,000 per second, which exceeds about 10,000.",
-        "So there are roughly two to three years before writes force sharding, plenty of time to plan rather than shard on day one."
+        "Each search saves 15 ms of CPU. Two hundred searches save 3,000 ms every second.",
+        "Each second of inserts now takes an extra 1,000 × 0.5 ms = 500 ms of CPU.",
+        "The estimated net saving is 2,500 ms of CPU per second, equivalent to 2.5 busy cores."
       ],
-      "result": "Project growth against measured capacity to decide when to shard, and say that timeline out loud in an interview."
+      "result": "Check disk activity, memory and write latency too. A net CPU saving doesn’t guarantee a faster checkout during a burst."
     },
     "india": {
-      "title": "Stores behind a food-delivery app",
-      "label": "Illustrative estimate",
-      "body": "A food-delivery platform in India might use PostgreSQL for orders and payments, Redis for menus and sessions, Elasticsearch for “biryani near me” search with typo tolerance in English and Hinglish, object storage plus a CDN for dish photos, Kafka for order events, a time-series store for rider-location metrics and a warehouse for city-level analytics. Each was added because one access pattern outgrew the previous setup, not on day one. A new team building a similar app for one city would start with PostgreSQL, Redis and object storage, and add the rest as numbers demand."
+      "title": "Does this shop need a search service?",
+      "label": "Illustrative example",
+      "body": "A Pune kitchen takes orders from one neighbourhood. A search for “paneer” has started to time out. Before building a second service, check the query plan and try the existing database’s search features. Then collect examples of searches that still fail, including misspellings. If the problem is now ranking, test a search index against those examples and measure how long a price edit takes to appear."
     },
     "pitfalls": [
       {
-        "trap": "Listing many databases without reasons.",
-        "say": "'I'd start with PostgreSQL and Redis; search moves to Elasticsearch once LIKE queries over millions of menu items get slow, and I'd shard orders only when writes approach one primary's limit.'"
+        "trap": "Naming several databases before finding a bottleneck.",
+        "say": "Show the slow operation and the result the change must improve. Test the simplest candidate against it."
       },
       {
-        "trap": "Sharding on day one.",
-        "say": "“At 1,500 writes per second and doubling yearly, one primary lasts about two to three years; I’d design the shard key now but shard later.”"
+        "trap": "Treating a future estimate as a requirement to shard today.",
+        "say": "Set a capacity threshold and a review date. Know how long a migration would take if demand keeps growing."
       }
     ],
     "takeaways": [
-      "Climb the scaling ladder one measured rung at a time.",
-      "Match each specialised store to a distinct access pattern.",
-      "Every extra store has an operational cost.",
-      "Project growth to decide when to shard."
+      "Inspect the work behind the slow request.",
+      "Remove repeated or unnecessary work before moving it elsewhere.",
+      "Check what a read improvement costs on writes.",
+      "Compare a growth estimate with a measured limit."
     ],
     "extraQuestions": [
       {
         "id": "t35-d1",
         "type": "multiple_choice",
         "concept": "when-shard",
-        "prompt": "Writes are 1,500/s today, doubling yearly, and a primary handles about 10,000/s. When does sharding become necessary?",
+        "prompt": "Peak writes double annually from 1,500/s. At which year-end will the first projection exceed the primary’s tested 10,000/s limit?",
         "choices": [
           {
             "id": "a",
-            "label": "In about three years, at 10,000/s"
+            "label": "Year three, at 12,000/s"
           },
           {
             "id": "b",
-            "label": "Immediately, before writes grow"
+            "label": "Year one, at 3,000/s"
           },
           {
             "id": "c",
-            "label": "Never: a primary scales forever"
+            "label": "Year four, at 24,000/s"
           },
           {
             "id": "d",
-            "label": "Next month, when writes double"
+            "label": "Year two, at 6,000/s"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "3,000 then 6,000 then 12,000 per second: the third year crosses the limit."
+        "explanation": "The three estimates are 3,000, 6,000 and 12,000 writes/s. The last exceeds capacity. Leave time to validate the next design before then."
       }
     ],
-    "diagram": "1 primary -> + cache/CDN -> + read replicas -> + bigger box -> + specialised stores -> shard\n(climb a rung only when a measured number forces it)"
+    "diagram": "Phone search → inspect the plan\nScan → check a million rows\nIndex by phone and time → read ten matches"
   }
 }

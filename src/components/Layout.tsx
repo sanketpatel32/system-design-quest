@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { chaptersFor } from '../content/chapters'
 import { rememberSection } from '../content/sections'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useGameStore, useLevel, useStreak } from '../stores/gameStore'
 import { BADGE_LABELS } from '../lib/progression/badges'
 import { IconBadge, IconFlame, IconGem, NavIcon } from './icons/HudIcons'
 import { HelpShortcuts } from './HelpShortcuts'
-import { SectionSwitcher, useCurrentSection } from './brand/SectionSwitcher'
+import { SectionSwitcher } from './brand/SectionSwitcher'
+import { useCurrentSection } from '../lib/ui/useCurrentSection'
 import { pageTitle } from '../lib/ui/pageTitle'
 import { useFitsRow } from '../lib/ui/useFitsRow'
 import { AccountButton } from './AccountButton'
@@ -38,8 +39,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }, [xp])
   const { pathname, search, key } = useLocation()
   const activeTab = nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.to
-    ?? (/^\/(s|topic|quiz|boss|play)\b/.test(pathname) ? '/' : null)
+    ?? (/^\/(s|topic|quiz|boss|play|find|sets)\b/.test(pathname) ? '/' : null)
   const inQuiz = pathname.startsWith('/quiz/') || pathname === '/play'
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (inQuiz) return
+    const find = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
+          event.repeat || event.defaultPrevented || event.isComposing) return
+      const element = event.target as HTMLElement
+      if (element.isContentEditable || element.closest('input, textarea, select, dialog, [role="dialog"], [role="menu"]')) return
+      event.preventDefault()
+      if (pathname === '/find') document.getElementById('find-phrase')?.focus()
+      else navigate('/find', { state: { focusSearch: true } })
+    }
+    window.addEventListener('keydown', find)
+    return () => window.removeEventListener('keydown', find)
+  }, [inQuiz, navigate, pathname])
   const currentSection = useCurrentSection()
   const selection = new URLSearchParams(search)
   const selectedId = selection.get('chapter')
@@ -80,6 +96,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full flex flex-col lg:pl-[15.5rem]">
+      <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-xl focus:bg-card focus:p-3 focus:font-extrabold focus:text-teal"
+        onClick={event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          document.getElementById('content')?.focus({ preventScroll: true })
+          window.scrollTo(0, 0)
+        }}>Skip to content</a>
       <aside className="sidebar hidden lg:flex">
         <div className="flex"><SectionSwitcher variant="sidebar" /></div>
         <nav className="mt-4 flex flex-col gap-1.5" aria-label="Main">
@@ -98,7 +121,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </aside>
       <header className={`shell-header sticky top-0 z-50 short:static ${inQuiz ? 'max-lg:hidden' : ''}`} data-testid="app-header">
         <div className="max-w-[73.75rem] 2xl:max-w-[80rem] mx-auto px-3 max-[399px]:px-2 sm:px-4 py-2 flex items-center justify-between gap-3 max-[399px]:gap-1.5">
-          <div className="flex shrink-0 lg:invisible"><SectionSwitcher variant="header" /></div>
+          <div className="flex shrink-0 items-center sm:gap-4 lg:flex-1">
+            <div className="flex shrink-0 lg:hidden"><SectionSwitcher variant="header" /></div>
+            {pathname === '/find' ? (
+              <div className="hidden lg:block"><Link to="/" className="btn-text text-teal">Back to learning</Link></div>
+            ) : !inQuiz && (
+              <Link to="/find" className="problem-search" aria-label="Find a problem" aria-keyshortcuts="Control+k Meta+k">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
+                  <circle cx="10" cy="10" r="7" /><path d="M15.5 15.5 21 21" />
+                </svg>
+                <span className="hidden lg:inline">Find a problem</span>
+                <kbd aria-hidden className="hidden xl:inline-flex kbd ms-auto text-xs">Ctrl K</kbd>
+              </Link>
+            )}
+          </div>
           <div ref={hudRef} className="relative flex min-w-0 items-center gap-0.5 sm:gap-1">
             <button
               type="button"
@@ -159,7 +195,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className={`flex-1 w-full max-w-[73.75rem] 2xl:max-w-[80rem] mx-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] ${inQuiz ? 'pt-3 sm:pt-6 short:pt-1 lg:pt-6' : 'pt-6'} pb-[calc(7rem+env(safe-area-inset-bottom))] short:pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-10`}>{children}</main>
+      <main id="content" tabIndex={-1} className={`focus:outline-none flex-1 w-full max-w-[73.75rem] 2xl:max-w-[80rem] mx-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] ${inQuiz ? 'pt-3 sm:pt-6 short:pt-1 lg:pt-6' : 'pt-6'} pb-[calc(7rem+env(safe-area-inset-bottom))] short:pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-10`}>{children}</main>
       <GoalToast />
       <nav className={`tabbar lg:hidden ${inQuiz ? 'hidden' : ''}`} aria-label="Main">
         {nav.map((item) => (

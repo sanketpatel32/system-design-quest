@@ -1,27 +1,20 @@
-/** "On this page" chips: jump to a section of the lesson and open it if it is collapsed. */
+import { Link, useLocation } from 'react-router-dom'
+
+/** Keep lesson progress, the last attempted fix and the return route when jumping into the brief. */
 export function SectionNav({ sections }: { sections: { id: string; label: string }[] }) {
-  const go = (id: string) => {
-    const el = document.getElementById(id)
-    if (!el) return
-    if (el instanceof HTMLDetailsElement) el.open = true
-    el.scrollIntoView({ block: 'start' })
-    el.querySelector('summary')?.focus({ preventScroll: true })
-  }
+  const { pathname, search, state } = useLocation()
   return (
     <nav aria-label="On this page" className="section-nav">
       {sections.map((s) => (
-        <a
+        <Link
           key={s.id}
-          href={`#${s.id}`}
+          to={{ pathname, search, hash: s.id }}
+          replace
+          state={state}
           className="section-chip"
-          onClick={(e) => {
-            e.preventDefault()
-            go(s.id)
-            history.replaceState(null, '', `#${s.id}`)
-          }}
         >
           {s.label}
-        </a>
+        </Link>
       ))}
     </nav>
   )

@@ -131,13 +131,13 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
   return (
     <div className="space-y-4 sm:space-y-6 max-w-3xl mx-auto">
       <PageHero
-        meta={mode === 'missed' ? 'Answer correctly three times to finish a question.' : 'Reveal the answer, then rate your recall.'}
+        meta={mode === 'missed' ? 'Answer correctly on three review days to retire a question.' : 'Try to answer from memory before you turn a card over.'}
         title={title}
         icon="review" tone="sky"
         aside={<div className="hidden sm:block rounded-2xl bg-white px-4 py-2 text-center"><p className="font-display text-3xl text-teal tabular-nums">{mode === 'missed' ? missedDue.length : queue.length}</p><p className="text-xs font-extrabold text-dim">due now</p></div>}>
         {mode === 'missed'
-          ? 'Missed questions return after a day. Answer one correctly three times to finish reviewing it.'
-          : 'Your rating sets the next review date. Use the logo to switch sections.'}
+          ? 'A miss brings the question back tomorrow.'
+          : 'Choose how easy it was to remember. That sets the next review date.'}
       </PageHero>
       <div className="flex flex-wrap gap-2" role="group" aria-label="What to review">
         <button type="button" className={`play-pill ${mode === 'cards' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'cards'} onClick={() => setMode('cards')} data-testid="mode-cards">Flashcards · {queue.length}</button>
@@ -198,6 +198,7 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
             ))}
           </div>
           )}
+          {flipped && <Link className="btn-text mt-4 text-teal" to={`/topic/${topicsById.get(current.topicId)!.slug}?step=fix`}>Try the problem again</Link>}
         </div>
       )}
       </>}

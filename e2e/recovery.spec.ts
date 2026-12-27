@@ -49,13 +49,14 @@ test('out of hearts is a nudge, not a lockout: the quiz carries on and can still
   expect(st.quizAttempts['topic-1'].hearts).toBe(0)
 })
 
-test('failure recovery: failing below 70% shows "Not cleared yet", missed ideas, and a retry', async ({ page }) => {
+test('failure recovery: the result shows the score, pass mark, missed ideas and a retry', async ({ page }) => {
   await page.goto('/s/system-design')
   await seed(page, { extra: await wrong(2, 1)(page) })
   await page.goto('/quiz/the-system-design-interview')
-  await expect(page.getByText('Not cleared yet')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '4/6 correct, you need 5' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '4/6 correct' })).toBeVisible()
+  await expect(page.getByText(/You need 5 to pass/)).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Review these ideas' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Try the problem again' })).toHaveAttribute('href', '/topic/the-system-design-interview?step=fix')
   await page.getByRole('button', { name: 'Retry quiz' }).click()
   await expect(page.getByRole('button', { name: /^Question 1/ })).toBeVisible()
   await page.goto('/s/system-design')

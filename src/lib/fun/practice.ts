@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { sectionOfTopic, type SectionId } from '../../content/sections'
 import { kolkataDayKey } from '../streak/kolkata'
+import { clearVisits } from './setVisit'
 
 /**
  * The learner's daily rhythm, kept in this browser: the daily goal (questions answered per day), how many
@@ -66,6 +67,7 @@ function update(fn: (p: Practice) => Practice) {
 
 /** Tests and "Reset progress" start from a clean slate */
 export function resetPractice() {
+  clearVisits()
   state = fresh()
   try { localStorage.removeItem(KEY) } catch { /* ignore */ }
   for (const l of listeners) l()

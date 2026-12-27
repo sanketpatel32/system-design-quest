@@ -1,6 +1,5 @@
 // House style (docs/style-guide.md), checked on the assembled topics.
-// Errors are rules that scripts/authoring/quality/style.py enforces, so they only fire on new content that
-// bypassed rebuild.py; fix them by running `npm run content:build` (or by editing the source text).
+// Fix violations in scripts/authored so rebuilding never rewrites a lesson behind the author's back.
 // Warnings are heuristics (restating explanations, answer leaks, reading time, weak titles): they are listed,
 // never fatal, because a human has to judge each one.
 
@@ -9,7 +8,8 @@ const PROSE = new Set(`label steps title rows prompt explanation body assumption
 trap say useWhen avoidWhen why description constraints result formula workedAnswer reveal outOfScope rubric r3 r4
 functionalRequirements nonFunctionalRequirements reliabilityChecks functional nonFunctional note exclusions
 requirementDistractors deepDivePrompts deepDiveAnswers alternativeArchitectures takeaway setup estimationScenario
-apiPrompt tradeoffPrompt referenceNotes workedEstimate tradeoffAnalysis pitch tradeoff noun text`.split(/\s+/))
+apiPrompt tradeoffPrompt referenceNotes workedEstimate tradeoffAnalysis pitch tradeoff noun text caption labels before values
+conditions details instruction destinations checks example`.split(/\s+/))
 const BLOCK = new Set(`id url slug region kind type sources api exampleApi diagram excalidraw svg requiredKinds requiredCapabilities
 paths model gradingProfile acceptableAlternatives alternativeOrders source tags concept teaches correctChoiceIds
 correctOrder correctNodeIds from to unit icon accent types params`.split(/\s+/))

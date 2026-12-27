@@ -1,208 +1,177 @@
 import { useEffect } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { touchTopic } from '../lib/fun/practice'
 import { readingMinutes } from '../lib/fun/fun'
-import type { Topic } from '../content/types'
-import { SECTION_BY_ID, sectionOfTopic, sectionPath } from '../content/sections'
+import type { Topic, TopicSummary } from '../content/types'
+import { SECTION_BY_ID, sectionOfTopic, sectionPath, shortName } from '../content/sections'
 import { chapterPosition, chapterForTopic } from '../content/chapters'
 import { topicLabel } from '../content/numbering'
-import { allTopics, regions, topicsById } from '../content/catalog'
-import { PASS_PERCENT } from '../lib/scoring/quiz'
+import { allTopics, topicsById } from '../content/catalog'
 import { LessonDeck } from '../components/LessonDeck'
 import { DeepLessonView } from '../components/DeepLessonView'
+import { DiagramFigure } from '../components/DiagramFigure'
 import { BossDeepView } from '../components/BossDeepView'
-import { regionPalette, transitLineColor } from '../lib/design/transitTheme'
+import { regionPalette } from '../lib/design/transitTheme'
 import { Mascot } from '../components/art/Mascot'
 import { IconCheck } from '../components/icons/HudIcons'
 import { suggestionHint } from '../lib/progression/unlocks'
 import { completedTopicIds, useGameStore } from '../stores/gameStore'
 
-export function TopicPage() {
-  const { slug } = useParams()
-  const topic = allTopics.find((t) => t.slug === slug)
+export function TopicPage({ topic }: { topic?: Topic }) {
+  const { state: entry } = useLocation()
   const state = useGameStore()
-  const recordLessonCard = useGameStore((s) => s.recordLessonCard)
   useEffect(() => { if (topic) touchTopic(topic.id, 'lesson') }, [topic])
-  const completed = completedTopicIds(state)
-  const accent = topic ? transitLineColor(topic.region) : 'var(--color-amber)'
-  /** Reverse index: section topics whose seeAlso points at this System Design lesson */
-  const deeperIn = topic
-    ? allTopics.flatMap((t) => (t.seeAlso ?? []).filter((x) => x.topicId === topic.id && !(topic.seeAlso ?? []).some((y) => y.topicId === t.id)).map((x) => ({ t, why: x.why })))
-    : []
-
   if (!topic) {
     return (
       <div className="py-10 text-center">
         <Mascot mood="sad" size={130} className="mx-auto" />
-        <h1 className="font-display text-3xl text-chalk mt-3">Topic not found</h1>
-        <p className="font-bold text-dim mt-1">Byte looked everywhere. This lesson isn’t on the map.</p>
-        <Link to="/" className="btn-cta mt-5">Back to the map</Link>
+        <h1 className="text-3xl mt-3">Topic not found</h1>
+        <p className="font-bold text-dim mt-1">Check the link or find the lesson in its course.</p>
+        <Link to="/" className="btn-cta mt-5">Browse courses</Link>
       </div>
     )
   }
 
+  const completed = completedTopicIds(state)
   const chapter = chapterForTopic(topic.id)
-  const mapPath = sectionPath(sectionOfTopic(topic.id), chapter?.id)
+  const section = SECTION_BY_ID.get(sectionOfTopic(topic.id))!
+  const mapPath = sectionPath(section.id, chapter?.id)
+  const fromFinder = typeof entry?.finderSearch === 'string'
+  const fromSheet = typeof entry?.sheetSearch === 'string'
+  const returnTo = entry?.fromSet ? '/sets/' + entry.fromSet.slug + (entry.fromSet.search ?? '') :
+    fromFinder ? { pathname: '/find', search: entry.finderSearch } :
+    fromSheet ? { pathname: '/cheat-sheet', search: entry.sheetSearch } :
+    entry?.mapSearch ? { pathname: sectionPath(section.id), search: entry.mapSearch } : mapPath
+  const returnState = entry?.fromSet ? { visit: entry.fromSet.visit } : undefined
+  const backLabel = entry?.fromSet ? 'Back to set' : fromFinder ? 'Back to problems' : fromSheet ? 'Back to cheat sheet' :
+    entry?.mapSearch ? 'Back to results' : `${shortName(section)} map`
   const hint = completed.has(topic.id) ? '' : suggestionHint(topic.id, completed)
-
   const pal = regionPalette(topic.region)
-  const regionName = topic.region === 'boss-arena' ? 'Boss fights' : regions.find((r) => r.id === topic.region)?.track === 'fundamentals' ? 'Fundamentals' : regions.find((r) => r.id === topic.region)?.name ?? ''
   const attempt = state.quizAttempts[`topic-${topic.id}`]
   const answered = Object.keys(attempt?.results ?? {}).length
-  const quizAction = answered === topic.questions.length ? 'View results' : answered ? 'Resume quiz' : 'Take the quiz'
-  const finalAction =
-    topic.kind === 'boss' ? (
-      <Link to={`/boss/${topic.slug}`} className="btn-cta flex-1 sm:flex-none">Start boss fight</Link>
-    ) : (
-      <Link to={`/quiz/${topic.slug}`} className="btn-cta flex-1 sm:flex-none">{quizAction}</Link>
-    )
-
+  const savedCard = state.lessonProgress[topic.id]?.card
+  const initialIndex = completed.has(topic.id) ? -1 : savedCard ?? -1
   const prereqLinks = (topic.boss?.prerequisiteTopicIds ?? topic.prereqIds)
-    .map((id) => topicsById.get(id))
-    .filter(Boolean)
+    .map(id => topicsById.get(id)).filter(Boolean)
+  const deeperIn = allTopics.filter(t => t.seeAlso?.some(x => x.topicId === topic.id) &&
+    !topic.seeAlso?.some(y => y.topicId === t.id))
 
   return (
-    <div className="grid xl:grid-cols-[1fr_16.25rem] 2xl:grid-cols-[1fr_19rem] gap-6 items-start">
-      <div className="min-w-0 space-y-4 sm:space-y-5">
-        <header className="unit-banner flex items-center gap-4 px-4 pt-3 pb-2 sm:p-5" style={{ background: pal.deep, ['--banner-shadow' as string]: pal.shadow }}>
-          <div className="min-w-0 flex-1">
-            <h1 className="font-display text-2xl sm:text-3xl text-white leading-tight" data-testid="topic-title">{topic.title}</h1>
-            {chapter ? (
-              <details key={chapter.id} className="lesson-goals text-sm font-extrabold text-white" data-testid="lesson-goals">
-                <summary className="chapter-summary min-h-11 cursor-pointer py-3">
-                  {chapterPosition(topic)} · <span className="inline-block" data-testid="reading-time">{readingMinutes(topic)} min read</span>
-                </summary>
-                {topic.objectives.length > 0 && (
-                  <div className="mb-4 sm:hidden">
-                    <p>What you'll learn</p>
-                    <Objectives items={topic.objectives} />
-                    {hint && <p className="mt-2 font-bold" data-testid="suggestion-hint-phone">{hint}</p>}
-                  </div>
-                )}
-                <nav aria-label="Chapter lessons" className="mb-2 rounded-2xl bg-card p-3 text-chalk">
+    <div className="lesson-page" style={{ '--accent': pal.deep, '--wash': pal.soft } as React.CSSProperties}>
+      <header className="relative mb-1 sm:mb-2">
+        <div className="flex items-center gap-1 max-sm:pe-10 sm:gap-3">
+          <Link className="btn-text min-w-11 shrink-0 justify-center gap-1 text-sm !px-0 text-teal max-sm:-ms-3"
+            aria-label={backLabel} to={returnTo} state={returnState}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="3" fill="none" strokeLinecap="round" /></svg>
+            <span className="hidden sm:inline">{backLabel}</span>
+          </Link>
+          <h1 className="text-lg leading-tight sm:border-l-2 sm:border-rail sm:ps-4 sm:text-2xl" data-testid="topic-title">{topic.title}</h1>
+        </div>
+        <details key={chapter?.id ?? topic.id} open={entry?.showChapter} className="lesson-goals text-sm font-bold text-dim" data-testid="lesson-goals">
+          <summary className="chapter-summary min-h-11 cursor-pointer py-2.5 max-sm:absolute max-sm:top-0 max-sm:-right-2 max-sm:grid max-sm:size-11 max-sm:place-items-center max-sm:text-teal">
+            <svg aria-hidden className="sm:hidden" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+              <circle cx="12" cy="12" r="9.5" /><path d="M12 11v5M12 7.5v.1" />
+            </svg>
+            <span className="sr-only">Lesson goals and details. </span>
+            <span className="max-sm:sr-only">{chapterPosition(topic) ?? topicLabel(topic.id)} · <span data-testid="reading-time">{readingMinutes(topic)} min read</span></span>
+          </summary>
+          <div className="panel grid items-start gap-4 p-4 max-sm:mt-3 sm:grid-cols-2">
+            <div>
+              <p className="mb-2 sm:hidden" aria-hidden>{chapterPosition(topic) ?? topicLabel(topic.id)} · {readingMinutes(topic)} min read</p>
+              <h2 className="text-base text-chalk">What you’ll practise</h2>
+              <ul className="mt-1 list-disc space-y-1 ps-5">
+                {topic.objectives.map(o => <li key={o}>{o}</li>)}
+              </ul>
+              {hint && <p className="mt-3" data-testid="suggestion-hint">{hint}</p>}
+            </div>
+            {chapter && (
+                <nav aria-label="Chapter lessons" className="rounded-2xl bg-paper-2 p-3 text-chalk">
                   <p className="px-1 font-display text-base">{chapter.title}</p>
                   <ol className="mt-1 divide-y divide-paper-3">
                     {chapter.topics.map((t, i) => (
                       <li key={t.id}>
-                        <Link to={`/topic/${t.slug}`} aria-current={t === topic ? 'page' : undefined}
+                        <Link to={`/topic/${t.slug}`} state={{ showChapter: true }} aria-current={t.id === topic.id ? 'page' : undefined}
                           className="flex min-h-11 items-center gap-2 px-1 py-2 aria-[current=page]:text-teal">
                           <span className="tabular-nums">{i + 1}.</span>
                           <span className="flex-1">{t.title}</span>
                           {completed.has(t.id) ? <><IconCheck size={18} /><span className="sr-only">Complete</span></> :
-                            <span className="text-xs text-dim">{t === topic ? 'Here' : `${readingMinutes(t)} min`}</span>}
+                            <span className="text-xs text-dim">{t.id === topic.id ? 'Here' : `${readingMinutes(t)} min`}</span>}
                         </Link>
                       </li>
                     ))}
                   </ol>
                   <Link to={mapPath} className="btn-text text-teal">View chapter on map</Link>
                 </nav>
-              </details>
-            ) : (
-              <p className="text-sm font-extrabold text-white">
-                {regionName} · {topicLabel(topic.id)} · <span data-testid="reading-time">{readingMinutes(topic)} min read</span>
-              </p>
-            )}
-            {topic.objectives.length > 0 && (
-              <>
-                {/* Phones: goals fold away so the first card is on the first screen */}
-                {!chapter && <details className="lesson-goals mt-1 text-white sm:hidden" data-testid="lesson-goals">
-                  <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-extrabold">
-                    What you'll learn · {topic.objectives.length}
-                  </summary>
-                  <Objectives items={topic.objectives} />
-                  {hint && <p className="mt-2 text-sm font-bold text-white" data-testid="suggestion-hint-phone">{hint}</p>}
-                </details>}
-                <div className="hidden sm:block"><Objectives items={topic.objectives} /></div>
-              </>
+
             )}
           </div>
-        </header>
-        {hint && (
-          <p className={`panel items-center gap-2 px-4 ${topic.objectives.length > 0 ? 'hidden sm:flex' : 'flex'} py-2.5 text-sm font-bold text-dim`} data-testid="suggestion-hint">
-            <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: pal.bright }} />
-            {hint}
-          </p>
-        )}
-        <LessonDeck
-          key={topic.id}
-          cards={topic.cards}
-          interactive={topic.interactive}
-          accent={accent}
-          finalAction={finalAction}
-          finalHint={topic.kind === 'boss' ? 'Start with the requirements, then work through the design one stage at a time.'
-            : answered ? undefined : `Get ${Math.ceil(topic.questions.length * PASS_PERCENT / 100)} of ${topic.questions.length} questions right to clear this lesson. You can retry anytime.`}
-          recap
-          skipAction={
-            <Link to={topic.kind === 'boss' ? `/boss/${topic.slug}` : `/quiz/${topic.slug}`} className="inline-flex min-h-[44px] items-center gap-1 text-sm font-extrabold text-teal hover:underline" data-testid="skip-to-quiz">
-              {topic.kind === 'boss' ? 'Skip to boss fight' : answered ? quizAction : 'Skip to quiz'}
-              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </Link>
-          }
-          initialIndex={completed.has(topic.id) ? 0 : (state.lessonProgress[topic.id]?.card ?? 0)}
-          onIndexChange={(i) => recordLessonCard(topic.id, i, topic.cards.length + (topic.interactive ? 1 : 0))}
-        />
-        {topic.deep && <DeepLessonView deep={topic.deep} accent={accent} topicId={topic.id} numbersInCards={topic.cards.some((c) => c.source === 'deep-numbers')} />}
-        {topic.bossDeep && <BossDeepView brief={topic.bossDeep} accent={accent} topicId={topic.id} />}
-        <div className="flex flex-wrap gap-2">
-          <Link to={mapPath} className="btn-quiet">Back to map</Link>
+        </details>
+      </header>
+      <LessonDeck key={topic.id} topic={topic} initialIndex={initialIndex} answered={answered} />
+      <div className="mt-8 grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="min-w-0 space-y-5">
+          {topic.deep && <DeepLessonView key={topic.id} deep={topic.deep} topicId={topic.id} sketch={topic.sketch} />}
+          {topic.bossDeep && <BossDeepView key={topic.id} brief={topic.bossDeep} accent={pal.deep} topicId={topic.id} sketch={topic.sketch} />}
+          {!topic.deep && !topic.bossDeep && <DiagramFigure topicId={topic.id} label={topic.title} sketch={topic.sketch} />}
+          <Link to={returnTo} state={returnState} className="btn-quiet">{entry?.fromSet || fromFinder || entry?.mapSearch || fromSheet ? backLabel : 'Back to map'}</Link>
         </div>
-      </div>
-      <aside className="panel space-y-5 p-5 xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto">
-        {prereqLinks.length > 0 && (
+        <aside aria-label="Lesson links" className="space-y-5 min-w-0 text-[0.9375rem]">
+          {prereqLinks.length > 0 && (
+            <div>
+              <h2 className="font-display text-lg text-chalk mb-2">Helps to know first</h2>
+              <ul className="space-y-1" data-testid="helps-first">
+                {prereqLinks.map((p) => (
+                  <li key={p!.id} className="flex items-center gap-2">
+                    {completed.has(p!.id) ? <IconCheck size={16} color="var(--color-hero-deep)" /> : <span aria-hidden className="ml-1 mr-0.5 h-2 w-2 shrink-0 rounded-full bg-rail" />}
+                    <Link className="tap-link font-bold text-teal hover:underline" to={`/topic/${p!.slug}`}>{p!.title}</Link>
+                    {completed.has(p!.id) && <span className="sr-only">(cleared)</span>}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs font-bold text-dim">You can start here or revisit these first.</p>
+            </div>
+          )}
+          {topic.seeAlso?.length ? (
+            <div data-testid="see-also">
+              <h2 className="font-display text-lg text-chalk mb-2">See also</h2>
+              <ul className="space-y-2 text-sm">
+                {topic.seeAlso.map((s) => {
+                  const t = topicsById.get(s.topicId)
+                  return t ? <RelatedLink key={s.topicId} t={t} why={s.why} done={completed.has(t.id)} /> : null
+                })}
+              </ul>
+            </div>
+          ) : null}
+          {deeperIn.length ? (
+            <div data-testid="deeper-in-sections">
+              <h2 className="font-display text-lg text-chalk mb-2">Related lessons</h2>
+              <ul className="space-y-2 text-sm">
+                {deeperIn.map(t => (
+                  <RelatedLink key={t.id} t={t} why={t.problem.title} done={completed.has(t.id)} />
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div>
-            <h2 className="font-display text-lg text-chalk mb-2">Helps to know first</h2>
-            <ul className="space-y-1" data-testid="helps-first">
-              {prereqLinks.map((p) => (
-                <li key={p!.id} className="flex items-center gap-2">
-                  {completed.has(p!.id) ? <IconCheck size={16} color="var(--color-hero-deep)" /> : <span aria-hidden className="ml-1 mr-0.5 h-2 w-2 shrink-0 rounded-full bg-rail" />}
-                  <Link className="tap-link font-bold text-teal hover:underline" to={`/topic/${p!.slug}`}>{p!.title}</Link>
-                  {completed.has(p!.id) && <span className="sr-only">(cleared)</span>}
+            <h2 className="font-display text-lg text-chalk mb-2">Further reading</h2>
+            <ul className="space-y-2 text-sm font-bold">
+              {topic.sources.map((s) => (
+                <li key={s.url}>
+                  <a className="tap-link text-teal underline-offset-2 hover:underline" href={s.url} target="_blank" rel="noreferrer">
+                    {s.title}
+                  </a>
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-xs font-bold text-dim">Optional. Everything is open.</p>
           </div>
-        )}
-        {topic.seeAlso?.length ? (
-          <div data-testid="see-also">
-            <h2 className="font-display text-lg text-chalk mb-2">See also</h2>
-            <ul className="space-y-2 text-sm">
-              {topic.seeAlso.map((s) => {
-                const t = topicsById.get(s.topicId)
-                return t ? <RelatedLink key={s.topicId} t={t} why={s.why} done={completed.has(t.id)} /> : null
-              })}
-            </ul>
-          </div>
-        ) : null}
-        {deeperIn.length ? (
-          <div data-testid="deeper-in-sections">
-            <h2 className="font-display text-lg text-chalk mb-2">Related lessons</h2>
-            <ul className="space-y-2 text-sm">
-              {deeperIn.map(({ t, why }) => (
-                <RelatedLink key={t.id} t={t} why={why} done={completed.has(t.id)} />
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        <div>
-          <h2 className="font-display text-lg text-chalk mb-2">Further reading</h2>
-          <ul className="space-y-2 text-sm font-bold">
-            {topic.sources.map((s) => (
-              <li key={s.url}>
-                <a className="tap-link text-teal underline-offset-2 hover:underline" href={s.url} target="_blank" rel="noreferrer">
-                  {s.title}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </aside>
+        </aside>
+      </div>
     </div>
   )
 }
 
 /** A related-lesson link that names its section and ticks lessons already cleared */
-function RelatedLink({ t, why, done }: { t: Topic; why: string; done: boolean }) {
+function RelatedLink({ t, why, done }: { t: TopicSummary; why: string; done: boolean }) {
   return (
     <li data-testid={`related-${t.id}`} data-done={done ? 'true' : 'false'}>
       <span className="block text-xs font-extrabold text-dim">{SECTION_BY_ID.get(sectionOfTopic(t.id))?.name}</span>
@@ -214,18 +183,5 @@ function RelatedLink({ t, why, done }: { t: Topic; why: string; done: boolean })
       )}
       <span className="block text-dim">{why}</span>
     </li>
-  )
-}
-
-function Objectives({ items }: { items: string[] }) {
-  return (
-    <ul className="mt-1 space-y-1 font-bold text-white max-w-xl sm:mt-3">
-      {items.map((o) => (
-        <li key={o} className="flex gap-2">
-          <span aria-hidden className="mt-[0.55em] h-2 w-2 shrink-0 rounded-full bg-white" />
-          {o}
-        </li>
-      ))}
-    </ul>
   )
 }

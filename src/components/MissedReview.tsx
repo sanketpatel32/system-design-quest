@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { topicsById } from '../content/catalog'
-import { QuestionRenderer } from './QuestionRenderer'
+import { RoundQuestion } from './QuestionRenderer'
 import { Mascot } from './art/Mascot'
-import { byteReaction } from '../lib/fun/fun'
 import { MISTAKE_STEPS, recordAnswer, type Mistake } from '../lib/fun/practice'
 import { useGameStore } from '../stores/gameStore'
 
@@ -13,7 +12,7 @@ const resolve = (m: Mistake) => {
   return topic && question ? { m, topic, question } : null
 }
 
-/** Questions the learner got wrong before, asked again on later days. Right twice more and they retire. */
+/** Keep the current review stable while answers update the next due dates. */
 export function MissedReview({ due, mistakes, playPath }: { due: Mistake[]; mistakes: Mistake[]; playPath: string }) {
   const markActive = useGameStore((s) => s.markActive)
   // Snapshot the queue: answering moves an item out of "due", but its feedback should stay on screen
@@ -46,7 +45,8 @@ export function MissedReview({ due, mistakes, playPath }: { due: Mistake[]; mist
         You missed this before · from <Link to={`/topic/${cur.topic.slug}`} className="text-teal hover:underline">{cur.topic.title}</Link>
         {' · '}{cur.m.step + 1} of {MISTAKE_STEPS.length} reviews
       </p>
-      <QuestionRenderer
+      <RoundQuestion
+        topicId={cur.topic.id}
         key={`${cur.question.id}-${i}`}
         scrambleSeed={seed}
         question={cur.question}
@@ -57,7 +57,8 @@ export function MissedReview({ due, mistakes, playPath }: { due: Mistake[]; mist
           recordAnswer(cur.topic.id, cur.question.id, r.correct)
           markActive()
           if (r.correct) setRight((n) => n + 1)
-          setReaction(byteReaction(r.correct, r.correct ? 1 : 0, `${cur.question.id}-${seed}`))
+          const days = MISTAKE_STEPS[cur.m.step + 1]
+          setReaction(!r.correct ? 'Review tomorrow' : days ? `Review in ${days} days` : 'Final review complete')
         }}
       />
     </div>

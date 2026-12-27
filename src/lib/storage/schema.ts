@@ -22,6 +22,9 @@ export interface BossDraft {
     label?: string
   }[]
   stageAnswers: Record<string, unknown>
+  /** Progress within a challenge. Older drafts contain just the diagram. */
+  step?: number
+  submitted?: boolean
   updatedAt: string
 }
 
@@ -45,6 +48,7 @@ export interface SrsCardState {
 export interface InterviewSession {
   id: string
   bossId: number
+  untimed?: boolean
   startedAt: number
   stageIndex: number
   stageStartedAt: number

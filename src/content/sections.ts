@@ -1,5 +1,5 @@
 import { orderedTopicsInRegion, regions, topicsById } from './catalog'
-import type { RegionMeta, Topic } from './types'
+import type { RegionMeta, TopicSummary } from './types'
 import { regionPalette } from '../lib/design/transitTheme'
 
 export type SectionId = 'system-design' | 'frontend' | 'backend' | 'networking' | 'databases' | 'os-concurrency' | 'security' | 'cloud-devops'
@@ -29,14 +29,14 @@ export const questName = (id: SectionId) => SECTION_BRAND[id].questName
 
 /** First-class sections. Topic IDs never move between sections, so saved progress (keyed by topic id) is unaffected. */
 export const ALL_SECTIONS: Section[] = [
-  { id: 'system-design', name: 'System Design', blurb: 'Design a system from requirements to rollout, then test your decisions in a mock interview.', regionIds: regions.filter((r) => r.track !== 'fundamentals').map((r) => r.id) },
-  { id: 'frontend', name: 'Frontend', blurb: 'How the browser turns bytes into pixels, and how to keep it fast, safe and accessible.', regionIds: ['f1-frontend'] },
-  { id: 'backend', name: 'Backend', blurb: 'How servers handle requests, failures, jobs and limits.', regionIds: ['f2-backend'] },
-  { id: 'networking', name: 'Networking', blurb: 'Follow a request across networks, from IP routing to TCP, TLS and HTTP.', regionIds: ['f3-networking'] },
-  { id: 'databases', name: 'Databases', blurb: 'How data is modelled, indexed, queried, made durable and replicated.', regionIds: ['f4-databases'] },
-  { id: 'os-concurrency', name: 'Operating Systems & Concurrency', short: 'OS & Concurrency', blurb: 'Processes, threads, memory, scheduling and the bugs that come from sharing.', regionIds: ['f5-os'] },
-  { id: 'security', name: 'Security', blurb: 'Threat models, cryptography basics, secrets, and the attacks every engineer should know.', regionIds: ['f6-security'] },
-  { id: 'cloud-devops', name: 'Cloud & DevOps', blurb: 'Containers, delivery pipelines, infrastructure as code, observability and incidents.', regionIds: ['f7-cloud'] },
+  { id: 'system-design', name: 'System Design', blurb: 'Stop two gates accepting the same ticket. Sketch the design and defend it in a mock interview.', regionIds: regions.filter((r) => r.track !== 'fundamentals').map((r) => r.id) },
+  { id: 'frontend', name: 'Frontend', blurb: 'Make a timetable work by keyboard, fix a shifting layout and find what holds up the first paint.', regionIds: ['f1-frontend'] },
+  { id: 'backend', name: 'Backend', blurb: 'Follow a checkout request, prevent a double charge and get a lost receipt delivered.', regionIds: ['f2-backend'] },
+  { id: 'networking', name: 'Networking', blurb: 'Connect an office, trace a stalled checkout and keep a call clear when packets arrive late.', regionIds: ['f3-networking'] },
+  { id: 'databases', name: 'Databases', blurb: 'Run SQL on sample orders. Read the query plan and stop two buyers claiming one item.', regionIds: ['f4-databases'] },
+  { id: 'os-concurrency', name: 'Operating Systems & Concurrency', short: 'OS & Concurrency', blurb: 'Decide which thread runs next, find a memory leak and keep a player running after a crash.', regionIds: ['f5-os'] },
+  { id: 'security', name: 'Security', blurb: 'Decide what a courier may see, check a refund approval and keep private data out of logs.', regionIds: ['f6-security'] },
+  { id: 'cloud-devops', name: 'Cloud & DevOps', blurb: 'Shrink a release, place it on a cluster and bring the station timetable back after a bad update.', regionIds: ['f7-cloud'] },
 ]
 
 /** Sections that have content (new ones appear as their topics are added) */
@@ -52,7 +52,7 @@ export function sectionOfTopic(topicId: number): SectionId {
   return (t && REGION_SECTION.get(t.region)) || 'system-design'
 }
 
-export function sectionTopics(id: SectionId): Topic[] {
+export function sectionTopics(id: SectionId): TopicSummary[] {
   const s = SECTION_BY_ID.get(id)
   return s ? s.regionIds.flatMap((r) => orderedTopicsInRegion(r)) : []
 }

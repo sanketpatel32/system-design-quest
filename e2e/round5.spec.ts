@@ -8,7 +8,7 @@ const setPractice = (page: Page, v: Record<string, unknown>) =>
   page.evaluate((v) => localStorage.setItem('sdq-practice-v1', JSON.stringify({ goal: 10, days: {}, mistakes: [], last: null, welcomeDone: true, goalCelebrated: null, ...v })), v)
 
 test('a failed catalog request can be retried without leaving an empty course', async ({ page }) => {
-  await page.route(/\/src\/content\/generated\/topics\.json(?:\?.*)?$/, async (route) => {
+  await page.route(/\/assets\/lessons\/index-[a-f0-9]+\.json(?:\?.*)?$/, async (route) => {
     await route.fulfill({ status: 503 })
   }, { times: 1 })
   await page.goto('/')
@@ -40,7 +40,7 @@ test('first visit: choose a course, preview the chapter and start the selected l
   await welcome.getByTestId('welcome-start').click()
   await expect(page.getByTestId('topic-title')).toHaveText(lesson)
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'All sections', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your practice', level: 1 })).toBeVisible()
   await expect(page.getByTestId('today-count')).toHaveText('0 of 5 today')
   await expect(page.getByTestId('home-continue')).toContainText('Frontend')
   await expect(page.getByTestId('home-continue-link')).toHaveAttribute('href', href!)
@@ -210,7 +210,7 @@ test('All sections stays neutral and Review follows the same chapter as the chea
   await expect(page.getByTestId('chapter-1')).toBeVisible()
   const main = page.getByRole('navigation', { name: 'Main' })
   await main.getByRole('link', { name: 'Learn' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('All sections')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your practice')
   await expect(main.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/revision?s=all')
   await main.getByRole('link', { name: 'Review' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Review: all sections')

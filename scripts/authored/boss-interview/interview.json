@@ -1,482 +1,487 @@
 {
  "75": {
   "api": [
-   "POST /v1/links {longUrl, alias?, expiresAt?} (Idempotency-Key) -> 201 {code, shortUrl}",
-   "GET /{code} -> 302 Location: longUrl (301 if analytics are not needed)",
-   "DELETE /v1/links/{code} (owner only)"
+   "POST /v1/links + Idempotency-Key {longUrl, alias?, expiresAt?} → 201 {code, shortUrl}",
+   "GET /{code} → 302 Location: destination, Cache-Control: no-store",
+   "PATCH /v1/links/{code} {longUrl} → 200 {code} (owner only)"
   ],
   "outOfScope": [
    "Link-in-bio pages and QR design",
    "Full marketing analytics dashboards"
   ],
-  "tradeoff": "302 keeps every click visible for analytics at the cost of more redirect traffic; 301 lets browsers cache and cuts load but loses later clicks. Counter-range IDs never collide but are guessable; random IDs need a uniqueness check on insert."
+  "tradeoff": "A temporary redirect with no-store brings returning browsers back for a fresh answer. That costs an extra request and makes edits easier to honour. A long-lived redirect can reduce traffic when a destination is truly permanent."
  },
  "76": {
   "api": [
-   "POST /v1/pastes {content, syntax?, expiresIn?} -> 201 {id, url}",
-   "GET /v1/pastes/{id} -> metadata + content URL (404 after expiry)",
-   "GET /raw/{id} -> text/plain from CDN"
+   "POST /v1/pastes + Idempotency-Key {text, visibility, expiresAt} → 201 {id, url}",
+   "GET /v1/pastes/{id} → 200 {id, text, expiresAt} or 404",
+   "GET /raw/{id} → 200 text/plain or 404"
   ],
   "outOfScope": [
-   "Real-time collaborative editing",
-   "Code execution of pastes"
+   "Running submitted code",
+   "Live collaboration on a snippet"
   ],
-  "tradeoff": "Storing bodies in object storage keeps the database small and cheap but adds a second fetch; inlining small pastes in the row is faster for tiny pastes. Lazy expiry on read is simple, while a sweeper reclaims space on time."
+  "tradeoff": "Storing small snippets in SQL can keep creation in one transaction. Moving large logs to object storage reduces database size but requires a recovery plan for partial uploads."
  },
  "77": {
   "api": [
-   "Gateway check: allow(key=user|ip|apiKey, rule) -> {allowed, remaining, resetAt}",
-   "Denied response: 429 Too Many Requests + Retry-After + X-RateLimit-* headers",
-   "PUT /v1/rules/{id} {limit, window, scope} (admin)"
+   "POST /internal/decisions {accountId, route} → {allowed, remaining, retryAfterSeconds}",
+   "HTTP 429 Too Many Requests + Retry-After: 5",
+   "PUT /v1/rules/{id} {capacity, refillPerSecond, scope} (admin)"
   ],
   "outOfScope": [
    "Billing and quota invoicing",
    "Bot detection with ML"
   ],
-  "tradeoff": "A central Redis token bucket is exact but adds a network hop per request; local in-process buckets are fast but let clients exceed the limit by up to N× across N gateways. Fail-open keeps the product up if Redis is down; fail-closed protects the backend."
+  "tradeoff": "A shared decision avoids double spending under normal operation and costs a network call. Small local allowances reduce that dependency but can strand capacity. Use a separate outage policy for routes that require a confirmed limit."
  },
  "78": {
   "api": [
-   "In-process library: nextId() -> 64-bit long (no network call)",
-   "Optional service: GET /v1/ids?count=100 -> batch of ids",
-   "Admin: lease worker id from etcd/ZooKeeper at startup"
+   "Local library · nextId() → 64-bit integer",
+   "POST /v1/ids {\"count\": 2} → 201 {\"ids\": [\"901\", \"902\"]}",
+   "Unavailable worker → 503, retry through a healthy instance"
   ],
   "outOfScope": [
-   "Human-readable vanity IDs",
-   "Cryptographic secrecy of IDs"
+   "Consecutive invoice numbers without gaps",
+   "Custom codes chosen by customers"
   ],
-  "tradeoff": "Snowflake IDs are time-sortable and need no coordination per id, but rely on sane clocks (refuse to issue if the clock goes backwards). UUIDv4 needs no worker ids at all but is 128-bit and random, which hurts index locality."
+  "tradeoff": "Worker-local sequences avoid a central write per ID. They require careful worker assignment and a rule for clocks moving backwards. An allocator that reserves disjoint ranges is simpler if approximate time ordering is optional."
  },
  "79": {
   "api": [
-   "PUT /v1/kv/{key} {value, context?} (W=2 of 3) -> 200 {version}",
-   "GET /v1/kv/{key} (R=2 of 3) -> value(s) + version vector",
-   "DELETE /v1/kv/{key} -> tombstone"
+   "PUT /v1/kv/{key} {value, context, operationId} → 200 {version}",
+   "GET /v1/kv/{key} → {versions, context}",
+   "DELETE /v1/kv/{key} → deletion marker"
   ],
   "outOfScope": [
    "Secondary indexes and range queries",
    "Multi-key transactions"
   ],
-  "tradeoff": "W+R greater than N (2+2 over 3) gives read-your-writes on healthy replicas at the cost of latency; W=1/R=1 is fastest but can return stale data. Last-write-wins is simple but can drop concurrent cart updates; version vectors keep siblings for the client to merge."
+  "tradeoff": "Waiting for two replies improves overlap in a fixed group but can delay a request. Waiting for one permits faster replies that may miss recent changes. Resolve concurrent cart edits separately from this choice."
  },
  "80": {
   "api": [
-   "GET key -> value or miss",
-   "SET key value EX ttl (+ jitter) -> OK",
-   "DEL key (on writes to the source of truth)"
+   "GET product-key → value or miss",
+   "SET product-key value EXAT unix-deadline → OK",
+   "DEL product-key after a committed catalogue change"
   ],
   "outOfScope": [
    "Durable storage of record (the database stays the source of truth)",
    "Cross-key transactions"
   ],
-  "tradeoff": "Cache-aside with delete-on-write is simple and safe, with a short staleness window; write-through keeps the cache fresh but adds write latency. Replicas protect hot shards from restarts but double memory cost."
+  "tradeoff": "Deleting after the database commit is simple, but a concurrent refill can bring an old value back. Version checks and short lifetimes reduce that risk. Use the authoritative price for payment."
  },
  "81": {
   "api": [
-   "POST /v1/notifications {userId, template, data, channels?, idempotencyKey} -> 202",
+   "POST /v1/notifications {eventId, userId, template, data, channels} → 202 {jobId}",
    "PUT /v1/users/{id}/preferences {push, sms, email, quietHours}",
-   "Provider webhooks: POST /v1/receipts/{provider} (delivered/failed)"
+   "POST /v1/receipts/{provider} {deliveryId, status}"
   ],
   "outOfScope": [
-   "Marketing campaign builder UI",
-   "Writing the SMS/email content itself"
+   "Building a campaign editor",
+   "Writing the advertising copy"
   ],
-  "tradeoff": "Separate queues per channel isolate a slow SMS provider from push, at the cost of more moving parts. At-least-once delivery with an idempotency key avoids lost alerts; exactly-once to the user is impossible once a provider accepts the message."
+  "tradeoff": "Separate channel queues cost more to operate but keep a slow SMS provider from delaying push. A retry can recover a lost send and can also repeat one whose receipt was lost. Store the original delivery ID and reconcile uncertain outcomes."
  },
  "82": {
   "api": [
-   "POST /v1/posts {text, mediaIds?} -> 201 {postId}",
-   "GET /v1/feed?cursor= -> ranked page of posts",
-   "POST /v1/posts/{id}/likes, POST /v1/posts/{id}/comments"
+   "POST /v1/posts + Idempotency-Key {text, mediaIds} → 201 {postId}",
+   "GET /v1/feed?cursor=… → {posts, nextCursor}",
+   "PUT /v1/posts/{id}/likes/me → 204",
+   "POST /v1/posts/{id}/comments {text} → 201 {commentId}"
   ],
   "outOfScope": [
-   "Ads in the feed",
-   "Direct messages"
+   "Paid placement in the feed",
+   "Private messages"
   ],
-  "tradeoff": "Fan-out on write makes feed reads cheap but is expensive for accounts with millions of followers; fan-out on read is cheap to write but slow to read. The hybrid pushes for normal users and pulls celebrity posts at read time."
+  "tradeoff": "Prepared lists save work when people open the app. A huge audience makes those writes costly. Pulling only high-reach authors at read time reduces the burst but adds work to the page request."
  },
  "83": {
   "api": [
-   "POST /v1/tweets {text} (Idempotency-Key) -> 201 {tweetId}",
-   "POST /v1/follows {targetUserId}",
-   "GET /v1/timeline/home?cursor= -> tweets"
+   "POST /v1/tweets + Idempotency-Key {text} → 201 {tweetId, text, createdAt}",
+   "PUT /v1/follows/{accountId} → 204",
+   "GET /v1/timeline/home?cursor=… → {posts, nextCursor}"
   ],
   "outOfScope": [
    "Ads ranking",
    "Direct messages"
   ],
-  "tradeoff": "Precomputed timelines in cache give fast home reads at the cost of write amplification; celebrity tweets are merged at read time to cap fan-out. Timelines are eventually consistent: a tweet may take seconds to appear for followers."
+  "tradeoff": "An immediate view for the author adds a second source of recent messages to reconcile. It keeps publishing independent of the slowest follower update. Merging by post ID prevents a second copy when background work finishes."
  },
  "84": {
   "api": [
-   "WebSocket: send {clientMsgId, to|groupId, ciphertext} -> ack {serverSeq}",
-   "Server push: message, delivered, read receipts",
-   "GET /v1/chats/{id}/messages?afterSeq= (sync after reconnect)"
+   "WebSocket send {clientMessageId, conversationId, ciphertext} → accepted {sequence}",
+   "GET /v1/chats/{id}/messages?afterSeq=… → pending messages",
+   "WebSocket receipt {deviceId, sequence, state}"
   ],
   "outOfScope": [
    "Voice and video calls",
    "Payments in chat"
   ],
-  "tradeoff": "Persistent connections give instant delivery but need a registry of which gateway holds each user. Storing messages until delivered (then deleting) keeps servers small; keeping history server-side enables multi-device sync but costs storage and privacy."
+  "tradeoff": "Keeping only pending messages limits the server’s history but restricts recovery for devices that stay offline too long. Sending a device receipt earlier helps the sender understand delivery, while read receipts remain a separate choice."
  },
  "85": {
   "api": [
-   "POST /v1/uploads -> presigned PUT URL",
-   "POST /v1/posts {mediaKey, caption} -> 201",
-   "POST /v1/follows {userId}; GET /v1/feed?cursor="
+   "POST /v1/uploads → 201 {uploadId, putUrl, expiresAt}",
+   "POST /v1/posts + Idempotency-Key {uploadId, caption} → 201 {postId}",
+   "GET /v1/feed?cursor=… → {posts, imageVariants, nextCursor}"
   ],
   "outOfScope": [
    "Stories and Reels",
    "Direct messages"
   ],
-  "tradeoff": "Presigned direct uploads keep large bytes off app servers; the trade-off is a two-step create (upload, then commit). Serving resized variants from a CDN costs storage per size but saves bandwidth on phones."
+  "tradeoff": "Precomputing sizes spends storage and worker time up front. Popular views become cheaper in bytes and faster to display. For an uncommon size, generate the file on first use and reuse it where access rules permit."
  },
  "86": {
   "api": [
-   "POST /v1/uploads (resumable, chunked) -> uploadId",
-   "GET /v1/videos/{id}/manifest.m3u8 -> renditions",
-   "GET /v1/feed?cursor=; POST /v1/videos/{id}/likes"
+   "POST /v1/uploads {size, type} → 201 {uploadId, partSize}",
+   "POST /v1/uploads/{id}/complete {confirmedParts} → 202 {videoId}",
+   "GET /v1/videos/{id}/manifest.m3u8 → available versions",
+   "GET /v1/feed?cursor=… → {videos, nextCursor}"
   ],
   "outOfScope": [
    "Live streaming",
-   "Creator monetisation and payouts"
+   "Calculating creator payments"
   ],
-  "tradeoff": "Transcoding every upload into a full bitrate ladder costs compute up front but makes playback adaptive; transcoding rare videos on demand saves cost but delays first play. CDN egress dominates cost, so popular segments must be cached at the edge."
+  "tradeoff": "Encoding several sizes in advance reduces first-play delay for popular uploads. Deferring unusual sizes saves work but can postpone high-quality playback. Keep a usable baseline available at publication."
  },
  "87": {
   "api": [
-   "GET /v1/catalogue/rows -> personalised rows",
-   "POST /v1/playback/{titleId} -> manifest URL + licence",
-   "PUT /v1/progress/{titleId} {positionSec}"
+   "GET /v1/catalogue/rows → titles for this profile",
+   "POST /v1/playback/{titleId} → {sessionId, manifestUrl, positionSec}",
+   "PUT /v1/progress/{titleId} {sessionId, sequence, positionSec} → saved or stale"
   ],
   "outOfScope": [
    "Live sports",
    "User-uploaded video"
   ],
-  "tradeoff": "Pushing content into ISP-embedded caches off-peak cuts backbone cost and startup time, but needs prediction of what will be watched. Progress writes are frequent and tolerate small loss, so a KV store with last-write-wins fits."
+  "tradeoff": "The service can accept a small delay in saving progress to keep playback smooth. Order those updates by session and sequence. A last-arrival policy can rewind the viewer, and a largest-position policy ignores deliberate rewinds."
  },
  "88": {
   "api": [
-   "POST /v1/rides {pickup, drop, idempotencyKey} -> rideId",
-   "Driver stream: location {lat, lng, ts} every 4 s",
-   "POST /v1/rides/{id}/accept (conditional: only if unassigned)"
+   "POST /v1/rides + Idempotency-Key {pickup, destination} → 201 {rideId}",
+   "Driver stream {position, observedAt, sequence}",
+   "POST /v1/rides/{id}/accept {offerId} → assignment or conflict"
   ],
   "outOfScope": [
    "Fare surge pricing model details",
    "Driver onboarding and KYC"
   ],
-  "tradeoff": "Keeping live locations in an in-memory geo index is fast but loses data on a crash, which is fine because positions refresh every few seconds. Offering a ride to one driver at a time is fair but slower; offering to several needs an atomic accept."
+  "tradeoff": "The map can trade a small amount of freshness for fast reads. The final assignment needs one durable decision that protects both the ride and driver. More simultaneous offers can shorten waits but create more losing claims."
  },
  "89": {
   "api": [
-   "GET /v1/restaurants?lat&lng&q= -> list",
-   "POST /v1/orders {cart, addressId} (Idempotency-Key) -> orderId",
-   "GET /v1/orders/{id}/track (WebSocket/SSE for rider location)"
+   "GET /v1/restaurants?area=…&q=… → menu matches",
+   "POST /v1/orders + Idempotency-Key {cart, addressId} → 202 {orderId}",
+   "GET /v1/orders/{id} → {orderState, paymentState, refundState, eta}"
   ],
   "outOfScope": [
    "Restaurant POS integration",
    "Grocery delivery"
   ],
-  "tradeoff": "A saga (pay, restaurant accept, rider assign) avoids distributed locks but needs compensations such as refunds. Search served from Elasticsearch plus a menu cache is fast but can show an item that just sold out, so the order step re-checks."
+  "tradeoff": "A saga avoids holding a database transaction open while another business decides whether to cook. Its cost is visible intermediate states. Keep refunds traceable and show the diner what’s still pending."
  },
  "90": {
   "api": [
-   "WebSocket /v1/docs/{id}: op {baseVersion, ops} -> ack {version}",
-   "Server broadcast: transformed ops + presence (cursors)",
-   "GET /v1/docs/{id}/versions; POST /v1/docs/{id}/restore {version}"
+   "WebSocket /v1/docs/{id} → edit {clientId, seq, baseVersion, change} → ack {version}",
+   "Session events → committed edit or temporary presence",
+   "GET /v1/docs/{id}/versions → saved versions"
   ],
   "outOfScope": [
    "Offline editing for weeks",
    "Spreadsheets and slides"
   ],
-  "tradeoff": "One session server owning each document makes ordering simple (OT on a central log), but that server is a hot spot and must fail over. CRDTs allow peer-to-peer and offline edits but carry metadata overhead."
+  "tradeoff": "A session owner simplifies the order of operations but concentrates traffic for a popular document. Distribute ephemeral cursor updates separately and recover the owner from a durable edit log. A sequence CRDT is an option for longer disconnected work."
  },
  "91": {
   "api": [
-   "POST /v1/files/{path}/commit {chunkHashes} -> missing chunk list",
-   "PUT /v1/chunks/{hash} (presigned) ; GET /v1/chunks/{hash}",
-   "POST /v1/shares {path, user, role}"
+   "POST /v1/files/{id}/uploads {baseVersion, chunks} → {uploadId, missingParts}",
+   "POST /v1/files/{id}/commit + Idempotency-Key {uploadId, baseVersion} → version or conflict",
+   "GET /v1/changes?cursor=… → {changes, nextCursor}",
+   "POST /v1/shares {fileId, userId, role}"
   ],
   "outOfScope": [
    "In-browser document editing",
    "Photo editing features"
   ],
-  "tradeoff": "Content-defined chunking with hashes uploads only changed chunks and deduplicates, at the cost of a metadata service that tracks chunk lists. Last-writer-wins on conflicts is simple; saving a conflicted copy avoids silent data loss."
+  "tradeoff": "Reusing chunks reduces transfer cost and makes resuming easier. The service now has to track which versions refer to each chunk and what a caller may access. Preserving conflicting drafts adds storage but keeps both people’s work."
  },
  "92": {
   "api": [
-   "POST /v1/pay {payerVpa, payeeVpa, amount, txnRef} -> PENDING",
-   "POST /v1/collect {fromVpa, amount} -> request id",
-   "GET /v1/txns/{txnRef} (status check after a timeout); GET /v1/txns?cursor="
+   "POST /v1/payments + Idempotency-Key {payeeId, amountPaise} → 202 {reference, status}",
+   "GET /v1/payments/{reference} → {status, updatedAt}",
+   "GET /v1/payments?cursor=… → authorised history"
   ],
   "outOfScope": [
-   "Merchant settlement and payouts",
-   "Credit or lending products"
+   "Merchant settlement reporting",
+   "Loans and credit lines"
   ],
-  "tradeoff": "Treating a timeout as unknown (not failed) and checking status avoids double debits but leaves users waiting. A unique transaction reference makes retries idempotent end to end; daily reconciliation files catch anything the state machine missed."
+  "tradeoff": "A pending state keeps uncertainty visible but leaves the customer waiting. Status checks and reconciliation add work and make it possible to resolve a lost response without immediately requesting a second debit."
  },
  "93": {
   "api": [
-   "POST /v1/wallet/topups {amount} -> gateway order; webhook credits (dedup by gateway id)",
-   "POST /v1/wallet/transfers {to, amount} (Idempotency-Key) -> txnId",
-   "GET /v1/wallet -> balance; GET /v1/wallet/ledger?cursor="
+   "POST /v1/wallet/topups {amountPaise} → funding reference",
+   "POST /v1/wallet/transfers + Idempotency-Key {recipient, amountPaise} → transfer ID",
+   "GET /v1/wallet → available balance",
+   "GET /v1/wallet/ledger?cursor=… → entries"
   ],
   "outOfScope": [
    "Bill payments and recharges",
    "Rewards and cashback engine"
   ],
-  "tradeoff": "A single SQL transaction with ordered row locks keeps balances correct but limits throughput per wallet; a double-entry ledger lets nightly jobs prove sum(ledger) equals balances. Sharding by user keeps most transfers on one shard but cross-shard transfers then need a saga."
+  "tradeoff": "A transaction with ordered row locks makes two simultaneous transfers easier to reason about, but a busy account can develop a queue. Keep that decision short, move notifications outside it and measure time waiting for locks."
  },
  "94": {
   "api": [
-   "GET /v1/shows/{id}/seats -> seat map (cached, few seconds stale)",
-   "POST /v1/holds {showId, seatIds} -> holdId, expiresAt (+10 min)",
-   "POST /v1/bookings {holdId, paymentId} -> booking"
+   "GET /v1/shows/{id}/seats → availability snapshot",
+   "POST /v1/holds + Idempotency-Key {showId, seatIds} → {holdId, expiresAt}",
+   "POST /v1/bookings + Idempotency-Key {holdId, paymentId} → ticket or payment review"
   ],
   "outOfScope": [
    "Food and beverage add-ons",
    "Dynamic pricing"
   ],
-  "tradeoff": "A conditional update (FREE to HELD) per seat prevents double booking without global locks; the cached seat map may show a seat that was just taken, so the hold is the source of truth. Short holds free unsold seats sooner but frustrate slow payers."
+  "tradeoff": "Ten minutes gives a buyer time to pay while keeping inactive customers from holding seats indefinitely. It also creates a race at expiry. A confirmation needs to prove that it belongs to the live hold before issuing a ticket."
  },
  "95": {
   "api": [
-   "GET /v1/trains?from&to&date -> availability (cached)",
-   "POST /v1/bookings {trainId, class, quota, passengers} (token from waiting room) -> PNR pending",
-   "POST /v1/bookings/{pnr}/pay -> confirmed or released"
+   "GET /v1/trains?from=…&to=…&date=… → availability",
+   "POST /v1/attempts {admissionToken, journey, passengers} → attemptId",
+   "POST /v1/attempts/{id}/payment + Idempotency-Key → pending or confirmed outcome",
+   "GET /v1/attempts/{id} → {status, pnr?, refundStatus?}"
   ],
   "outOfScope": [
    "Refund rules engine",
    "Station display boards"
   ],
-  "tradeoff": "A waiting room with tokens protects inventory from 10 a.m. spikes but adds queueing time; the conditional decrement per train, class and quota keeps counts exact. Releasing seats on payment timeout keeps inventory honest at the cost of some failed bookings."
+  "tradeoff": "Limiting admission protects the reservation service at the cost of a visible queue. This design allocates after payment so an abandoned checkout doesn’t occupy a berth. A confirmed charge can still need a refund if inventory runs out."
  },
  "96": {
   "api": [
-   "Internal: POST /v1/scores {contestId, teamId, points} (from scoring feed)",
-   "GET /v1/contests/{id}/rank/{teamId} -> rank",
-   "GET /v1/contests/{id}/top?n=100"
+   "POST /internal/score-events {matchId, eventId, version, changes} → accepted version",
+   "GET /v1/contests/{id}/teams/{team}/rank → {position, points, asOf}",
+   "GET /v1/contests/{id}/leaders?limit=100 → {teams, asOf, final}"
   ],
   "outOfScope": [
-   "Reward fulfilment",
-   "Team creation UI"
+   "Creating fantasy teams",
+   "Delivering prizes"
   ],
-  "tradeoff": "A Redis sorted set per contest gives O(log n) rank updates and reads but must fit in memory; sharding a huge contest needs approximate ranks. Caching top-N for a few seconds cuts load but shows slightly stale ranks."
+  "tradeoff": "Sharing a recent top 100 handles the post-wicket rush. Personal rank still costs a lookup, and the two views can briefly disagree. Show their timestamps and publish a separate, verified final version."
  },
  "97": {
   "api": [
-   "GET /v1/suggest?prefix=pan&lang= -> top 10 suggestions",
-   "Offline: builder publishes prefix to top-k snapshot every few minutes",
-   "Client: debounce 100-200 ms, cache recent prefixes"
+   "GET /v1/suggest?prefix=pan&lang=en → {version, items}",
+   "GET /v1/suggest?prefix=pani&lang=hi-Latn → a language-specific list"
   ],
   "outOfScope": [
-   "Full search results page",
-   "Personalised suggestions per user"
+   "Full product search results",
+   "Personal search history"
   ],
-  "tradeoff": "Precomputed top-k per prefix in memory gives single-digit millisecond responses but trending terms appear only after the next snapshot. Normalising Hinglish and typos at build time widens matches but can surface odd suggestions."
+  "tradeoff": "Waiting for a pause reduces redundant lookups but adds a delay before the first result. A snapshot makes common reads cheap, at the cost of waiting for the next release before a new phrase appears."
  },
  "98": {
   "api": [
-   "Internal: frontier.enqueue(url, priority) / dequeue(host)",
-   "Fetcher: GET page respecting robots.txt and per-host delay",
-   "Store: PUT raw page to object storage; emit links to the dedup stage"
+   "schedule(collection, url) → queued or already known",
+   "leaseNext(worker) → {url, attemptId, deadline} or wait",
+   "complete(attemptId, objectId) → accepted or superseded"
   ],
   "outOfScope": [
-   "Ranking search results",
-   "Executing JavaScript-heavy pages"
+   "Ranking the pages for search",
+   "Running JavaScript to render pages"
   ],
-  "tradeoff": "Per-host queues make politeness easy but need many queues; a Bloom filter for seen URLs is memory-cheap but has false positives that skip a few new pages. Re-crawl frequency trades freshness against bandwidth."
+  "tradeoff": "More visits keep changing pages fresh but consume a partner’s limited capacity. Prioritise pages where a delay matters and reserve a small share for checking rarely updated material."
  },
  "99": {
   "api": [
-   "GET /v1/search?q=&filters=&sort=&cursor= -> results + facets",
-   "Internal: catalogue CDC events -> indexer",
-   "GET /v1/search/suggest?q="
+   "GET /v1/search?q=shoes&size=8&maxPrice=3000 → {products, facets, nextCursor}",
+   "GET /v1/products/{id}/offer → {price, stock, version}",
+   "Catalogue change → {productId, version, changedFields}"
   ],
   "outOfScope": [
-   "Ads and sponsored listings",
-   "Recommendations"
+   "Sponsored listings",
+   "Personal recommendations"
   ],
-  "tradeoff": "Indexing from CDC keeps search eventually consistent with the catalogue (seconds behind) but decouples it; more shards spread load but make every query fan out. Caching popular queries helps until filters make queries unique."
+  "tradeoff": "Splitting the index keeps each part manageable, but every all-shard query creates more internal calls. Extra copies can share those calls. A short result cache reduces repeated work where shoppers use the same filters."
  },
  "100": {
   "api": [
-   "POST /v1/metrics (batched samples: name, labels, ts, value)",
-   "GET /v1/query?expr=&from&to&step -> series",
-   "PUT /v1/alerts/{id} {expr, for, notify}"
+   "POST /v1/samples {source, points} → batch receipt",
+   "GET /v1/series?name=queue_size&from=…&to=…&step=1h → timestamped values",
+   "PUT /v1/rules/{id} {condition, interval, destination} → saved rule"
   ],
   "outOfScope": [
    "Distributed tracing",
    "Log search"
   ],
-  "tradeoff": "Rollups (1 min, 1 h) make long-range dashboards fast and cheap but lose detail; high-cardinality labels explode series count, so they must be limited. Evaluating alerts every 15-30 s trades detection speed against load."
+  "tradeoff": "Short check intervals help detect incidents quickly but consume more read capacity. Save work on long-range dashboards by reading summaries and keeping enough recent samples to investigate spikes."
  },
  "101": {
   "api": [
-   "Agent ships batches: POST /v1/logs (compressed, at-least-once)",
-   "GET /v1/logs/search?q=&service=&from&to",
-   "Retention policy: hot 7 d, warm 30 d, archive"
+   "POST /v1/logs {source, batchId, events} → receipt",
+   "GET /v1/logs?service=orders&from=…&to=…&q=timeout → {events, nextCursor, coveredUntil}"
   ],
   "outOfScope": [
    "Metrics dashboards",
-   "Distributed tracing UI"
+   "A distributed tracing interface"
   ],
-  "tradeoff": "Buffering in Kafka absorbs bursts and lets indexers fall behind safely, at the cost of a few seconds of search lag. Full-text indexing every line is powerful but expensive; indexing only labels and scanning text is cheaper but slower to search."
+  "tradeoff": "A rich text index makes broad incident searches fast. It also costs CPU and space for every new line. A narrow index is a good starting point when responders can reliably limit results by service and time."
  },
  "102": {
   "api": [
-   "Produce(topic, key, value) -> partition, offset (acks=all)",
-   "Fetch(topic, partition, offset, maxBytes) -> records",
-   "CommitOffset(group, partition, offset)"
+   "append(topic, key, batch) → {partition, offsets}",
+   "fetch(topic, partition, offset, maxBytes) → records",
+   "commit(group, topic, partition, nextOffset) → confirmation"
   ],
   "outOfScope": [
    "Message transformation and routing rules",
    "Exactly-once end to end across external systems"
   ],
-  "tradeoff": "acks=all with in-sync replicas makes writes durable but slower; acks=1 is faster and can lose recent messages on leader failure. Ordering holds only within a partition, so the key choice sets both ordering and parallelism."
+  "tradeoff": "Per-order routing lets unrelated orders proceed in parallel. A global sequence would need coordination across those orders. It’s an extra cost when no reader needs to compare them."
  },
  "103": {
   "api": [
-   "POST /v1/jobs {cron|runAt, payload, retries} -> jobId",
-   "GET /v1/jobs/{id}/runs -> history",
-   "Workers: claim due jobs (SKIP LOCKED), heartbeat, report result"
+   "POST /v1/jobs {schedule, timeZone, task, retryPolicy} → jobId",
+   "GET /v1/jobs/{id}/runs → {runs, nextCursor}",
+   "report(runId, attempt, lease, outcome) → accepted or superseded"
   ],
   "outOfScope": [
-   "Workflow DAG authoring UI",
-   "Running arbitrary user containers"
+   "A visual workflow editor",
+   "Running arbitrary code supplied by users"
   ],
-  "tradeoff": "Polling a SQL table indexed by next_run_time is simple and transactional but limits scale; a time-bucketed queue scales further but is harder to reason about. At-least-once execution means jobs must be idempotent."
+  "tradeoff": "An indexed table lets the scheduler claim work and save the next occurrence together. Time buckets can narrow large scans when polling falls behind, but require extra care when jobs move or remain overdue."
  },
  "104": {
   "api": [
-   "GET /v1/places/nearby?lat&lng&radius&category -> ids + distance",
-   "GET /v1/places/{id} -> details (cached)",
-   "POST /v1/places / PUT /v1/places/{id} (owners, moderated)"
+   "GET /v1/places/nearby?lat=…&lng=…&radiusM=100&category=cafe → {places, distancesM}",
+   "GET /v1/places/{id} → current approved details",
+   "POST /v1/places/{id}/edits → review reference"
   ],
   "outOfScope": [
    "Reviews and ratings system",
    "Turn-by-turn navigation"
   ],
-  "tradeoff": "Geohash cells are easy to shard and cache but cell edges need neighbour lookups; a quadtree adapts to density but is harder to update. New places appear after the next index rebuild, which is acceptable for this product."
+  "tradeoff": "Fixed cells have a straightforward cache key and work well for regular densities. Smaller cells in crowded areas cut the number of candidates but make covering a large radius more expensive."
  },
  "105": {
   "api": [
-   "GET /v1/sale/{itemId} -> static page from CDN + stock hint",
-   "POST /v1/reservations {itemId, qty} (token from waiting room) -> reservationId (expires)",
-   "POST /v1/orders {reservationId, paymentId}"
+   "GET /v1/sales/{id} → offer and current sale state",
+   "POST /v1/reservations + Idempotency-Key {saleId, turn} → {reservationId, expiresAt}",
+   "POST /v1/orders {reservationId, paymentRef} → order status"
   ],
   "outOfScope": [
    "Catalogue management",
    "Post-sale returns"
   ],
-  "tradeoff": "Splitting stock into buckets lets many atomic decrements run in parallel without one hot row, at the cost of possibly showing sold out while another bucket has units. The waiting room trades a queueing delay for a backend that stays up."
+  "tradeoff": "Dividing real stock among several records reduces competition for one lock. An empty pool no longer tells you the total availability, so routing the last few customers and releasing expired holds take more care."
  },
  "106": {
   "api": [
-   "GET /v1/hotels?city&checkIn&checkOut&filters -> results",
-   "POST /v1/reservations {roomTypeId, nights} -> hold",
-   "POST /v1/reservations/{id}/confirm {paymentId} -> confirmed (supplier API)"
+   "GET /v1/hotels?city=…&checkIn=…&checkOut=… → options",
+   "POST /v1/reservations {roomTypeId, checkIn, checkOut} → {id, status, expiresAt}",
+   "POST /v1/reservations/{id}/confirm + Idempotency-Key → status",
+   "GET /v1/reservations/{id} → {stay, supplierStatus, paymentStatus}"
   ],
   "outOfScope": [
    "Loyalty programme",
    "Reviews and photos moderation"
   ],
-  "tradeoff": "Decrementing availability per night in one SQL transaction prevents overbooking; the search cache can be slightly stale, so booking re-checks. Calling the supplier synchronously gives instant confirmation but ties uptime to theirs; async confirmation needs a pending state."
+  "tradeoff": "A recent snapshot keeps hotel search responsive. Rechecking at booking can disappoint a guest if the last room just went, so show alternatives. Partner confirmation may also need a pending state and a later notification."
  },
  "107": {
   "api": [
-   "GET /c/{clickId} -> redirect to advertiser (logs the click)",
-   "Stream: clicks keyed by ad_id -> 1-minute counts",
-   "GET /v1/reports?adId&from&to&granularity=minute"
+   "POST /v1/clicks {clickId, adId, occurredAt} → receipt",
+   "GET /v1/reports?adId=…&from=…&to=… → {minutes, version, status}",
+   "verify(period, inputVersion) → checked report or discrepancies"
   ],
   "outOfScope": [
-   "Bidding and ad ranking",
-   "Fraud detection models"
+   "Running an ad auction",
+   "Building a fraud classifier"
   ],
-  "tradeoff": "Stream aggregation gives near-real-time numbers but late or duplicate events make them approximate; the daily batch recompute from raw clicks is the number billing trusts. Dedup by click id costs state in the stream job."
+  "tradeoff": "A longer wait catches more late events before the first report but keeps customers waiting. Versioned early totals and a separate verified release give the two audiences different guarantees."
  },
  "108": {
   "api": [
-   "POST /v1/orders {symbol, side, type, price?, qty, clientOrderId} -> ack",
-   "DELETE /v1/orders/{id} -> cancel",
-   "Market data stream: trades and order-book updates"
+   "POST /v1/orders {clientOrderId, symbol, side, type, limit?, quantity} → reference and status",
+   "POST /v1/orders/{id}/cancellations {requestId} → recorded result",
+   "Trade event → {fillId, symbol, sequence, price, quantity}"
   ],
   "outOfScope": [
    "Portfolio analytics",
    "KYC onboarding"
   ],
-  "tradeoff": "A single-threaded in-memory matching engine per symbol gives deterministic price-time priority and microsecond latency, at the cost of scaling by symbol only. The sequenced, replicated log lets a standby replay to the same state."
+  "tradeoff": "One writer keeps the decision order simple for a single book. A busy symbol can exhaust it even when other machines are idle. Move independent work outside matching and test the worst burst before adopting a more complex design."
  },
  "109": {
   "api": [
-   "POST /v1/rooms -> roomId; POST /v1/rooms/{id}/join -> token + SFU address",
-   "WebSocket signalling: offer/answer/ICE candidates",
-   "Media: WebRTC to the SFU (TURN relay fallback)"
+   "POST /v1/rooms/{id}/join {sessionId} → authorised media endpoint",
+   "Signalling channel → connection offers, answers and candidate paths",
+   "Media subscriptions → selected tracks and target quality"
   ],
   "outOfScope": [
    "Recording and transcription",
-   "Webinar mode for 10,000 viewers"
+   "Broadcasting to a very large webinar"
   ],
-  "tradeoff": "An SFU forwards streams without mixing, keeping latency low and server CPU modest, but each client downloads several streams; simulcast lets the SFU send a lower layer to weak connections. TURN relays work through firewalls but cost bandwidth."
+  "tradeoff": "Forwarding gives each participant a flexible layout and spares the server from composing every frame. A mixer shifts some decoding work from the viewer to the server, which can suit devices that struggle with many streams."
  },
  "110": {
   "api": [
-   "GET /v1/live/{matchId}/manifest.m3u8 -> ABR renditions (multi-CDN)",
-   "POST /v1/entitlements/check -> allowed",
-   "PUT /v1/progress/{contentId} {positionSec} (VOD resume)"
+   "POST /v1/live/{matchId}/sessions → playback authorisation and playlist URL",
+   "GET /matches/{id}/live.m3u8 → available segments",
+   "PUT /v1/recordings/{id}/progress {position, version} → saved position"
   ],
   "outOfScope": [
    "Live chat and polls",
    "Fantasy contest integration"
   ],
-  "tradeoff": "Multi-CDN spreads tens of millions of viewers and survives a CDN outage, at the cost of steering logic. Longer segments improve efficiency but add live latency; pre-scaling login and entitlement before the toss avoids a thundering herd."
+  "tradeoff": "Two-second segments double the request rate compared with four-second ones. The same number of buffered segments covers less time, which brings viewers closer to live but leaves less protection against a slow download."
  },
  "111": {
   "api": [
-   "POST /v1/submissions {problemId, language, code} -> submissionId",
-   "GET /v1/submissions/{id} -> status/verdict (or push via WebSocket)",
-   "Workers: run tests in a sandbox with CPU, memory and time limits"
+   "POST /v1/submissions + Idempotency-Key {problemId, language, source} → submissionId",
+   "GET /v1/submissions/{id} → {state, verdict?, publicDetails?}"
   ],
   "outOfScope": [
    "Plagiarism detection",
    "Interactive debugging"
   ],
-  "tradeoff": "A queue per contest isolates contest spikes from practice traffic; warm sandbox pools cut start-up time but cost idle capacity. Strong isolation (no network, seccomp, separate VM) is slower to start but safer than plain containers."
+  "tradeoff": "Ready runners reduce waiting at a scheduled start but cost money while idle. A small pool plus additional instances as the queue grows can handle a mix of practice and contest traffic."
  },
  "112": {
   "api": [
-   "SMTP inbound on port 25 (SPF, DKIM, DMARC checks)",
-   "GET /v1/mailboxes/inbox?cursor= -> message headers; GET /v1/messages/{id}",
-   "POST /v1/messages/send -> queued; GET /v1/search?q="
+   "POST /v1/messages + Idempotency-Key {to, subject, body, attachments} → queued message ID",
+   "GET /v1/mailboxes/inbox?cursor=… → entries and next cursor",
+   "GET /v1/messages/{id} → authorised message and attachment references",
+   "GET /v1/search?q=… → permitted matches"
   ],
   "outOfScope": [
    "Calendar and contacts",
    "Newsletter marketing tools"
   ],
-  "tradeoff": "Bodies in object storage with per-user metadata keeps inbox listing fast and cheap; full-text search needs a per-user index that lags new mail slightly. Spam filtering before delivery protects users but adds latency to inbound mail."
+  "tradeoff": "Filtering before visibility reduces exposure to unwanted mail but increases arrival delay. Keep the accepted message safe while filters run and monitor the age of the oldest unchecked delivery."
  },
  "113": {
   "api": [
-   "PUT /{bucket}/{key} (multipart for large objects) -> ETag",
-   "GET /{bucket}/{key} (Range supported)",
-   "GET /{bucket}?prefix=&continuation-token= -> list"
+   "PUT /{bucket}/{key} → current version reference",
+   "GET /{bucket}/{key}?version=… → verified bytes",
+   "GET /{bucket}?prefix=invoices/&cursor=… → page of keys",
+   "GET /uploads/{requestId} → scoped upload receipt"
   ],
   "outOfScope": [
    "POSIX file locking",
    "In-place partial edits"
   ],
-  "tradeoff": "Erasure coding (8+4) stores data at 1.5× overhead versus 3× for replication but needs more nodes per read and costly repairs; small objects are often replicated instead. Strong read-after-write needs the metadata commit to happen last."
+  "tradeoff": "An 8 + 4 layout uses 1.5 times the original payload space in this model. It requires coordination across storage locations and repair work after a failure. Whole copies can be simpler for tiny, frequently requested files."
  },
  "114": {
   "api": [
-   "POST /v1/posts/{id}/like (idempotent per user) -> 200",
-   "GET /v1/posts/{id}/likes/count -> approximate within a second",
-   "Internal: INCR one of 32 sub-keys; periodic flush to durable store"
+   "PUT /v1/posts/{id}/my-like → active state and version",
+   "GET /v1/posts/{id}/count → {total, asOf}",
+   "Count event → {eventId, postId, delta, layoutVersion}"
   ],
   "outOfScope": [
    "Per-user like history UI",
    "Fraud detection"
   ],
-  "tradeoff": "Sharding a hot counter into 32 sub-keys spreads writes but makes reads sum 32 values; a 1-second read cache makes counts slightly stale. The unique (user, post) insert stops double likes but is itself a write per like."
+  "tradeoff": "Splitting a busy key into 32 parts makes writes easier to distribute but turns a fresh read into a sum. A shared short-lived result helps when viewers accept a delay. Strict inventory decisions need a different guarantee."
  }
 }

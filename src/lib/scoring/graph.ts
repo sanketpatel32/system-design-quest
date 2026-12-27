@@ -1,21 +1,24 @@
 import type { ArchitectureRubric, CanvasComponentType } from '../../content/types'
+import { SIGNED_UPLOAD, typeLabels } from '../../content/canvas'
 
 export interface UserGraph {
   nodes: { id: string; type: CanvasComponentType; label: string }[]
   edges: { source: string; target: string; label?: string }[]
 }
 
-function nodeTypes(graph: UserGraph): CanvasComponentType[] {
-  return graph.nodes.map((n) => n.type)
+function acceptedTypes(type: CanvasComponentType, rubric: ArchitectureRubric) {
+  // A substitute may stand in for a role, but one node cannot fill two required roles.
+  return [type, ...(rubric.acceptableAlternatives[type] ?? []).filter(t => !rubric.requiredCapabilities.includes(t))]
 }
 
 function hasPath(
   graph: UserGraph,
-  fromType: CanvasComponentType,
-  toType: CanvasComponentType,
+  fromTypes: CanvasComponentType[],
+  toTypes: CanvasComponentType[],
+  fromId?: string,
 ): boolean {
-  const fromNodes = graph.nodes.filter((n) => n.type === fromType).map((n) => n.id)
-  const toNodes = graph.nodes.filter((n) => n.type === toType).map((n) => n.id)
+  const fromNodes = graph.nodes.filter(n => fromTypes.includes(n.type) && (!fromId || fromId === n.id)).map(n => n.id)
+  const toNodes = graph.nodes.filter((n) => toTypes.includes(n.type)).map((n) => n.id)
   if (fromNodes.length === 0 || toNodes.length === 0) return false
 
   const adj = new Map<string, string[]>()
@@ -32,7 +35,7 @@ function hasPath(
       const cur = stack.pop()
       if (!cur || seen.has(cur)) continue
       seen.add(cur)
-      if (targetSet.has(cur)) return true
+      if (cur !== start && targetSet.has(cur)) return true
       for (const n of adj.get(cur) ?? []) stack.push(n)
     }
     return false
@@ -44,28 +47,21 @@ function hasPath(
 
 // An unsafe flow is a direct edge that skips the layer in between (e.g. client wired straight to the DB).
 // Reachability is not enough: in every layered design the client eventually reaches the DB through services.
-function hasDirectEdge(
+function hasUnsafeShortcut(
   graph: UserGraph,
   fromType: CanvasComponentType,
   toType: CanvasComponentType,
 ): boolean {
   const typeOf = new Map(graph.nodes.map((n) => [n.id, n.type]))
-  return graph.edges.some((e) => typeOf.get(e.source) === fromType && typeOf.get(e.target) === toType)
-}
-
-function hasUnsafeFlow(graph: UserGraph, rubric: ArchitectureRubric): boolean {
-  return rubric.unsafeFlows.some((flow) => hasDirectEdge(graph, flow.from, flow.to))
-}
-
-function capabilitySatisfied(
-  graph: UserGraph,
-  type: CanvasComponentType,
-  rubric: ArchitectureRubric,
-): boolean {
-  const types = nodeTypes(graph)
-  if (types.includes(type)) return true
-  const alts = rubric.acceptableAlternatives[type] ?? []
-  return alts.some((alt) => types.includes(alt))
+  return graph.edges.some(e => {
+    if (typeOf.get(e.source) !== fromType || typeOf.get(e.target) !== toType) return false
+    // The same client needs a separate path to the service that grants upload permission.
+    if (fromType === 'client' && toType === 'blob_storage' && e.label === SIGNED_UPLOAD) {
+      const withoutUploads = graph.edges.filter(link => typeOf.get(link.target) !== 'blob_storage')
+      return !hasPath({ ...graph, edges: withoutUploads }, ['client'], ['service'], e.source)
+    }
+    return true
+  })
 }
 
 export interface GraphGrade {
@@ -87,27 +83,35 @@ export function gradeArchitecture(
   const capTotal = rubric.requiredCapabilities.length
   let capScore = 0
   for (const cap of rubric.requiredCapabilities) {
-    if (capabilitySatisfied(graph, cap, rubric)) {
+    const types = acceptedTypes(cap, rubric)
+    if (graph.nodes.some(n => types.includes(n.type))) {
       capScore += 1
     } else {
-      feedback.push(`Missing capability: ${cap.replace(/_/g, ' ')}.`)
+      feedback.push(`Add ${types.map(type => typeLabels[type]).join(' or ')} to the diagram.`)
     }
   }
 
   const pathTotal = rubric.requiredPaths.length
   let pathScore = 0
   for (const p of rubric.requiredPaths) {
-    if (hasPath(graph, p.from, p.to)) {
+    const from = acceptedTypes(p.from, rubric)
+    const to = acceptedTypes(p.to, rubric)
+    if (hasPath(graph, from, to)) {
       pathScore += 1
     } else {
-      feedback.push(`Expected flow from ${p.from} to ${p.to}.`)
+      feedback.push(p.from === p.to
+        ? `Connect two different ${typeLabels[p.from]} nodes to show how they communicate.`
+        : `Show a path from ${typeLabels[p.from]} to ${to.map(t => typeLabels[t]).join(' or ')}. Check the arrow direction.`)
     }
   }
 
   let reliability = 1
-  if (hasUnsafeFlow(graph, rubric)) {
+  for (const flow of rubric.unsafeFlows) {
+    if (!hasUnsafeShortcut(graph, flow.from, flow.to)) continue
     reliability = 0.4
-    feedback.push('Unsafe flow detected (e.g., client hitting DB directly).')
+    feedback.push(flow.to === 'blob_storage'
+      ? 'Route the upload through your service, or show a path to the service for permission and mark the transfer as a signed upload.'
+      : `Remove the direct ${typeLabels[flow.from]} → ${typeLabels[flow.to]} connection. Show where the service checks access first.`)
   }
 
   const capRatio = capTotal === 0 ? 1 : capScore / capTotal

@@ -7,9 +7,9 @@
   "title": "Capacity Planning for One Service",
   "kind": "lesson",
   "objectives": [
-   "Turn daily users and per-user actions into peak read and write rates",
-   "Estimate storage growth and the RAM needed for a hot set",
-   "Decide which number drives the design: reads, writes, storage or memory"
+   "Estimate peak reads and writes from daily activity",
+   "Size a cache for the posts people return to",
+   "Compare demand with measured limits in matching units"
   ],
   "difficulty": 2,
   "durationMinutes": 12,
@@ -20,8 +20,8 @@
    {
     "id": "t351-c1",
     "kind": "text",
-    "title": "Four numbers decide most designs",
-    "body": "Before choosing a database or a cache, estimate four things for the service: peak reads per second, peak writes per second, how fast stored data grows, and how much of it is hot enough to keep in memory. Each one points at a different bottleneck, and the largest one shapes the design.",
+    "title": "Which limit will the feed hit first?",
+    "body": "A server might have months of disk space left and still struggle at six. Compare each demand with its own limit. For this feed, 14,000 reads per second divided by a limit of 10,000 gives 1.4. The peak needs 40% more read capacity.",
     "teaches": [
      "capacity-inputs"
     ]
@@ -29,34 +29,40 @@
    {
     "id": "t351-c2",
     "kind": "text",
-    "title": "Worked example: a feed service at 10M daily users",
-    "body": "Each user reads 40 items and posts 2 a day, 1 KB per post. Reads: 10M × 40 = 400M a day, about 4,600 per second on average and about 14K at a 3x peak. Writes: 10M × 2 = 20M a day, about 230 per second and about 700 at peak. Storage grows 20 GB a day, about 7.3 TB a year. If the last 7 days are hot, that is 140 GB of hot data.",
+    "title": "Worked example · Ten million readers",
+    "body": "Each person reads 40 posts and writes two per day. A post takes 1 KB. Assume the busiest minute runs at three times the daily average.",
     "teaches": [
      "read-write-ratio",
      "hot-set"
+    ],
+    "steps": [
+     "Reading 400 million posts a day averages about 4,630 reads/s. Peak demand is about 14,000 reads/s.",
+     "Writing 20 million posts a day averages about 231 writes/s. Peak demand is about 700 writes/s.",
+     "The new posts take 20 GB a day, or 7.3 TB a year, before copies and indexes.",
+     "If the last seven days get most of the reads, that week’s posts occupy 140 GB."
     ]
    },
    {
     "id": "t351-c3",
     "kind": "diagram",
-    "title": "From users to resources",
-    "body": "Every estimate is a chain of multiplications with stated assumptions.",
+    "title": "Build a plan someone else can check",
+    "body": "Write units next to each number. The read rate and the amount of data in memory answer different questions.",
     "teaches": [
      "capacity-inputs"
     ],
     "steps": [
-     "Daily active users × actions per user = actions per day",
-     "Actions per day ÷ 86,400 = average per second; × peak factor = peak",
-     "Writes per day × bytes per write = storage growth per day",
-     "Growth per day × hot days = memory for the hot set",
-     "Compare each result with what one node can handle"
+     "State how many people use the feed each day.",
+     "Multiply by actions per person. Count reads separately from writes.",
+     "Divide by 86,400 seconds, then estimate the busiest interval.",
+     "Multiply daily writes by bytes per post and the number of days you want to keep.",
+     "Compare each result with a measured limit, leaving room for failures."
     ]
    },
    {
     "id": "t351-c4",
     "kind": "text",
-    "title": "The read:write ratio picks the tools",
-    "body": "A 20:1 read-heavy service benefits from caches and read replicas. A write-heavy service, such as event ingestion, needs cheap appends, partitioning and batching instead; a cache does little for data that is written once and rarely read again.",
+    "title": "Which reads repeat?",
+    "body": "Twenty reads for each write sounds promising for a cache. If they all request different posts, the cache may barely help. Measure repeated reads over the time a post can stay in memory. A log that’s written once and read once may benefit more from batching writes.",
     "teaches": [
      "read-write-ratio"
     ]
@@ -64,8 +70,8 @@
    {
     "id": "t351-c5",
     "kind": "text",
-    "title": "Trap: sizing memory for all the data",
-    "body": "Holding every byte ever written in RAM is rarely needed. Most requests touch recent or popular data. Size the cache for the hot set, measure the hit rate, and let older data live on disk.",
+    "title": "Trap: budgeting memory for the full archive",
+    "body": "The hot set is the data people return to often. Try caching one week of posts and measure how many requests it serves. Count keys, bookkeeping and extra copies before ordering memory.",
     "teaches": [
      "hot-set"
     ]
@@ -76,7 +82,7 @@
     "id": "t351-a1",
     "concept": "read-write-ratio",
     "type": "multiple_choice",
-    "prompt": "A service gets 50 reads for every write. Which change usually helps its peak load the most?",
+    "prompt": "A service gets 50 reads per write. Most ask for the same few public posts and can tolerate a short delay after edits. Which change directly cuts database reads?",
     "choices": [
      {
       "id": "a",
@@ -98,41 +104,41 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "With reads dominating, serving them from memory removes most of the load."
+    "explanation": "Repeated requests can reuse the saved result. Measure the hit rate and confirm that edits appear within the promised delay."
    },
    {
     "id": "t351-a2",
     "concept": "capacity-inputs",
     "type": "multiple_choice",
-    "prompt": "Why multiply the daily average by a peak factor?",
+    "prompt": "You’ve divided a day’s requests by 86,400. What does a peak factor help estimate?",
     "choices": [
      {
       "id": "a",
-      "label": "Daily averages already include the busiest hour"
+      "label": "The amount of data held by a replica"
      },
      {
       "id": "b",
-      "label": "Traffic bunches into busy hours, and capacity must cover them"
+      "label": "The rate during a busy stretch"
      },
      {
       "id": "c",
-      "label": "It converts the daily request count into bytes needed for storage"
+      "label": "The storage cost of writing a new post"
      },
      {
       "id": "d",
-      "label": "It accounts for the size of each response"
+      "label": "The number of inactive accounts"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Users are not spread evenly over 24 hours; the evening peak can be several times the average."
+    "explanation": "The average spreads work evenly across 24 hours. A peak factor estimates how much busier the service gets during a shorter interval."
    },
    {
     "id": "t351-a3",
     "concept": "hot-set",
     "type": "multiple_choice",
-    "prompt": "A service stores 7 TB but 90% of reads hit posts from the last week (140 GB). What should the cache be sized for?",
+    "prompt": "Of 7 TB stored, the newest 140 GB serves 90% of reads. Which payload budget would you test first for a cache aimed at those reads?",
     "choices": [
      {
       "id": "a",
@@ -154,13 +160,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Size for the working set; the long tail of old data can stay on disk."
+    "explanation": "Try the working set first. Add overhead to the memory budget and check real cache hits before paying to keep older posts in memory."
    },
    {
     "id": "t351-a4",
     "concept": "read-write-ratio",
     "type": "multiple_choice",
-    "prompt": "An ingestion service writes 50K events per second and they are read once, by a nightly job. What matters most?",
+    "prompt": "A collector records 50,000 events per second. A single nightly job reads each event once. Where would you focus a load test?",
     "choices": [
      {
       "id": "a",
@@ -182,13 +188,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Write-once, read-rarely data is limited by write throughput and storage, not reads."
+    "explanation": "The service must sustain the incoming writes for a full day. Reusing previously read events saves little because the nightly job looks at each one once."
    },
    {
     "id": "t351-a5",
     "concept": "capacity-inputs",
     "type": "drag_order",
-    "prompt": "Order the steps of a capacity estimate.",
+    "prompt": "Plan a feed using both a traffic estimate and a storage estimate. What order lets you check both against one machine?",
     "items": [
      {
       "id": "s3",
@@ -218,21 +224,30 @@
      "s4",
      "s5"
     ],
-    "explanation": "Inputs, volume, peak, data size, then the comparison that decides the design."
+    "explanation": "You can calculate storage alongside peak traffic once you know the daily volume. Either way, compare units that match before choosing machines.",
+    "alternativeOrders": [
+     [
+      "s1",
+      "s2",
+      "s4",
+      "s3",
+      "s5"
+     ]
+    ]
    },
    {
     "id": "t351-a6",
     "concept": "capacity-inputs",
     "type": "estimation",
-    "prompt": "A feed has 10M people reading 40 posts apiece each day. Spread across the day, how many reads per second is that?",
+    "prompt": "Ten million people each read 40 posts a day. How many reads per second does that average over a day?",
     "unit": "reads/s",
     "target": 4630,
     "assumptions": [
      "Reads are spread over 86,400 seconds"
     ],
-    "formula": "10M × 40 ÷ 86,400",
-    "workedAnswer": "400M ÷ 86,400 ≈ 4,630 reads/s",
-    "explanation": "Sanity check: at a 3x peak that is about 14K reads/s, a load a cache handles easily but a single database would feel.",
+    "formula": "Readers × posts per person ÷ seconds per day",
+    "workedAnswer": "400,000,000 ÷ 86,400 ≈ 4,630 reads/s.",
+    "explanation": "Sanity check. Roughly 4,600 reads per second for 86,400 seconds gets you close to 400 million daily reads. A launch could concentrate much of that demand into an hour.",
     "tolerance": 0.15,
     "trapAnswers": [
      400000,
@@ -243,18 +258,18 @@
   "flashcards": [
    {
     "id": "t351-f1",
-    "front": "Four capacity numbers?",
-    "back": "Peak reads/s, peak writes/s, storage growth, hot-set memory."
+    "front": "What four quantities would you put beside a feed design?",
+    "back": "Peak reads/s, peak writes/s, storage growth and memory for frequently used posts."
    },
    {
     "id": "t351-f2",
-    "front": "Per-second from per-day?",
-    "back": "Divide by 86,400 (about 10^5), then apply a peak factor."
+    "front": "How do you convert daily volume to an average per second?",
+    "back": "Divide by 86,400. Estimate busy periods separately using a measured or stated peak factor."
    },
    {
     "id": "t351-f3",
-    "front": "Hot set?",
-    "back": "The recent or popular data most requests touch; size caches for it, not for all data."
+    "front": "Which posts belong in the hot set?",
+    "back": "The ones responsible for most repeated reads. Check access logs to see whether recency or popularity predicts them better."
    }
   ],
   "sources": [
@@ -274,13 +289,13 @@
     "hot-set"
    ],
    "mechanism": {
-    "title": "How a capacity estimate is built",
+    "title": "How to check a capacity estimate before buying machines",
     "steps": [
      "Start from stated inputs: daily active users, actions per user per day split into reads and writes, the size of each stored item, and how long data is kept. Write them down, because every later number inherits their error, and an interviewer or reviewer can only check what is stated.",
-     "Convert daily volume to a rate. A day has 86,400 seconds, about 10^5, so 400M reads a day is about 4,600 per second on average. Traffic is uneven, so multiply by a peak factor taken from real traffic graphs; 2 to 5 times the average is common for consumer services with an evening peak.",
+     "A day has 86,400 seconds, so 400 million reads a day averages about 4,630 per second. Pick a window for the peak. A one-minute spike can disappear into an hourly average. For an existing product, read the factor from its busiest intervals. For a new one, test a range.",
      "Storage growth is writes per day times bytes per write, plus overhead for indexes and replicas. 20M writes of 1 KB is 20 GB a day before replication; with three replicas the disk footprint is 60 GB a day. Over a year that adds up to tens of terabytes, which decides whether one machine or a partitioned store is needed.",
      "Memory follows the access pattern, not the total size. If most reads hit the last week of data, the hot set is a week of writes. Caching it gives a high hit rate; caching more gives diminishing returns. Measure the hit rate after launch and adjust, because popularity curves differ by product.",
-     "Finally compare each number with what one node can do, using measured benchmarks for the chosen software and hardware. The largest ratio between demand and single-node capacity is the bottleneck, and the design should address that one first: caching for reads, partitioning for writes or storage, more memory for the hot set."
+     "Use a workload that resembles the intended mix of reads and writes. Compare latency, memory use and throughput with the target. If one database can handle 10,000 reads per second in isolation, that does not mean it will do so while it is also serving writes and running backups."
     ]
    },
    "useWhen": [
@@ -321,45 +336,45 @@
     ]
    },
    "numbers": {
-    "title": "The feed service in numbers",
+    "title": "Can the cache lose a machine?",
     "assumptions": [
-     "10M daily users, 40 reads and 2 writes each per day",
-     "1 KB per post, 3x peak, the last 7 days are hot"
+     "Three cache nodes each have 48 GB usable after overhead.",
+     "The most recent seven days hold 140 GB of post data.",
+     "Assume even placement and one copy in memory. The database holds the originals."
     ],
     "steps": [
-     "Reads: 10M × 40 = 400M a day; 400M ÷ 86,400 ≈ 4,630 per second; about 14K at peak.",
-     "Writes: 10M × 2 = 20M a day; about 230 per second; about 700 at peak.",
-     "Storage: 20M writes of 1 KB each is 20 GB a day; about 7.3 TB a year before replication.",
-     "Hot set: 20 GB × 7 = 140 GB, about three cache nodes with 48 GB usable each."
+     "All three nodes offer 144 GB, with 4 GB to spare.",
+     "Lose one node and usable capacity falls to 96 GB. The hot set is 44 GB larger.",
+     "A fourth node would leave 144 GB of capacity after a failure. Lost entries would still have to be reloaded."
     ],
-    "result": "Reads dominate and the hot set fits a small cache cluster, so the first design move is a cache in front of a modest database."
+    "result": "Free memory makes room for recovery. It takes time to warm the replacement entries, and the database may need to serve a burst of misses in the meantime."
    },
    "india": {
-    "title": "How capacity planning is described",
-    "label": "Official documentation",
-    "body": "The Google SRE book’s introduction treats demand forecasting and capacity planning as a core SRE responsibility. It lists the steps it considers mandatory: an organic demand forecast that extends beyond the lead time for acquiring capacity, inorganic demand such as launches and marketing pushes, and regular load testing to map raw resources, such as servers and disks, to service capacity. The Redis documentation on key eviction describes LRU and LFU policies that keep the most used keys when memory is full."
+    "title": "A school publishes exam results",
+    "label": "Illustrative deployment",
+    "body": "Imagine a college portal that usually serves a few hundred reads per minute. At noon it publishes results for an entire year group. The team measures requests over the first minute of a rehearsal, using the same mix of result pages and downloadable files. A shared timetable is easy to cache. Private results still require an access check. The team repeats the test after taking one machine out of service."
    },
    "pitfalls": [
     {
-     "trap": "“We have 10 TB, so we need 10 TB of cache.”",
-     "say": "“I’d size the cache for the hot set, about a week of writes here, and check the hit rate.”"
+     "trap": "Buying 10 TB of memory because the archive has reached 10 TB.",
+     "say": "Start with the working set. Plot the hit rate as you change the cache size and decide where extra memory stops paying off."
     },
     {
-     "trap": "“Average QPS is 4,600, so one server is fine.”",
-     "say": "“The peak is about three times that, and I’d keep headroom for losing a node.”"
+     "trap": "Stopping at the 4,600 reads/s average.",
+     "say": "Test the busiest interval and repeat the test with one node offline."
     }
    ],
    "takeaways": [
-    "Estimate peak reads, peak writes, storage growth and the hot set.",
-    "Divide daily volume by 86,400 and apply a peak factor.",
-    "The read:write ratio decides between caching and write scaling; check which resource needs the most machines.",
-    "Size memory for the hot set, not for all the data."
+    "Compare each demand with a limit in the same units.",
+    "Calculate reads and writes separately.",
+    "Check whether requests reuse the same data.",
+    "Allow room for failures and cache warm-up."
    ]
   },
   "interactive": {
    "kind": "slider",
-   "title": "Size the feed service",
-   "prompt": "Each user reads 40 items and posts 2 a day at 1 KB; the peak is 3x and the last 7 days are hot. Assume one database node serves 10K reads/s or 5K writes/s and holds 10 TB, and one cache node holds 48 GB (illustrative). Slide daily active users and see which resource needs the most machines.",
+   "title": "Find the first capacity limit",
+   "prompt": "Each reader views 40 posts and writes two 1 KB posts a day. Triple the average for the peak. One database node supports 10,000 reads/s, 5,000 writes/s or 10 TB. A cache holds 48 GB. How many nodes hold a week of posts?",
    "model": "capacity",
    "params": {
     "readsPerUser": 40,
@@ -380,18 +395,64 @@
     "initial": 10,
     "unit": "M"
    },
-   "takeaway": "At 10M users, uncached reads would need 2 database nodes while writes and a year of data fit on one; a 3-node cache holding the 140 GB hot set takes the reads off the database. Writes and storage only become the bottleneck at much larger sizes."
+   "takeaway": "With ten million users the hot set takes 140 GB. Three 48 GB caches barely fit it. These counts consider each resource separately. Test the mixed workload and the loss of one machine before choosing a deployment."
   },
   "seeAlso": [
    {
     "topicId": 2,
-    "why": "The general estimation habits behind these numbers"
+    "why": "Turn a daily count into a rate and check the units."
    },
    {
     "topicId": 15,
-    "why": "Where a cache sits once reads dominate"
+    "why": "See which requests a cache can answer before they reach the database."
    }
-  ]
+  ],
+  "problem": {
+   "view": "bars",
+   "title": "The feed stalls at six",
+   "prompt": "The feed database handles 10,000 reads per second. At six, 14,000 arrive. Half ask for the same popular posts. Keep the database under its limit.",
+   "caption": "Database reads per second",
+   "labels": [
+    "Lunch",
+    "Six o’clock",
+    "Midnight"
+   ],
+   "before": [
+    "6,000",
+    "14,000",
+    "2,000"
+   ],
+   "actions": [
+    {
+     "label": "Add disk space",
+     "values": [
+      "6,000",
+      "14,000",
+      "2,000"
+     ],
+     "feedback": "The database can hold more posts, but the same 14,000 requests reach it each second at six."
+    },
+    {
+     "label": "Queue half the requests for a second",
+     "values": [
+      "6,000",
+      "14,000",
+      "2,000"
+     ],
+     "feedback": "After that first second, the delayed reads arrive alongside the next batch. A delay alone can’t fix a sustained gap of 4,000 reads per second."
+    },
+    {
+     "label": "Serve the popular half from memory",
+     "values": [
+      "3,000",
+      "7,000",
+      "1,000"
+     ],
+     "feedback": "At a 50% cache hit rate, 7,000 of the peak reads reach the database. Test with a cold cache too, when none of those posts are ready.",
+     "solved": true
+    }
+   ]
+  }
  },
  {
   "id": 352,
@@ -401,9 +462,9 @@
   "title": "Storage Engines: B-trees vs LSM-trees",
   "kind": "lesson",
   "objectives": [
-   "Explain how a B-tree updates pages in place and an LSM-tree appends and compacts",
-   "Compare write, read and space amplification",
-   "Pick an engine for a write-heavy or a read-heavy workload"
+   "Compare page updates with new sorted files",
+   "Merge old prices and watch what gets rewritten",
+   "Measure the extra work behind a small update"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
@@ -414,8 +475,8 @@
    {
     "id": "t352-c1",
     "kind": "text",
-    "title": "Two ways to keep data sorted on disk",
-    "body": "A B-tree keeps sorted data in fixed-size pages and changes a page where it lives. An LSM-tree (log-structured merge-tree) buffers writes in memory, flushes them as new sorted files, and merges those files in the background. Both answer the same queries; they pay for them at different times.",
+    "title": "Where does the next price go?",
+    "body": "A B-tree groups sorted keys in pages. A page-based engine can change a page in memory and write it back later. A log-structured merge tree (LSM-tree) collects writes and saves new sorted files. Old prices can stay on disk beside new ones.",
     "teaches": [
      "btree",
      "lsm"
@@ -424,8 +485,8 @@
    {
     "id": "t352-c2",
     "kind": "text",
-    "title": "Worked example: one small update",
-    "body": "Changing a 100-byte row in a B-tree-organised table (a clustered index) rewrites the 8 KB page that holds it, plus a log record: about 8,192 ÷ 100 ≈ 82 bytes written per byte changed, before counting index pages. An LSM-tree appends the new row to its log and memory table at once, but compaction may rewrite it several more times as files are merged level by level.",
+    "title": "Worked example · Change 100 bytes",
+    "body": "Suppose one 100-byte edit is the only change before an 8,192-byte page goes to disk. The page write costs about 82 bytes per byte changed. If ten edits share that write, what happens to the cost per edit?",
     "teaches": [
      "amplification"
     ]
@@ -433,24 +494,24 @@
    {
     "id": "t352-c3",
     "kind": "diagram",
-    "title": "The LSM write path",
-    "body": "Writes are sequential; the cost moves to background merging and to reads.",
+    "title": "Try a merge",
+    "body": "In this LSM example the store writes a new file for each price. Delete the item. Why does a lookup say “not found” when old prices are still right there?",
     "teaches": [
      "lsm"
     ],
     "steps": [
-     "Append the write to a log for durability",
-     "Insert it into a sorted in-memory table",
-     "Flush the full table to disk as an immutable sorted file",
-     "Compaction merges files and drops overwritten or deleted rows",
-     "Reads check memory, then files from newest to oldest, skipping files by filter"
-    ]
+     "Append a change to the recovery log and add it to a sorted table in memory.",
+     "Flush the table to a new file when it fills.",
+     "Represent a deletion with a marker that hides older values.",
+     "Merge files during compaction. Discard an old value only when it’s safe to do so."
+    ],
+    "demo": "sorted-files"
    },
    {
     "id": "t352-c4",
     "kind": "text",
-    "title": "Three kinds of amplification",
-    "body": "Write amplification is bytes written to disk per byte the application wrote. Read amplification is how many places a lookup must check. Space amplification is disk used per byte of live data. B-trees usually read less and write more per update; LSM-trees write in large sequential batches, but a read may consult several files and old versions take space until compaction.",
+    "title": "Three bills for the same data",
+    "body": "Write amplification compares storage writes with the bytes the app changed. Read amplification counts the extra work to answer a lookup. Space amplification compares occupied storage with live data. Merging files can reduce read and space costs while adding writes.",
     "teaches": [
      "amplification"
     ]
@@ -458,8 +519,8 @@
    {
     "id": "t352-c5",
     "kind": "text",
-    "title": "Trap: “LSM is always faster for writes”",
-    "body": "LSM ingestion is cheap at first, but compaction must keep up. If writes outpace merging, files pile up, reads slow down and the engine eventually throttles writers. Measure sustained throughput, not the first minutes of a benchmark.",
+    "title": "Trap: measuring only the first minute",
+    "body": "A new LSM store can accept writes before much merging is needed. Run the test until background work settles. If files accumulate faster than the store can merge them, lookups can slow down and new writes may stall.",
     "teaches": [
      "lsm",
      "amplification"
@@ -471,63 +532,63 @@
     "id": "t352-a1",
     "concept": "btree",
     "type": "multiple_choice",
-    "prompt": "What does a B-tree do when one row in a page changes?",
+    "prompt": "A page-based B-tree engine uses write-ahead logging. A row changes in a cached leaf. How can the engine persist that update?",
     "choices": [
      {
       "id": "a",
-      "label": "Appends the row to a new sorted file and merges it in later compaction"
+      "label": "Start a new sorted file for that single change"
      },
      {
       "id": "b",
-      "label": "Rewrites the page that holds the row, after logging the change"
+      "label": "Persist the log, then flush the modified page"
      },
      {
       "id": "c",
-      "label": "Stores only the changed bytes and nothing else"
+      "label": "Save just the new digits beside the page address"
      },
      {
       "id": "d",
-      "label": "Rebuilds the whole index from the table"
+      "label": "Rebuild the full tree from the underlying table"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "B-trees update pages in place; the write-ahead log makes that safe."
+    "explanation": "Log the change before writing back the modified page. Other edits to the same in-memory page may share a later write. Some engines use different storage layouts."
    },
    {
     "id": "t352-a2",
     "concept": "lsm",
     "type": "multiple_choice",
-    "prompt": "Why can an LSM-tree read touch several files?",
+    "prompt": "Why might a lookup in an LSM store have several candidate files to check?",
     "choices": [
      {
       "id": "a",
-      "label": "A key may exist in memory and in several sorted files"
+      "label": "Versions of a key can span multiple flushes"
      },
      {
       "id": "b",
-      "label": "Each sorted file stores a single column of the table rows"
+      "label": "Each file stores one column of a row"
      },
      {
       "id": "c",
-      "label": "Files are stored out of key order"
+      "label": "A flush puts its keys in random order"
      },
      {
       "id": "d",
-      "label": "The engine keeps two copies of each row on disk"
+      "label": "Each update splits a value across its replicas"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Newer versions sit in newer files; a lookup checks newest first and filters skip files without the key."
+    "explanation": "Different flushes can hold different versions of the same key. Metadata and filters help rule out files before the store reads their contents."
    },
    {
     "id": "t352-a3",
     "concept": "amplification",
     "type": "multiple_choice",
-    "prompt": "An engine writes 30 GB to disk while the application writes 1 GB. What is that?",
+    "prompt": "An application changes 1 GB of data and the engine writes 30 GB to storage. Which ratio did the team measure?",
     "choices": [
      {
       "id": "a",
@@ -549,41 +610,41 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Bytes written to disk per byte written by the application."
+    "explanation": "Write amplification divides the bytes written at the storage layer by the bytes changed by the application. Space amplification would require measuring how much data remains on disk."
    },
    {
     "id": "t352-a4",
     "concept": "lsm",
     "type": "multiple_choice",
-    "prompt": "A time-series service ingests many small writes and mostly reads recent ranges. Which engine fits well?",
+    "prompt": "A store appends to a log, collects writes in memory and flushes sorted files. What has to keep up with a steady stream of new files?",
     "choices": [
      {
       "id": "a",
-      "label": "An LSM-tree, for cheap sequential ingestion"
+      "label": "Background compaction of old runs"
      },
      {
       "id": "b",
-      "label": "A B-tree, since reads are mostly range scans"
+      "label": "Rebuilding a full hash index per row"
      },
      {
       "id": "c",
-      "label": "Either one, as engines barely differ on write cost"
+      "label": "Splitting one B-tree leaf per sample"
      },
      {
       "id": "d",
-      "label": "A hash index, for constant-time point writes"
+      "label": "Retaining a separate database per batch"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "High-volume small appends suit LSM-trees, which still serve recent ranges from sorted files; hash indexes cannot serve range scans."
+    "explanation": "Compaction merges files, retires obsolete records when safe and limits how many files later reads may need to examine."
    },
    {
     "id": "t352-a5",
     "concept": "lsm",
     "type": "drag_order",
-    "prompt": "Order the life of a write in an LSM-tree.",
+    "prompt": "Trace one update through an LSM engine that logs a change before applying it in memory.",
     "items": [
      {
       "id": "s3",
@@ -608,21 +669,21 @@
      "s3",
      "s4"
     ],
-    "explanation": "Durable first, then in memory, then on disk, then merged."
+    "explanation": "The recovery log covers changes still in memory. A flush writes sorted records to disk. Compaction later merges those files and can retire older versions."
    },
    {
     "id": "t352-a6",
     "concept": "amplification",
     "type": "estimation",
-    "prompt": "A 100-byte row changes in an 8 KB (8,192-byte) page that is written back whole. Roughly what is the write amplification?",
+    "prompt": "A single 100-byte edit causes one complete 8,192-byte page write. Approximately how many bytes hit storage per byte changed?",
     "unit": "x",
     "target": 82,
     "assumptions": [
-     "Only the data page is counted, not the log or index pages"
+     "Count only data pages. Exclude logging and secondary indexes."
     ],
-    "formula": "8,192 ÷ 100",
-    "workedAnswer": "8,192 ÷ 100 ≈ 82",
-    "explanation": "Sanity check: small random updates are where B-trees pay most; the log and index pages add more on top.",
+    "formula": "bytes written ÷ bytes changed",
+    "workedAnswer": "8,192 ÷ 100 = 81.92, or about 82 times.",
+    "explanation": "Sanity check. Ten 100-byte edits on the same page before a single flush would share that write, lowering this ratio to about eight.",
     "tolerance": 0.1,
     "trapAnswers": [
      100,
@@ -633,18 +694,18 @@
   "flashcards": [
    {
     "id": "t352-f1",
-    "front": "B-tree update?",
-    "back": "Rewrite the page in place, after logging the change."
+    "front": "Does a B-tree engine write out a page after each edit?",
+    "back": "A page can collect several changes in memory before a write to storage."
    },
    {
     "id": "t352-f2",
-    "front": "LSM write?",
-    "back": "Log, memory table, flush to sorted file, merge later by compaction."
+    "front": "Why can a deletion add a record in an LSM-tree?",
+    "back": "A marker hides older files’ values until a safe merge can discard them."
    },
    {
     "id": "t352-f3",
-    "front": "Three amplifications?",
-    "back": "Write: disk bytes per app byte. Read: places checked. Space: disk per live byte."
+    "front": "What can compaction improve, and what does it spend?",
+    "back": "It can reduce file probes and old versions on disk by rewriting surviving data."
    }
   ],
   "sources": [
@@ -668,121 +729,168 @@
     "amplification"
    ],
    "mechanism": {
-    "title": "How the two engines spend their I/O",
+    "title": "Follow one price through storage",
     "steps": [
-     "A B-tree stores rows or keys in fixed-size pages, often 8 KB or 16 KB, arranged as a shallow tree. A lookup reads one page per level, usually three or four, and the top levels stay in memory. An update finds the page, changes it in memory, logs the change, and later writes the whole page back. PostgreSQL differs for tables: they are heap files and an update writes a new row version (MVCC) rather than changing the old one, and full-page images in the WAL after each checkpoint add further write amplification.",
-     "Writing whole pages for small changes is the B-tree’s write amplification. Random updates across a large table touch different pages, so the disk sees scattered page writes. In exchange, a read finds the single current version of a row in one place.",
-     "An LSM-tree turns writes into sequential appends. Each write goes to a log and an in-memory sorted table. When the table fills, it is flushed as an immutable sorted file. Deletes are written as markers called tombstones, because files are never edited in place.",
-     "Compaction merges files to discard overwritten rows and tombstones and to bound how many files a read must check. Levelled compaction keeps files in levels of growing size and rewrites data each time it moves down a level, trading extra writes for fewer files per read. Other strategies merge less often, writing less but leaving more files and more space used.",
-     "Reads in an LSM-tree check the memory table and then files from newest to oldest. Per-file filters, such as Bloom filters, answer “definitely not here” for most files, so a point lookup usually reads one or two. Range scans must merge sorted runs from several files, which costs more than a B-tree range scan."
+     "Imagine a shop with a million items. In a page-based tree, internal pages direct the search to a leaf covering the item’s key. Higher levels are often already in memory. The leaf can hold the value itself or point to a separate row, depending on the engine.",
+     "In an engine that writes pages back in place, changing a price makes a cached page dirty. The engine records the change for recovery and later flushes the page. A stream of updates to neighbouring items may share that flush. Changes scattered across the catalogue can dirty many different pages.",
+     "A typical LSM engine appends a log record and updates a sorted table in memory. Once full, that table becomes an immutable sorted file. Editing the item again creates a new version in memory. The older file stays untouched, so a price can occupy several places at once.",
+     "For a point lookup, check the relevant memory tables and files. A file’s key range may rule it out. A Bloom filter can also say a key is definitely absent. If the filter says it might be present, the store still needs to check. A range scan can involve merging several ordered streams.",
+     "Deleting the price adds a marker, often called a tombstone. Removing that marker while an older value is still visible elsewhere could bring the item back. A real store needs to account for snapshots and, in a replicated design, other copies before dropping it.",
+     "Compaction creates a new sorted run from older ones. Some strategies merge frequently to keep fewer files in the read path. Others delay merging to reduce repeated writes. Compare the application’s busiest mix of lookups, scans and writes after this background work reaches a steady rate."
     ]
    },
    "useWhen": [
-    "LSM-trees for write-heavy ingestion such as logs, metrics and events.",
-    "B-trees for read-heavy, update-in-place workloads with many range queries."
+    "Test an LSM layout for a busy stream of small updates with time-based scans.",
+    "Test an ordered page index when nearby results need predictable range reads."
    ],
    "avoidWhen": [
-    "Avoid judging an LSM engine on a short benchmark before compaction starts.",
-    "Avoid B-trees for huge append-only streams where random page writes dominate."
+    "Avoid quoting a write rate measured before the first round of compaction.",
+    "Skip any comparison that counts only data bytes and leaves out logs and background writes."
    ],
    "tradeoffs": {
     "columns": [
-     "Engine",
+     "Layout",
      "Writes",
      "Reads",
      "Space"
     ],
     "rows": [
      [
-      "B-tree",
-      "Page rewrite per update",
-      "One place per key",
-      "Some free space in pages"
+      "Page-based tree",
+      "Flush dirty pages",
+      "Walk to a leaf",
+      "Free room within pages"
      ],
      [
-      "LSM, levelled",
-      "Rewritten at each level",
-      "Few files per lookup",
-      "Low, after compaction"
+      "Levelled merges",
+      "Rewrite across levels",
+      "Fewer overlapping runs",
+      "Can retire old records sooner"
      ],
      [
-      "LSM, tiered",
-      "Fewer rewrites",
-      "More files per lookup",
-      "Higher until merges run"
+      "Tiered merges",
+      "Delay some rewrites",
+      "More candidate runs",
+      "Old versions can accumulate"
      ]
     ]
    },
    "numbers": {
-    "title": "Small updates in an 8 KB page",
+    "title": "One page or a thousand?",
     "assumptions": [
-     "100-byte rows, 8,192-byte pages",
-     "1,000 updates per second spread over a large table"
+     "A page holds 8,192 bytes. Each edit changes 100 bytes.",
+     "Compare 1,000 edits per second. Ignore the log and other indexes."
     ],
     "steps": [
-     "Each update dirties one page: 8,192 ÷ 100 ≈ 82 bytes written per byte changed.",
-     "At 1,000 updates per second that is up to 1,000 × 8 KB ≈ 8 MB/s of page writes, before the log.",
-     "If many updates hit the same hot pages between writes to disk, they share one page write, so the real figure is often lower.",
-     "An LSM-tree writes the same 100 KB/s sequentially, then rewrites it during compaction a number of times that depends on its levels."
+     "If the edits touch separate pages, 1,000 page writes cost 8,192,000 bytes in a second.",
+     "The app changed just 100,000 bytes. That’s about 82 times as much data written.",
+     "If ten edits share each flush, 100 page writes cost 819,200 bytes instead.",
+     "Now the data-page ratio is about 8.2 times, with the same number of changes."
     ],
-    "result": "Neither engine avoids amplification; they choose where to pay it. Measure with the real access pattern."
+    "result": "The access pattern alone changed the ratio tenfold. Measure how often edits share a page before comparing engines."
    },
    "india": {
-    "title": "What the documentation says",
+    "title": "Two descriptions of a write",
     "label": "Official documentation",
-    "body": "The PostgreSQL documentation describes tables and indexes stored as arrays of fixed-size pages, normally 8 kB, with each page holding row pointers and tuples; an update writes a new tuple version rather than overwriting the old one. Apache Cassandra’s documentation describes writes going to a commit log and an in-memory structure, flushed to immutable sorted files, with compaction strategies that trade write amplification against the number of files a read must touch."
+    "body": "PostgreSQL documents fixed-size pages for both tables and indexes. A heap update can create a new row version, so the simple in-place example does not describe all of its writes. Cassandra documents a commit log and in-memory tables that flush into immutable sorted files. Its compaction process can combine several files later."
    },
    "pitfalls": [
     {
-     "trap": "“LSM-trees are faster, full stop.”",
-     "say": "“They make writes sequential; I’d check compaction can keep up and what range reads cost.”"
+     "trap": "“The first minute proves this engine is faster.”",
+     "say": "“Run it while old files are merging and measure the dashboards as well as the writers.”"
     },
     {
-     "trap": "“A B-tree update writes only the changed row.”",
-     "say": "“It rewrites the page, so small random updates have high write amplification.”"
+     "trap": "“One changed row means one full page write.”",
+     "say": "“How many changes shared that page before the engine flushed it?”"
     }
    ],
    "takeaways": [
-    "B-trees update pages in place; LSM-trees append and compact.",
-    "Every engine pays write, read or space amplification somewhere.",
-    "Compaction must keep pace with ingestion.",
-    "Choose by workload: write-heavy streams vs read-heavy updates and ranges."
+    "Track when writes reach disk and which records share them.",
+    "A merge can save space while adding writes.",
+    "Do not discard a deletion marker while older values can return.",
+    "Benchmark reads and writes during compaction."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which engine for the metrics store?",
-   "prompt": "A service ingests 200K small metric points per second and dashboards read the last hour by time range. Which storage engine suits it better, and why?",
+   "title": "The first benchmark finishes too early",
+   "prompt": "A metrics service needs 200,000 small writes per second plus recent time-range reads. The current bottleneck is scattered page writes. Which candidate directly addresses it while keeping a sorted index?",
    "choices": [
     {
      "id": "a",
-     "label": "An LSM-tree: sequential appends absorb the write rate",
-     "feedback": "Right: ingestion dominates, and recent data stays in few, recent files."
+     "label": "An LSM-tree that flushes sorted batches",
+     "feedback": "Batching changes reduces scattered updates. Check that compaction keeps up and range reads still meet the target."
     },
     {
      "id": "b",
-     "label": "A B-tree: one page per lookup keeps the reads fast",
-     "feedback": "Reads are cheap either way here; scattered page rewrites at 200K writes/s are the real risk."
+     "label": "The same pages with a larger read cache",
+     "feedback": "A read cache might reduce some reads. It leaves the measured write bottleneck unaddressed."
     },
     {
      "id": "c",
-     "label": "A hash index: constant-time writes and reads",
-     "feedback": "Hash indexes cannot serve the time-range reads the dashboards need."
+     "label": "A hash table indexed by sample ID",
+     "feedback": "A lookup by ID can be fast, but the dashboard needs samples ordered by time."
     }
    ],
    "correctId": "a",
-   "reveal": "With a write rate this high, turning writes into sequential appends matters most. The cost moves to compaction, so plan disk bandwidth for it and keep an eye on the number of files per read."
+   "reveal": "Try a log and sorted batches for this workload. Keep the time key in the sort order and measure the system while merges and dashboard queries run together."
   },
   "seeAlso": [
    {
     "topicId": 23,
-    "why": "B-tree and LSM indexes in system design terms"
+    "why": "Choose a sort order that keeps neighbouring rows together"
    },
    {
     "topicId": 264,
-    "why": "How B-tree and hash indexes serve lookups"
+    "why": "Compare ordered lookups with a hash index"
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "The price dropped. Disk use went up.",
+   "prompt": "The price fell from ₹90 to ₹80. Both versions still occupy sorted files. Keep the latest value and free the old space. No snapshots need the previous price.",
+   "caption": "One item on disk",
+   "labels": [
+    "New file",
+    "Old file",
+    "Lookup"
+   ],
+   "before": [
+    "₹80",
+    "₹90",
+    "₹80"
+   ],
+   "actions": [
+    {
+     "label": "Remove the newest file",
+     "values": [
+      "Removed",
+      "₹90",
+      "₹90"
+     ],
+     "feedback": "This frees space by bringing back the old price. A file’s age matters when two versions of a key disagree."
+    },
+    {
+     "label": "Merge and keep the newest value",
+     "values": [
+      "₹80",
+      "Reclaimed",
+      "₹80"
+     ],
+     "feedback": "Compaction rewrites the surviving value into a new file. Once the old files are safe to remove, the price is current and only one record remains.",
+     "solved": true
+    },
+    {
+     "label": "Append another ₹80 record",
+     "values": [
+      "Two copies",
+      "₹90",
+      "₹80"
+     ],
+     "feedback": "The lookup stays correct, but now three records occupy space. Writing new files alone doesn’t retire old ones."
+    }
+   ]
+  }
  },
  {
   "id": 353,
@@ -792,9 +900,9 @@
   "title": "Preventing Double Booking",
   "kind": "lesson",
   "objectives": [
-   "Spot the check-then-insert race behind double bookings",
-   "Compare constraints, row locks, optimistic versions and serializable isolation",
-   "Choose a fix that holds under concurrent requests"
+   "Reproduce a double booking from two valid requests",
+   "Put the one-seat rule where all writers must obey it",
+   "Handle a lost race without retrying a taken seat"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
@@ -805,8 +913,8 @@
    {
     "id": "t353-c1",
     "kind": "text",
-    "title": "The race in check-then-insert",
-    "body": "A booking handler reads “is seat 12A free?”, sees yes, and inserts a booking. Two requests can both read “free” before either inserts, and both succeed. Each request is correct on its own; together they break the rule that a seat has one booking.",
+    "title": "Both screens told the truth",
+    "body": "When Mira and Dev loaded the flight, 12A was free. A read can go stale before the next write. If two handlers insert separate bookings based on that old answer, the airline can issue two boarding passes.",
     "teaches": [
      "check-then-act"
     ]
@@ -814,34 +922,34 @@
    {
     "id": "t353-c2",
     "kind": "text",
-    "title": "Worked example: two requests, 5 ms apart",
-    "body": "At 10:00:00.000 request A checks seat 12A and finds it free. At 10:00:00.005 request B checks and also finds it free, because A has not committed yet. A inserts and commits at .010, B at .015. Under the default read-committed isolation in many databases, nothing stops B; the flight now has two passengers in 12A.",
+    "title": "Worked example · Five milliseconds apart",
+    "body": "Mira checks first. Dev checks five milliseconds later, before either booking commits. Send the two writes in either order. Add a unique key for the flight and seat, then replay the same race.",
     "teaches": [
      "check-then-act",
      "isolation"
-    ]
+    ],
+    "demo": "booking"
    },
    {
     "id": "t353-c3",
     "kind": "diagram",
-    "title": "Five ways to make the check stick",
-    "body": "Each one makes the second request fail or wait instead of double booking.",
+    "title": "Where can you enforce one seat?",
+    "body": "Give all writers a shared rule. Pick the approach that fits how you store bookings.",
     "teaches": [
      "fixes"
     ],
     "steps": [
-     "Unique constraint on (flight, seat): the second insert fails",
-     "Keep one row per seat and lock it first: the second request waits, then sees it taken",
-     "Conditional update: book the seat only where it is still free; zero rows means it is gone",
-     "Serializable isolation: the database aborts one transaction",
-     "Turn the failure into a clear “seat just taken” reply"
+     "For an active bookings table, make the flight and seat pair unique.",
+     "For an existing seat row, change its owner only if it is still free.",
+     "For a longer local check, lock the seat row before reading its state.",
+     "For rules across several rows, consider a serializable transaction and handle retries."
     ]
    },
    {
     "id": "t353-c4",
     "kind": "text",
-    "title": "Lock, conditional update or optimistic",
-    "body": "A row lock (pessimistic) makes contenders wait. A single conditional update holds no lock across user think time and needs no retry: the loser learns the seat is gone. Optimistic concurrency reads a version and retries on a mismatch; it suits rare conflicts, not hot seats.",
+    "title": "What does the second buyer see?",
+    "body": "A conditional update can wait for another writer, then change zero rows if the seat has gone. Show “12A was just taken” and offer alternatives. For edits that rarely conflict, you can also compare versions and ask the user to review changes.",
     "teaches": [
      "fixes"
     ]
@@ -849,8 +957,8 @@
    {
     "id": "t353-c5",
     "kind": "text",
-    "title": "Trap: checking in the application only",
-    "body": "A check in application code, even inside a transaction, does not stop a concurrent insert under read committed or snapshot isolation. The guarantee must come from the database: a constraint, a lock, a conditional update, or serializable isolation.",
+    "title": "Trap: the transaction only protects its own work",
+    "body": "A plain availability check inside a read-committed transaction can still go stale. Lock an existing seat row or make the final write enforce the rule. Searching for a missing booking may leave you with no row to lock.",
     "teaches": [
      "isolation"
     ]
@@ -861,123 +969,123 @@
     "id": "t353-a1",
     "concept": "check-then-act",
     "type": "multiple_choice",
-    "prompt": "Two requests both read “seat free” and both insert. What is this?",
+    "prompt": "Two handlers see “free” and later insert different bookings for 12A. What made those two valid-looking decisions unsafe?",
     "choices": [
      {
       "id": "a",
-      "label": "A deadlock between the two transactions"
+      "label": "A deadlock blocked both inserts"
      },
      {
       "id": "b",
-      "label": "A check-then-act race"
+      "label": "A race between the check and the write"
      },
      {
       "id": "c",
-      "label": "A dirty read of uncommitted data"
+      "label": "A transaction read uncommitted changes"
      },
      {
       "id": "d",
-      "label": "A lost connection during commit"
+      "label": "A client lost its network connection"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "The decision was based on a read that another transaction made stale."
+    "explanation": "Another transaction can change the condition in the gap between reading it and acting. This is a check-then-act race."
    },
    {
     "id": "t353-a2",
     "concept": "fixes",
     "type": "multiple_choice",
-    "prompt": "Which fix makes the second insert fail even if the code forgets to check?",
+    "prompt": "A new import tool skips the app’s availability check. Which protection still applies to its inserts into the active booking table?",
     "choices": [
      {
       "id": "a",
-      "label": "Logging every booking attempt"
+      "label": "A log entry for each attempt"
      },
      {
       "id": "b",
-      "label": "A cache of the free seats kept in app memory"
+      "label": "A free-seat list in the booking app"
      },
      {
       "id": "c",
-      "label": "Retrying the insert on timeout"
+      "label": "A timeout on the import process"
      },
      {
       "id": "d",
-      "label": "A unique constraint on flight and seat"
+      "label": "A unique key on flight and seat"
      }
     ],
     "correctChoiceIds": [
      "d"
     ],
-    "explanation": "Constraints are enforced by the database for every writer."
+    "explanation": "A database constraint applies to imports as well as the normal booking handler. Include the flight so another flight can still book its own 12A."
    },
    {
     "id": "t353-a3",
     "concept": "isolation",
     "type": "multiple_choice",
-    "prompt": "Under snapshot isolation, two transactions insert different rows after each checked the same rule. What can happen?",
+    "prompt": "Two transactions see one hotel room left under snapshot isolation. Each inserts a different reservation row. There is no shared write or constraint. What can happen?",
     "choices": [
      {
       "id": "a",
-      "label": "Both commit and the rule is broken"
+      "label": "Both commit and the hotel overbooks"
      },
      {
       "id": "b",
-      "label": "The second always waits for the first"
+      "label": "The second waits for the first insert"
      },
      {
       "id": "c",
-      "label": "Both are aborted by the database"
+      "label": "The database must cancel both writes"
      },
      {
       "id": "d",
-      "label": "The second reads the first one’s insert"
+      "label": "The second sees the first booking appear"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "This is write skew: no row was written twice, so snapshot isolation sees no conflict."
+    "explanation": "Both transactions can honour their snapshots and still break the capacity rule together. This is a form of write skew. Enforce the limit with a shared room-night record or a suitable isolation level."
    },
    {
     "id": "t353-a4",
     "concept": "fixes",
     "type": "multiple_choice",
-    "prompt": "Concert tickets: thousands of buyers hit the same few seats in seconds. Which approach fits best?",
+    "prompt": "The ticket app already has a row for each seat. Thousands of buyers want the same few. Which operation can report a lost race without a loop?",
     "choices": [
      {
       "id": "a",
-      "label": "Optimistic versions, since conflicts are rare"
+      "label": "Repeatedly retry the same stale version"
      },
      {
       "id": "b",
-      "label": "A read-only replica for the seat check"
+      "label": "Check availability on a read replica"
      },
      {
       "id": "c",
-      "label": "Locking or a conditional update on the seat row"
+      "label": "Update the seat where its state is free"
      },
      {
       "id": "d",
-      "label": "Checking seat availability twice in the booking code"
+      "label": "Read the free list twice before inserting"
      }
     ],
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "With frequent conflicts, optimistic retries waste work; a lock or atomic conditional update settles each seat once."
+    "explanation": "A conditional update checks the rule during the write. A competing update can wait and recheck the condition. If no free seat matched, tell the customer it is taken."
    },
    {
     "id": "t353-a5",
     "concept": "fixes",
     "type": "drag_order",
-    "prompt": "Order a pessimistic booking transaction.",
+    "prompt": "Trace a successful booking using a lock on an existing seat row.",
     "items": [
      {
       "id": "s3",
-      "label": "Check that it is free"
+      "label": "Check the locked row is free"
      },
      {
       "id": "s1",
@@ -998,22 +1106,22 @@
      "s3",
      "s4"
     ],
-    "explanation": "Lock the seat row before the check, so the check stays true until commit."
+    "explanation": "Acquire the row lock before making the decision. Commit promptly so a waiting buyer can read the latest state. A payment screen should not keep the transaction open."
    },
    {
     "id": "t353-a6",
     "concept": "check-then-act",
     "type": "estimation",
-    "prompt": "A hotel has 50 rooms and 49 are booked. Three requests check at the same moment, all see a free room, and all insert with no constraint. How many bookings exist afterwards?",
+    "prompt": "A 50-room hotel has 49 confirmed bookings. Three handlers each see one room left and all insert a booking. What’s the new booking count?",
     "unit": "bookings",
     "target": 52,
     "assumptions": [
      "No locks or constraints",
      "Every insert succeeds"
     ],
-    "formula": "49 + 3",
-    "workedAnswer": "49 + 3 = 52 bookings for 50 rooms",
-    "explanation": "Sanity check: the overbooking equals the number of racing requests minus the rooms that were really free.",
+    "formula": "existing bookings + successful inserts",
+    "workedAnswer": "49 + 3 = 52 bookings for 50 rooms.",
+    "explanation": "Sanity check. Two customers now have bookings beyond the hotel’s capacity. A constraint per room and night could reject the two conflicting inserts.",
     "tolerance": 0,
     "trapAnswers": [
      50,
@@ -1024,18 +1132,18 @@
   "flashcards": [
    {
     "id": "t353-f1",
-    "front": "Why does check-then-insert double book?",
-    "back": "Two requests can read “free” before either commits."
+    "front": "Can two accurate seat checks lead to a double booking?",
+    "back": "Yes. Both checks can finish before either request commits."
    },
    {
     "id": "t353-f2",
-    "front": "Write skew?",
-    "back": "Two transactions read the same rule, write different rows, and both commit."
+    "front": "What is write skew in a booking system?",
+    "back": "Two transactions use the same old availability, write different rows and together exceed capacity."
    },
    {
     "id": "t353-f3",
-    "front": "Four fixes?",
-    "back": "Unique constraint, row lock, version check, serializable isolation."
+    "front": "What does a conditional seat update test?",
+    "back": "It changes the seat only if the seat is still free when the database applies the write."
    }
   ],
   "sources": [
@@ -1046,6 +1154,10 @@
    {
     "title": "PostgreSQL: Explicit locking",
     "url": "https://www.postgresql.org/docs/current/explicit-locking.html"
+   },
+   {
+    "title": "PostgreSQL · Unique index checks",
+    "url": "https://www.postgresql.org/docs/current/index-unique-checks.html"
    }
   ],
   "deep": {
@@ -1055,128 +1167,184 @@
     "fixes"
    ],
    "mechanism": {
-    "title": "Why the read does not protect the write",
+    "title": "Trace the decision all the way to commit",
     "steps": [
-     "Most databases default to read committed or snapshot isolation. A transaction sees committed data, but nothing it reads is locked against other writers. When the decision to insert depends on a read, another transaction can change what that read would return before the insert commits.",
-     "If both transactions update the same row, the database notices: one waits or fails. Double booking is harder because the two transactions insert different rows. Snapshot isolation, used for repeatable read in several databases, allows this write skew.",
-     "A unique constraint turns the business rule into something the database enforces on every insert: only one row per flight and seat. The second insert fails with a constraint error, which the handler turns into “seat just taken”. For overlapping ranges, such as hotel nights, some databases offer exclusion constraints; otherwise model each night as a row.",
-     "Keep one row per seat or room-night so there is something to lock or update. A row lock, taken by reading that row “for update” before checking, makes the second transaction wait until the first commits, then re-check. A conditional update is a separate, lock-free option: one statement sets the seat to booked only where it is still free, and zero rows updated means the seat is gone, with no retry loop. Optimistic concurrency, in contrast, reads a version, writes only if it is unchanged and retries on a mismatch; it suits edits that rarely collide.",
-     "Serializable isolation detects that the two transactions could not have run one after the other and aborts one of them. It protects every rule without changing the schema, but the application must retry aborted transactions, and heavy contention increases aborts."
+     "Look at the key on the booking table. A unique reservation ID protects against using that ID twice. Mira and Dev have different reservation IDs, so both rows can be valid even when they list the same flight and seat. The rule has to describe the resource being shared.",
+     "One approach is to keep an active bookings table with a unique key on flight and seat. Two concurrent inserts can both start. One may wait for the other transaction. If the first commits, the duplicate cannot commit. If the first rolls back, the waiting insert can still succeed.",
+     "Another approach is to create a row for each seat before sales open. Update the owner only where the seat is free. Check that one row changed, then confirm after commit. A zero count means no available seat matched that request. Handle a database error separately from a genuine lost race.",
+     "A longer decision can use a short lock on the existing seat row. Acquire it before checking the reservation rules. Avoid waiting for a payment provider while you hold the lock. Record a temporary hold and release it later if payment fails or the hold expires.",
+     "For a rule spanning several rows, such as a limit on simultaneous reservations, a single unique pair might be insufficient. Serializable isolation can make the result equivalent to one transaction running after another. The application must be prepared to retry the whole decision after a serialization failure.",
+     "Close the loop in the interface. Tell the losing passenger which seat changed, refresh the remaining choices and keep their other details. If an acknowledgement went missing, look up the original booking before offering a new one. A timeout alone cannot tell the passenger who won."
     ]
    },
    "useWhen": [
-    "Bookings, inventory, unique usernames and any “at most N” rule.",
-    "Flows where a read decides whether a write is allowed."
+    "Enforce one active reservation per seat, room-night or other scarce slot.",
+    "Use a version check when edits seldom conflict and the user can review both versions."
    ],
    "avoidWhen": [
-    "Avoid relying on an application-level check alone.",
-    "Avoid holding locks while waiting for a user or a remote call."
+    "Avoid relying on a read replica for the final booking decision.",
+    "Keep locks out of user input and external payment waits."
    ],
    "tradeoffs": {
     "columns": [
-     "Fix",
-     "Contention behaviour",
-     "Cost"
+     "Technique",
+     "What a competing buyer sees",
+     "Requirement"
     ],
     "rows": [
      [
-      "Unique constraint",
-      "Second insert fails fast",
-      "Needs a rule that fits a key"
+      "Unique key",
+      "A possible wait, then a duplicate error",
+      "The rule fits a key"
      ],
      [
       "Row lock",
-      "Contenders wait in turn",
-      "Lock wait time, deadlock care"
+      "Wait and recheck",
+      "An existing row to lock"
      ],
      [
       "Conditional update",
-      "Loser learns at once",
-      "Rule must fit one row’s state"
+      "No matching row after a lost race",
+      "A condition on the write"
      ],
      [
-      "Optimistic version and retry",
-      "Losers re-read and retry",
-      "Wasted work under heavy contention"
+      "Version check",
+      "Conflict to review",
+      "A current version value"
      ],
      [
-      "Serializable isolation",
-      "Database aborts one",
-      "Retry logic, more aborts"
+      "Serializable",
+      "Possible transaction restart",
+      "Repeat the full decision safely"
      ]
     ]
    },
    "numbers": {
-    "title": "How many bookings slip through",
+    "title": "Three people choose the last room",
     "assumptions": [
-     "50 rooms, 49 already booked",
-     "3 requests check at the same moment",
-     "No constraint or lock"
+     "50 rooms are available for one night. 49 are booked.",
+     "Three requests read the same availability and each needs one room.",
+     "Compare unrestricted inserts with a unique active booking per room and night."
     ],
     "steps": [
-     "All 3 see one free room.",
-     "All 3 insert: 49 + 3 = 52 bookings.",
-     "With a unique constraint per room and night, 1 insert succeeds and 2 fail.",
-     "With a row lock, the 2 later requests wait, re-check and see no free room."
+     "All three see one free room.",
+     "Without a guard, 49 + 3 = 52 bookings. Two customers have no room.",
+     "With the unique key, one insert can succeed and two conflict.",
+     "With a lock on the remaining room, the others can wait, check again and see that it has gone."
     ],
-    "result": "The overbooking equals the racing requests minus the free rooms; any of the four fixes brings it to zero."
+    "result": "Look at committed reservations as well as the count shown before anyone booked."
    },
    "india": {
-    "title": "What the PostgreSQL documentation says",
+    "title": "Why the second buyer may have to wait",
     "label": "Official documentation",
-    "body": "The PostgreSQL documentation on transaction isolation explains that read committed lets each statement see data committed before it began, and that repeatable read in PostgreSQL uses a snapshot. It describes serialization anomalies (write skew is one kind) and states that the serializable level detects them and aborts a transaction, which the application must be prepared to retry."
+    "body": "The PostgreSQL documentation describes how a read-committed update can wait for another transaction that changed the same row. After that transaction commits, the waiting operation checks its condition again. In this seat example, a condition requiring a free seat can now fail. The handler should check the affected row count before issuing a ticket."
    },
    "pitfalls": [
     {
-     "trap": "“We check availability inside a transaction, so it is safe.”",
-     "say": "“The read is not locked; I’d add a unique constraint or lock the row.”"
+     "trap": "“The availability check is inside a transaction.”",
+     "say": "“Which constraint or locked row stops a different transaction booking the same seat?”"
     },
     {
-     "trap": "“Optimistic locking is always better.”",
-     "say": "“For a few hot seats with many buyers, I’d lock or use an atomic conditional update.”"
+     "trap": "“Retry until the version matches.”",
+     "say": "“If someone has already bought the seat, offer another seat. A retry cannot create capacity.”"
     }
    ],
    "takeaways": [
-    "Check-then-insert races under default isolation.",
-    "Make the database enforce the rule: constraint, lock, conditional update or serializable.",
-    "Lock for hot items; use versions when conflicts are rare.",
-    "Turn the conflict into a clear reply and retry where it makes sense."
+    "A free-seat read can be outdated by commit time.",
+    "Protect the flight and seat pair, even across different app servers.",
+    "Check the result of the write before confirming.",
+    "Return useful alternatives after a lost race."
    ]
   },
   "interactive": {
    "kind": "tradeoff",
-   "title": "Stop the double booking",
-   "prompt": "A cinema app checks “seat free?” then inserts a booking. During a premiere, 2,000 people click the same 20 seats in the first second. Which change prevents double bookings and handles the rush best?",
+   "title": "Twenty seats, two thousand clicks",
+   "prompt": "The cinema already has one row per seat. Choose a write that can reserve a free seat and tell other buyers to pick again without a retry loop.",
    "choices": [
     {
      "id": "a",
-     "label": "Retry the insert if it times out",
-     "feedback": "Retries do nothing about two requests that both saw the seat as free."
+     "label": "Repeat a plain insert after any timeout",
+     "feedback": "Two successful inserts can still claim the same seat if the table has no rule against it."
     },
     {
      "id": "b",
-     "label": "Atomic conditional update: book the seat only where it is still free",
-     "feedback": "Right: each seat is taken once, and every loser learns at once that it is gone."
+     "label": "Update the seat only while it’s free",
+     "feedback": "The first successful change closes the seat. The next contender may wait, then find no matching free row."
     },
     {
      "id": "c",
-     "label": "Optimistic versions with automatic retry until success",
-     "feedback": "It prevents duplicates, but each retry re-reads and loses again, adding a round of reads and writes per buyer; a single conditional update settles it in one statement."
+     "label": "Retry a stale version until it succeeds",
+     "feedback": "A version mismatch can protect a write, but retrying a sold seat just adds work. Offer another choice."
     }
    ],
    "correctId": "b",
-   "reveal": "The fix must live in the database. Under heavy contention, an atomic conditional update or a short row lock settles each seat once; a unique constraint is the safety net that catches any code path that forgets."
+   "reveal": "Check how many rows changed and confirm only a successful commit. If the seat is gone, let the buyer choose again. Keep payment calls outside the row lock."
   },
   "seeAlso": [
    {
     "topicId": 267,
-    "why": "The isolation anomalies behind write skew"
+    "why": "See how a shared rule can break across different rows"
    },
    {
     "topicId": 72,
-    "why": "Optimistic and pessimistic locking compared"
+    "why": "Choose between waiting for a lock and detecting a stale edit"
    }
-  ]
+  ],
+  "problem": {
+   "view": "screen",
+   "title": "Two boarding passes for 12A",
+   "prompt": "Mira and Dev check the same flight five milliseconds apart. Both see 12A free. Give just one passenger the seat, even if both servers try to book it.",
+   "caption": "Flight 84 · seat 12A",
+   "labels": [
+    "Mira",
+    "Dev",
+    "Confirmed"
+   ],
+   "before": [
+    "Free",
+    "Free",
+    "Waiting"
+   ],
+   "actions": [
+    {
+     "label": "Read the seat again",
+     "values": [
+      "Free twice",
+      "Free twice",
+      "2 tickets"
+     ],
+     "feedback": "Both checks can happen before either booking commits. The next read narrows the gap but leaves it open."
+    },
+    {
+     "label": "Enforce one booking per flight and seat",
+     "values": [
+      "Confirmed",
+      "Choose again",
+      "1 ticket"
+     ],
+     "feedback": "The first booking to commit wins here. The database refuses a second active booking for flight 84 and seat 12A, regardless of which server sends it.",
+     "solved": true
+    },
+    {
+     "label": "Lock the booking button",
+     "values": [
+      "One click",
+      "One click",
+      "2 tickets"
+     ],
+     "feedback": "Each person clicked only once. Disabling a button on one device leaves every other device free to submit."
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Find the rule that spans both requests",
+    "details": [
+     "Check once more in each handler",
+     "Unique key (flight_id, seat)",
+     "Disable after first click"
+    ]
+   }
+  }
  },
  {
   "id": 354,
@@ -1186,9 +1354,9 @@
   "title": "Operating a Dead-Letter Queue",
   "kind": "lesson",
   "objectives": [
-   "Decide which failures skip retries and go straight to the dead-letter queue",
-   "Keep enough context and retention to fix and replay parked messages",
-   "Alert on, inspect and redrive a dead-letter queue safely"
+   "Tell a temporary outage from a broken message",
+   "Park failed work without losing the evidence",
+   "Repair one saved receipt and replay it before the batch"
   ],
   "difficulty": 2,
   "durationMinutes": 11,
@@ -1199,8 +1367,8 @@
    {
     "id": "t354-c1",
     "kind": "text",
-    "title": "Recap, then the hard part",
-    "body": "Message Queues and Background Jobs introduced poison messages and dead-letter queues. This lesson is about running one: what goes there, what to keep with it, who is alerted, and how to replay safely.",
+    "title": "When can waiting help?",
+    "body": "A timeout might go away. A missing order ID usually won’t. A message whose contents keep breaking the same worker is often called a poison message. Move it to a dead-letter queue so someone can repair it.",
     "teaches": [
      "poison-message"
     ]
@@ -1208,8 +1376,8 @@
    {
     "id": "t354-c2",
     "kind": "text",
-    "title": "Worked example: five tries, then park it",
-    "body": "A consumer retries a failing message with backoff of 1, 2, 4 and 8 seconds between five attempts, a total wait of 1 + 2 + 4 + 8 = 15 seconds. After the fifth failure it moves the message to a dead-letter queue and carries on with the next one. An alert fires, an engineer finds a missing field, fixes the producer, and replays the parked message.",
+    "title": "Worked example · Five attempts, four waits",
+    "body": "A worker tries a slow service and waits 1, 2, 4 and 8 seconds between attempts. If it still fails after 15 seconds of waiting, park the message. For a known missing field, skip those waits and record the error now.",
     "teaches": [
      "retry-limit",
      "dlq"
@@ -1218,24 +1386,25 @@
    {
     "id": "t354-c3",
     "kind": "diagram",
-    "title": "Where failing messages go",
-    "body": "Transient failures are retried; persistent ones are parked, not dropped.",
+    "title": "What does the fix actually fix?",
+    "body": "A producer creates new messages. A worker consumes saved ones. Change the producer and try sending the old receipt again. What still needs repair?",
     "teaches": [
      "dlq"
     ],
     "steps": [
-     "Consumer receives the message and tries to process it",
-     "On failure, retry with backoff while the attempt count is under the limit",
-     "At the limit, move the message to the dead-letter queue with the error",
-     "Alert on dead-letter queue depth",
-     "After a fix, redrive the messages back to the main queue"
-    ]
+     "Save the failed message with its original ID and a reason.",
+     "Alert the team that can investigate it.",
+     "Check the stored data and repair it from an authoritative source.",
+     "Replay one message through the normal worker.",
+     "Confirm the result, then continue at a controlled rate."
+    ],
+    "demo": "parked"
    },
    {
     "id": "t354-c4",
     "kind": "text",
-    "title": "Keep enough to act on",
-    "body": "Park each message with its error, attempt count, consumer version and first-failure time. Set the queue’s retention longer than your worst time to fix, or parked messages expire before anyone replays them.",
+    "title": "Keep evidence long enough",
+    "body": "Record the first failure time, number of attempts, error and worker version. Restrict access to the saved contents. Check when the retention clock starts so a weekend outage doesn’t erase the evidence before Monday.",
     "teaches": [
      "retry-limit"
     ]
@@ -1243,8 +1412,8 @@
    {
     "id": "t354-c5",
     "kind": "text",
-    "title": "Trap: a dead-letter queue nobody watches",
-    "body": "Parking messages hides the failure from the main flow. Without an alert on its depth and a way to replay, the dead-letter queue becomes a place where orders and payments silently disappear. Treat a growing dead-letter queue as an incident.",
+    "title": "Trap: an empty main queue looks healthy",
+    "body": "The worker can move 100 failed receipts aside and finish the rest. Track the age and count of parked messages too. Name an owner who can investigate and replay them.",
     "teaches": [
      "dlq"
     ]
@@ -1255,63 +1424,63 @@
     "id": "t354-a1",
     "concept": "poison-message",
     "type": "multiple_choice",
-    "prompt": "A message fails with “missing field: customer_id” on every attempt. What is it?",
+    "prompt": "One message has no customer ID and fails validation on each delivery. Its neighbours pass. What does this suggest?",
     "choices": [
      {
       "id": "a",
-      "label": "A transient failure that more retries will clear"
+      "label": "A temporary outage across the worker fleet"
      },
      {
       "id": "b",
-      "label": "A poison message that will never succeed as is"
+      "label": "A poison message with invalid content"
      },
      {
       "id": "c",
-      "label": "A duplicate that the consumer already handled"
+      "label": "A duplicate of a completed transaction"
      },
      {
       "id": "d",
-      "label": "A message that arrived out of order"
+      "label": "A backlog caused by network latency"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "The failure is in the content, so retrying cannot change the outcome."
+    "explanation": "The message itself needs repair. Another attempt with identical input and rules would fail in the same place."
    },
    {
     "id": "t354-a2",
     "concept": "retry-limit",
     "type": "multiple_choice",
-    "prompt": "Why cap the number of delivery attempts?",
+    "prompt": "Why put a limit on attempts for one message?",
     "choices": [
      {
       "id": "a",
-      "label": "So one failing message cannot block the queue or burn capacity"
+      "label": "To bound how long a bad item can occupy a worker"
      },
      {
       "id": "b",
-      "label": "Because brokers delete any message after three failed deliveries"
+      "label": "To prevent any two workers receiving the same job"
      },
      {
       "id": "c",
-      "label": "To turn at-least-once delivery into exactly-once"
+      "label": "To shrink messages that have already been sent"
      },
      {
       "id": "d",
-      "label": "To keep the consumer’s memory use constant"
+      "label": "To keep the number of incoming requests fixed"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Unbounded retries turn one bad message into an outage for everything behind it."
+    "explanation": "One failed message can tie up a worker, or hold a whole ordered group behind it. A limit makes room to investigate without spending the same work repeatedly."
    },
    {
     "id": "t354-a3",
     "concept": "retry-limit",
     "type": "multiple_choice",
-    "prompt": "Which failure should skip retries and go straight to the dead-letter queue?",
+    "prompt": "Each of these jobs just failed. Which one needs corrected data before another attempt can help?",
     "choices": [
      {
       "id": "a",
@@ -1319,7 +1488,7 @@
      },
      {
       "id": "b",
-      "label": "A message that fails schema validation"
+      "label": "A receipt without its required order ID"
      },
      {
       "id": "c",
@@ -1333,57 +1502,57 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Invalid content fails the same way every time; the others are transient and worth a few spaced retries."
+    "explanation": "A required field cannot appear through waiting. A temporary timeout, deadlock or overload might clear before a later safe attempt."
    },
    {
     "id": "t354-a4",
     "concept": "dlq",
     "type": "multiple_choice",
-    "prompt": "After a producer bug is fixed, 3,000 orders sit in the dead-letter queue. What is the safe next step?",
+    "prompt": "A worker bug is fixed. You have 3,000 parked orders that are still valid. What should you do before replaying all of them?",
     "choices": [
      {
       "id": "a",
-      "label": "Delete them, since they are old"
+      "label": "Remove the backlog because the code is fixed"
      },
      {
       "id": "b",
-      "label": "Redrive them to the main queue with idempotent consumers"
+      "label": "Replay a small sample with duplicate checks"
      },
      {
       "id": "c",
-      "label": "Apply them by hand with SQL updates in the orders database"
+      "label": "Apply all orders directly to the database"
      },
      {
       "id": "d",
-      "label": "Leave them as a record of the incident"
+      "label": "Create new operation IDs for the whole batch"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Replaying through the normal path is safe when consumers ignore duplicates."
+    "explanation": "Use the normal worker and the same operation IDs. Watch a small sample for repeated effects and fresh errors. A gradual replay protects live traffic."
    },
    {
     "id": "t354-a5",
     "concept": "dlq",
     "type": "drag_order",
-    "prompt": "Order the handling of a message that keeps failing.",
+    "prompt": "A receipt fails because delivery is unavailable. Follow the retry limit through to a successful recovery.",
     "items": [
      {
       "id": "s2",
-      "label": "Move it to the dead-letter queue with the error"
+      "label": "Park the receipt with the last error"
      },
      {
       "id": "s4",
-      "label": "Fix the cause and redrive"
+      "label": "Confirm recovery and replay with the same ID"
      },
      {
       "id": "s1",
-      "label": "Retry with backoff up to the limit"
+      "label": "Retry the temporary error up to the limit"
      },
      {
       "id": "s3",
-      "label": "Alert on the dead-letter queue depth"
+      "label": "Notify the owner about the parked receipt"
      }
     ],
     "correctOrder": [
@@ -1392,22 +1561,22 @@
      "s3",
      "s4"
     ],
-    "explanation": "Bound the retries, park it, make it visible, then replay after the fix."
+    "explanation": "Park the failed receipt where the owner can find it. After the service recovers, verify whether anything was already sent before replaying the saved work."
    },
    {
     "id": "t354-a6",
     "concept": "retry-limit",
     "type": "estimation",
-    "prompt": "A consumer waits 1, 2, 4 and 8 seconds between five attempts. How many seconds pass between the first attempt and the move to the dead-letter queue, ignoring processing time?",
+    "prompt": "Five delivery attempts are separated by waits of 1, 2, 4 and 8 seconds. Ignoring processing time, how many seconds pass before parking the message?",
     "unit": "s",
     "target": 15,
     "assumptions": [
      "Waits double each time",
      "Processing time is negligible"
     ],
-    "formula": "1 + 2 + 4 + 8",
-    "workedAnswer": "1 + 2 + 4 + 8 = 15 s",
-    "explanation": "Sanity check: the backoff should be long enough to outlast a short outage of a dependency, or transient failures land in the dead-letter queue too.",
+    "formula": "sum of the four intervals",
+    "workedAnswer": "The first two waits take 3 seconds and the last two take 12, giving 15 seconds in all.",
+    "explanation": "Sanity check. Five attempts create four gaps. A service that recovers after ten seconds could still answer on the last attempt.",
     "tolerance": 0,
     "trapAnswers": [
      16,
@@ -1418,18 +1587,18 @@
   "flashcards": [
    {
     "id": "t354-f1",
-    "front": "Poison message?",
-    "back": "A message that fails on every attempt because of its content."
+    "front": "What makes a message poisonous?",
+    "back": "Its contents repeatedly cause the same processing failure."
    },
    {
     "id": "t354-f2",
-    "front": "Dead-letter queue?",
-    "back": "Where messages go after the retry limit, with the error, for inspection and replay."
+    "front": "What’s the purpose of a dead-letter queue?",
+    "back": "Keep failed work available for inspection and repair while other work continues."
    },
    {
     "id": "t354-f3",
-    "front": "Redrive safely?",
-    "back": "Fix the cause, replay through the normal path, keep consumers idempotent."
+    "front": "Why start a replay with one repaired message?",
+    "back": "Confirm the worker accepts it and the customer gets only the intended effect."
    }
   ],
   "sources": [
@@ -1449,22 +1618,23 @@
     "dlq"
    ],
    "mechanism": {
-    "title": "How retries, limits and dead-letter queues fit together",
+    "title": "From the first failure to a controlled replay",
     "steps": [
-     "Message brokers deliver at least once. If a consumer fails or crashes before acknowledging, the broker delivers the message again. That is what makes queues reliable for transient failures, and it is also why a message that can never succeed keeps coming back.",
-     "In a strictly ordered stream, such as a partition consumed in order, the consumer cannot skip a message without giving up ordering. A poison message at the head stops the partition. In an unordered queue, it is redelivered among the others and keeps using consumer time on every attempt.",
-     "A retry limit counts deliveries per message. Many brokers track a receive count and move the message to a configured dead-letter queue when it passes the maximum. Consumers can also classify errors: validation failures go straight to the dead-letter queue, while timeouts get retries with exponential backoff and jitter.",
-     "The dead-letter queue keeps the original message and, ideally, the error, the attempt count and the consumer version. Operators alert on its depth or age, inspect a sample, fix the producer or the consumer, and then redrive: move the messages back to the source queue to be processed normally.",
-     "Redrive delivers messages again, possibly long after they were first sent. Consumers must be idempotent, and handlers should check that the action still makes sense, for example that an order has not been cancelled since. For ordered streams, a parked message can leave later messages for the same entity applied before it, so some systems park the whole entity’s messages together."
+     "Check whether the worker could succeed with the same input later. Losing a connection to the invoice service tells you little about the message. A validator reporting that the required order ID is absent tells you exactly which part of the stored data needs attention.",
+     "Give temporary failures a limited number of attempts. Add a growing delay and some randomness. If thousands of messages all lost their connection at the same time, sending them back together can cause another overload as the service comes back.",
+     "When a message cannot progress, keep it in a durable holding queue. Save the original operation ID, a useful error category, the processing version and the attempt history. Limit who can inspect the body. An alert can carry the ID and a link to a protected view.",
+     "Consider ordering before moving on. An independent receipt can wait while the next customer gets theirs. A refund that depends on a missing payment may need to wait as well. Pause the affected order or account without blocking unrelated customers.",
+     "Inspect a sample. Fix the producer for new records and decide how to handle the old ones. A corrected reader might be able to use them unchanged. Otherwise look up missing facts in an authoritative record. If you can’t recover the right value, flag the item for investigation.",
+     "Send a small sample back through the normal worker. This is called redrive. Keep the original operation IDs and check the current order state so a late retry cannot restart a cancelled order. Watch fresh errors, duplicates and the live queue’s age as the replay rate rises."
     ]
    },
    "useWhen": [
-    "Any queue or stream consumer whose input can be malformed or refer to missing data.",
-    "Pipelines where losing a message is worse than delaying it."
+    "Park invalid work when another attempt cannot change the outcome.",
+    "Keep a repair path for messages whose loss would affect customers."
    ],
    "avoidWhen": [
-    "Avoid infinite redelivery with no limit.",
-    "Avoid a dead-letter queue with no alert, owner or replay path."
+    "Avoid a replay until you know whether the first attempt had an effect.",
+    "Keep dependent events together when taking one out of order would break the account history."
    ],
    "tradeoffs": {
     "columns": [
@@ -1474,93 +1644,147 @@
     ],
     "rows": [
      [
-      "Low retry limit",
-      "Poison messages leave fast",
-      "Short outages fill the dead-letter queue"
+      "Few attempts",
+      "Broken messages stop quickly",
+      "Short outages can fill the holding queue"
      ],
      [
-      "High retry limit",
-      "Rides out longer outages",
-      "A poison message blocks or burns capacity longer"
+      "Many attempts",
+      "More time for recovery",
+      "A broken record can block other work"
      ],
      [
-      "Classify errors first",
-      "Permanent failures skip retries",
-      "Misclassified errors are parked or retried wrongly"
+      "Classify first",
+      "Skip futile retries",
+      "Bad classification can delay recovery"
      ]
     ]
    },
    "numbers": {
-    "title": "How long a message takes to reach the dead-letter queue",
+    "title": "How long can an outage last before work gets parked?",
     "assumptions": [
-     "5 attempts",
-     "Backoff doubles from 1 s",
-     "Processing time ignored"
+     "Allow five attempts. The first starts immediately.",
+     "Double the gap starting at one second. Leave out jitter and processing time."
     ],
     "steps": [
-     "Waits between attempts: 1, 2, 4 and 8 s.",
-     "Total: 1 + 2 + 4 + 8 = 15 s from first attempt to parking.",
-     "A dependency outage of 10 s is ridden out; one of 60 s is not.",
-     "Adding jitter spreads the retries of many messages so they do not arrive together."
+     "The waits are 1, 2, 4 and 8 seconds.",
+     "The attempts start at seconds 0, 1, 3, 7 and 15.",
+     "If the service recovers at second 10, the last attempt can succeed.",
+     "If it recovers after a minute, the message has already been parked for about 45 seconds."
     ],
-    "result": "The retry schedule decides which outages are absorbed; anything longer belongs in the dead-letter queue, with an alert."
+    "result": "A retry limit defines a recovery window. Monitor the parked queue as well as the live service."
    },
    "india": {
-    "title": "How managed queues describe it",
+    "title": "How long does a failed message stay available?",
     "label": "Official documentation",
-    "body": "The Amazon SQS developer guide describes a redrive policy that moves a message to a dead-letter queue after it has been received a configured maximum number of times, and a redrive feature to move messages back after the cause is fixed. Google Cloud Pub/Sub documents dead-letter topics that receive messages after a maximum number of delivery attempts."
+    "body": "The Amazon SQS guide explains that standard queues keep the original enqueue time when a message moves to a dead-letter queue. A message can therefore have less time left than its new queue’s retention period suggests. Inspect how your queue handles timestamps and allow time for investigation, repair and a controlled replay."
    },
    "pitfalls": [
     {
-     "trap": "“We retry until it works.”",
-     "say": "“I’d cap attempts, park failures with the error, and alert on the dead-letter queue.”"
+     "trap": "“One more attempt might work.”",
+     "say": "“Which fact will change? The saved message still has no order ID.”"
     },
     {
-     "trap": "“Messages in the dead-letter queue are lost anyway.”",
-     "say": "“They are parked for replay; after the fix I’d redrive them through idempotent consumers.”"
+     "trap": "“The new producer is fixed. Replay the backlog.”",
+     "say": "“Let’s check a parked record first, then confirm one repaired receipt makes it through once.”"
     }
    ],
    "takeaways": [
-    "At-least-once delivery redelivers failures, including poison messages.",
-    "Bound retries with backoff; park the rest in a dead-letter queue.",
-    "Alert on dead-letter depth and own the replay.",
-    "Redrive only into idempotent consumers."
+    "Separate temporary failures from invalid input.",
+    "Save the cause, operation ID and attempt history.",
+    "Watch both the count and the age of parked jobs.",
+    "Replay a small sample before increasing the rate."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "The stuck partition",
-   "prompt": "An ordered consumer of a payments stream hits a message whose amount field is text, not a number. It retries forever. What happens to the other payments in that partition?",
+   "title": "A payment at the front won’t load",
+   "prompt": "A worker must handle one account’s payments in order. Its first message has an invalid amount. It keeps retrying the same message. What happens to later payments for that account?",
    "choices": [
     {
      "id": "a",
-     "label": "They wait behind it until the message is removed",
-     "feedback": "Right: in-order consumption cannot pass the head, so the whole partition stalls."
+     "label": "They wait behind the invalid message",
+     "feedback": "This worker cannot advance the account’s position until someone handles the failure."
     },
     {
      "id": "b",
-     "label": "The broker skips the bad message after a while",
-     "feedback": "Nothing skips it: the consumer keeps re-reading it until a retry limit or the consumer moves it aside."
+     "label": "The broker eventually skips the payment",
+     "feedback": "That would need a retry limit and an explicit rule for moving past the error."
     },
     {
      "id": "c",
-     "label": "Other consumers pick them up in parallel",
-     "feedback": "A partition is consumed in order by one consumer at a time in a group; others do not jump ahead."
+     "label": "A second worker handles later payments",
+     "feedback": "This would break the stated requirement to process the account in order."
     }
    ],
    "correctId": "a",
-   "reveal": "Bound the attempts and move the message to a dead-letter queue with its error, then alert. Because this is a payments stream, decide whether later payments for the same account should wait with it to keep their order."
+   "reveal": "Move the broken record aside with its error. If later payments depend on it, hold that account’s sequence together while unrelated accounts continue."
   },
   "seeAlso": [
    {
     "topicId": 36,
-    "why": "Queues, acknowledgements and redelivery"
+    "why": "Find out when a queue will redeliver a job"
    },
    {
     "topicId": 227,
-    "why": "Background jobs and how workers retry them"
+    "why": "Protect a worker’s side effects during retries"
    }
-  ]
+  ],
+  "problem": {
+   "view": "trace",
+   "title": "The fix shipped. Receipt 42 still fails.",
+   "prompt": "A producer forgot the order ID on 100 receipts. New receipts are fixed. You can recover each ID from the order ledger. Restore the missing receipts safely.",
+   "caption": "Saved receipt 42",
+   "labels": [
+    "Order ID",
+    "Replay",
+    "Other 99"
+   ],
+   "before": [
+    "Missing",
+    "Blocked",
+    "Waiting"
+   ],
+   "actions": [
+    {
+     "label": "Replay the whole batch now",
+     "values": [
+      "Missing",
+      "Fails again",
+      "Fail again"
+     ],
+     "feedback": "The bug fix changes new receipts. The saved copies still lack the field their worker requires."
+    },
+    {
+     "label": "Repair and replay one first",
+     "values": [
+      "From ledger",
+      "Sent once",
+      "Check, then replay"
+     ],
+     "feedback": "Recover the right order ID, check whether the receipt was already sent and try the normal worker. Watch the result before increasing the replay rate.",
+     "solved": true
+    },
+    {
+     "label": "Restart the workers",
+     "values": [
+      "Missing",
+      "Same failure",
+      "Waiting"
+     ],
+     "feedback": "The worker can only process the message it receives. Restarting leaves the original data unchanged."
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Inspect one recovery plan",
+    "details": [
+     "100 saved messages → worker",
+     "One repaired copy → worker → verify",
+     "New worker → same saved message"
+    ]
+   }
+  }
  },
  {
   "id": 355,
@@ -1570,9 +1794,9 @@
   "title": "Clocks, Time and Ordering in Services",
   "kind": "lesson",
   "objectives": [
-   "Tell wall-clock time from monotonic time and use each correctly",
-   "Explain how clock skew breaks last-write-wins and ordering by timestamp",
-   "Order events with versions or sequence numbers instead"
+   "Separate a time of day from an elapsed duration",
+   "Find the clock error that reverses two saves",
+   "Order edits without trusting two machines to agree on time"
   ],
   "difficulty": 3,
   "durationMinutes": 12,
@@ -1583,8 +1807,8 @@
    {
     "id": "t355-c1",
     "kind": "text",
-    "title": "Two clocks on every machine",
-    "body": "A wall clock tells the date and time and can be adjusted: time synchronisation may step it forward or back. A monotonic clock only ever moves forward and is meant for measuring durations. Use the monotonic clock for timeouts and latency, and wall time only to record when something happened.",
+    "title": "Which clock answers your question?",
+    "body": "A wall clock tells you when a request arrived. It can jump when the machine corrects its time. A monotonic clock measures time since an arbitrary starting point and cannot go backwards. To measure a wait, take two readings from that clock on the same machine.",
     "teaches": [
      "wall-vs-monotonic"
     ]
@@ -1592,43 +1816,44 @@
    {
     "id": "t355-c2",
     "kind": "text",
-    "title": "Worked example: a 300 ms skew loses a write",
-    "body": "Server A’s clock runs 300 ms fast. A user saves a profile through A at a true time of 10:00:00.000, stamped 10:00:00.300. They save again 200 ms later through B, stamped 10:00:00.200. Last-write-wins keeps the larger timestamp, so the older save from A wins and the newer one is silently lost.",
+    "title": "Worked example · A correction arrives too early",
+    "body": "A saves first. B saves a correction 200 ms later. A store using the largest timestamp calls that policy last-write-wins. Move A’s clock ahead and see when the policy loses B’s edit.",
     "teaches": [
      "clock-skew",
      "lww"
-    ]
+    ],
+    "demo": "skew"
    },
    {
     "id": "t355-c3",
     "kind": "diagram",
-    "title": "Ordering without trusting clocks",
-    "body": "Give the order a single source or carry it in the data.",
+    "title": "Give each edit a version",
+    "body": "A document store can assign versions in the same operation that saves the edit.",
     "teaches": [
      "ordering"
     ],
     "steps": [
-     "Let one writer per item assign increasing version numbers",
-     "Or let the database assign a sequence at commit",
-     "Send the version with each update; reject stale ones",
-     "Use logical clocks when many writers must agree on causality",
-     "Keep wall time for display and logs only"
+     "Open the document at version 7.",
+     "Submit changes with the expected version 7.",
+     "If 7 is still current, commit the new text as version 8.",
+     "If another writer got there first, keep the draft and show the conflict."
     ]
    },
    {
     "id": "t355-c4",
     "kind": "text",
-    "title": "Skew is normal, not an error",
-    "body": "Synchronised clocks on servers in one data centre often agree within a few milliseconds, but drift, pauses and misconfiguration can push skew much higher, and phones can be off by minutes. Any design that compares timestamps from different machines must state how much skew it tolerates.",
+    "title": "A paused worker wakes up",
+    "body": "A lease can expire while a worker is paused. Give each new owner a higher number, called a fencing token. Once storage accepts token 8, it can reject a late write with token 7 even if the first worker thinks it still owns the lease.",
     "teaches": [
-     "clock-skew"
+     "clock-skew",
+     "ordering"
     ]
    },
    {
     "id": "t355-c5",
     "kind": "text",
-    "title": "Trap: measuring a timeout with wall time",
-    "body": "If a timeout is computed as “now minus start” with the wall clock and the clock steps back 2 seconds, the elapsed time can go negative and the timeout fires late by the size of the step; a step forward fires it early. Durations belong to the monotonic clock.",
+    "title": "Trap: a request took minus one second",
+    "body": "A handler starts at 10:00:00 and runs for a second. The wall clock moves back two seconds during the call, so the finish reads 09:59:59. The monotonic clock still measures the second the handler spent working.",
     "teaches": [
      "wall-vs-monotonic"
     ]
@@ -1639,15 +1864,15 @@
     "id": "t355-a1",
     "concept": "wall-vs-monotonic",
     "type": "multiple_choice",
-    "prompt": "Which clock should measure how long a request took?",
+    "prompt": "A server measures the elapsed time of a request it handles locally. What should it read at the start and end?",
     "choices": [
      {
       "id": "a",
-      "label": "The wall clock, since it shows the real time"
+      "label": "Local calendar time on that server"
      },
      {
       "id": "b",
-      "label": "The client’s clock, sent in the request"
+      "label": "A timestamp from the client device"
      },
      {
       "id": "c",
@@ -1655,119 +1880,119 @@
      },
      {
       "id": "d",
-      "label": "The monotonic clock, which never steps back"
+      "label": "The server’s monotonic clock"
      }
     ],
     "correctChoiceIds": [
      "d"
     ],
-    "explanation": "Durations need a clock that cannot jump when time is corrected."
+    "explanation": "Use a monotonic clock on that server. A wall-clock correction can distort elapsed time and two machines may disagree about the current time."
    },
    {
     "id": "t355-a2",
     "concept": "wall-vs-monotonic",
     "type": "multiple_choice",
-    "prompt": "A service records latency as wall-clock end minus start. Mid-request, time sync steps the clock back 2 s. What does that sample show?",
+    "prompt": "A request lasts one second. During it, the wall clock steps back two seconds. What does wall-clock end minus start report?",
     "choices": [
      {
       "id": "a",
-      "label": "A latency about 2 s too low, maybe negative"
+      "label": "Minus one second"
      },
      {
       "id": "b",
-      "label": "The true latency, as steps are rare"
+      "label": "One second"
      },
      {
       "id": "c",
-      "label": "A latency about 2 s too high"
+      "label": "Three seconds"
      },
      {
       "id": "d",
-      "label": "No value, as the system drops that one sample"
+      "label": "No measurement"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "The end time moved back 2 s, so the difference shrinks by 2 s; a monotonic clock avoids this."
+    "explanation": "The measured difference is the real second minus the two-second correction. A monotonic timer avoids the backward step."
    },
    {
     "id": "t355-a3",
     "concept": "ordering",
     "type": "multiple_choice",
-    "prompt": "How can a service apply updates to one document in the right order?",
+    "prompt": "A team edits the same draft from phones with different clock settings. What can stop an old draft replacing a newer save?",
     "choices": [
      {
       "id": "a",
-      "label": "Sort updates by the client device’s timestamp"
+      "label": "Sort changes by the timestamp on each phone"
      },
      {
       "id": "b",
-      "label": "Use a version number assigned by one writer or the database"
+      "label": "Check the saved version before accepting an edit"
      },
      {
       "id": "c",
-      "label": "Apply whichever update arrives last over the network"
+      "label": "Accept whichever packet arrives at the end"
      },
      {
       "id": "d",
-      "label": "Round each timestamp to the nearest second so skew is hidden"
+      "label": "Round device times to the nearest second"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "A single source of versions gives an order that does not depend on clocks."
+    "explanation": "A store can compare the expected version and update it atomically. If the document has changed, reject the stale save and keep the draft for review."
    },
    {
     "id": "t355-a4",
     "concept": "clock-skew",
     "type": "multiple_choice",
-    "prompt": "A lease holder thinks its 10 s lease has 1 s left; the lock service’s clock says it expired. What is the safe design?",
+    "prompt": "Storage has accepted a write from lease owner 8. A paused owner 7 wakes and sends an older write. Which guard still works?",
     "choices": [
      {
       "id": "a",
-      "label": "Trust the holder, since it took the lease"
+      "label": "Trust the remaining time shown by owner 7"
      },
      {
       "id": "b",
-      "label": "Extend each lease to 60 s so it cannot expire mid-write"
+      "label": "Increase the duration of future leases"
      },
      {
       "id": "c",
-      "label": "Use a fencing token the storage checks on every write"
+      "label": "Reject a token below the highest one seen"
      },
      {
       "id": "d",
-      "label": "Synchronise clocks before each write"
+      "label": "Compare the two workers’ calendar dates"
      }
     ],
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Fencing tokens let the storage reject writes from a holder whose lease has passed, whatever its clock says."
+    "explanation": "Require storage to compare an increasing fencing token on each write. Once it has seen 8, it can reject 7. A local clock check cannot tell the old owner what storage has already accepted."
    },
    {
     "id": "t355-a5",
     "concept": "ordering",
     "type": "drag_order",
-    "prompt": "Order a versioned update that cannot apply out of order.",
+    "prompt": "Trace an edit that discovers someone else saved while you were typing.",
     "items": [
      {
       "id": "s4",
-      "label": "On a mismatch, re-read and retry or report"
+      "label": "On mismatch, fetch the latest copy and compare"
      },
      {
       "id": "s2",
-      "label": "Change it locally"
+      "label": "Edit the copy while keeping that version"
      },
      {
       "id": "s1",
-      "label": "Read the document and its version"
+      "label": "Fetch the document with its current version"
      },
      {
       "id": "s3",
-      "label": "Write only if the version is unchanged"
+      "label": "Ask the store to save only on a version match"
      }
     ],
     "correctOrder": [
@@ -1776,22 +2001,22 @@
      "s3",
      "s4"
     ],
-    "explanation": "The version, not a timestamp, decides whether the write is still based on the latest state."
+    "explanation": "The saved version tells the server what the draft was based on. Check and write as one operation. A conflict calls for a fresh read and review before resubmitting."
    },
    {
     "id": "t355-a6",
     "concept": "clock-skew",
     "type": "estimation",
-    "prompt": "Server A’s clock is 300 ms fast and server B’s is 100 ms slow. With last-write-wins on timestamps, for how many milliseconds after a write on A can a real later write on B still lose?",
+    "prompt": "A is 300 ms fast. B is 100 ms slow. How many milliseconds after a save on A will B’s timestamp first tie that save?",
     "unit": "ms",
     "target": 400,
     "assumptions": [
-     "A is 300 ms ahead of true time, B is 100 ms behind",
-     "Network delays ignored"
+     "The clock offsets stay constant.",
+     "Ignore time in transit. Measure from A’s actual save."
     ],
-    "formula": "300 + 100",
-    "workedAnswer": "300 + 100 = 400 ms of skew between A and B",
-    "explanation": "Sanity check: the window is the skew between the two clocks, not either clock’s error alone.",
+    "formula": "A’s offset − B’s offset",
+    "workedAnswer": "A leads B by 300 − (−100) = 400 ms.",
+    "explanation": "Sanity check. Up to that tie, even a later save on B has a smaller timestamp. A tie needs a separate rule. Compare the two offsets to find the boundary.",
     "tolerance": 0,
     "trapAnswers": [
      300,
@@ -1802,18 +2027,18 @@
   "flashcards": [
    {
     "id": "t355-f1",
-    "front": "Wall vs monotonic clock?",
-    "back": "Wall: date and time, can step. Monotonic: only forward, for durations."
+    "front": "Which clock belongs in a stopwatch?",
+    "back": "A local monotonic clock. Record calendar time separately when you need a date."
    },
    {
     "id": "t355-f2",
-    "front": "Why does LWW lose writes?",
-    "back": "With skew, an older write can carry a larger timestamp."
+    "front": "How can last-write-wins keep an old draft?",
+    "back": "A fast clock can give it a larger timestamp than the correction."
    },
    {
     "id": "t355-f3",
-    "front": "Order without clocks?",
-    "back": "Versions from one writer or the database, or logical clocks."
+    "front": "What can settle the order of edits to one item?",
+    "back": "An authority that checks and advances an item’s version with each accepted write."
    }
   ],
   "sources": [
@@ -1834,122 +2059,169 @@
     "ordering"
    ],
    "mechanism": {
-    "title": "Why timestamps from different machines do not order events",
+    "title": "Three questions a timestamp can’t answer alone",
     "steps": [
-     "Every machine keeps time with a local oscillator that drifts. Time synchronisation, such as NTP, measures the offset to reference servers and corrects it, either by slewing the clock gradually or by stepping it when the offset is large. Between corrections, clocks on different machines disagree by some amount: the skew.",
-     "Operating systems expose at least two clocks. The real-time clock follows the synchronised wall time and can jump. The monotonic clock counts from an arbitrary start, never goes backwards and is not stepped by time corrections. Timeouts, rate limits and latency measurements should use the monotonic clock.",
-     "Last-write-wins resolves conflicting writes by keeping the one with the largest timestamp. When timestamps come from different machines, the order they give is only as good as the skew. A write can lose to one that really happened earlier, and nothing reports the loss.",
-     "To order updates to one item, let a single authority assign the order: the item’s owner service, a primary database that assigns a sequence or commit order, or a version column checked on every write. Clients send the version they read; a stale version is rejected instead of overwriting newer data.",
-     "When many writers must agree on what caused what, logical clocks help. A Lamport clock gives an order consistent with causality; vector clocks can also detect concurrent writes so they can be merged or shown to a user. Some databases combine bounded clock uncertainty with waiting out that bound, which needs carefully engineered time sources."
+     "A log line says an address changed at ten o’clock. That is useful when support looks for the customer’s call. A machine’s clock can drift, though, and time synchronisation can adjust it gradually or in a jump. The difference between two machines’ readings at one instant is their clock skew.",
+     "To measure how long an operation took, read a monotonic clock before and after it on the same host. Its starting point can be different on another machine. Sending the raw reading to another server and subtracting that server’s reading gives no reliable duration.",
+     "To decide which draft should survive, ask what the writer had already seen. A correction made after seeing the old address should supersede that address. Comparing two wall-clock stamps can reverse that relationship. The problem can surface even when both requests and both machines otherwise work normally.",
+     "Let a single store control one document’s version. The caller supplies the expected version with an edit. The store checks and increments that version with the write. If two callers edit version 7 independently, one can create 8 and the other gets a chance to resolve the conflict.",
+     "Some systems have writers that must work independently. Logical clocks carry information about how events relate through messages. A Lamport counter preserves the order of a cause and its effect, but a larger counter alone cannot prove causation. A vector of counters can also reveal independent edits.",
+     "A lease needs a related guard. Give new holders increasing tokens and require the resource to remember the greatest token it has accepted. This stops an older holder from overwriting newer work. It does not tell the resource the exact instant a lease expired. Those are different checks."
     ]
    },
    "useWhen": [
-    "Any service that times work, expires leases or resolves concurrent writes.",
-    "Logs and traces that must line up across machines, with skew in mind."
+    "Use wall time for logs, calendars and schedules that need a date.",
+    "Measure elapsed time locally and use a version for the state an editor saw."
    ],
    "avoidWhen": [
-    "Avoid last-write-wins on wall-clock timestamps from different machines for data that matters.",
-    "Avoid wall time for timeouts and elapsed-time checks."
+    "Avoid comparing raw monotonic readings from separate hosts.",
+    "Skip timestamp-only conflict resolution when losing a correction would harm the user."
    ],
    "tradeoffs": {
     "columns": [
-     "Ordering method",
-     "Needs",
-     "Weakness"
+     "Ordering rule",
+     "What it needs",
+     "Where it falls short"
     ],
     "rows": [
      [
-      "Wall-clock timestamps",
-      "Synchronised clocks",
-      "Skew reorders and loses writes"
+      "Largest timestamp",
+      "Comparable clocks",
+      "Skew can reverse edits"
      ],
      [
       "Version per item",
-      "One authority per item",
-      "Contention on hot items"
+      "One authority for that item",
+      "Busy items attract conflicts"
      ],
      [
-      "Logical clocks",
-      "Metadata on every message",
-      "No link to real time"
+      "Logical clock",
+      "Metadata passed with messages",
+      "Cannot tell the time of day"
      ]
     ]
    },
    "numbers": {
-    "title": "How skew turns into lost writes",
+    "title": "How fast must A’s clock run to change the outcome?",
     "assumptions": [
-     "Server A runs 300 ms fast",
-     "A user saves through A, then 200 ms later through B",
-     "Last-write-wins on timestamps"
+     "A saves at the start. B saves a correction 200 ms later.",
+     "B’s clock is accurate. A’s reads 300 ms ahead.",
+     "The store keeps the larger timestamp."
     ],
     "steps": [
-     "A’s write: true 10:00:00.000, stamped 10:00:00.300.",
-     "B’s write: true 10:00:00.200, stamped 10:00:00.200.",
-     "LWW keeps A’s write because 0.300 > 0.200, so the user’s newer change is lost.",
-     "Any write on B within 300 ms after a write on A loses the same way."
+     "A labels the first save 10:00:00.300.",
+     "B labels the second save 10:00:00.200.",
+     "A’s stamp is 100 ms larger even though its edit came first.",
+     "At a 200 ms lead the stamps tie. Below that lead, B wins this example."
     ],
-    "result": "The loss window equals the skew. Versions remove it; better synchronisation only shrinks it."
+    "result": "The decision flips at the gap between edits. A store-assigned version keeps the correction independent of that gap."
    },
    "india": {
-    "title": "What the specifications say",
+    "title": "Why a local timer can outlast a correction",
     "label": "Official documentation",
-    "body": "The Linux manual page for the clock functions describes a realtime clock that can be set and can jump, and a monotonic clock that cannot be set and is not affected by discontinuous jumps in system time, though it can be slewed. RFC 5905 specifies NTP version 4, which estimates the offset to time servers and disciplines the local clock, with accuracy depending on network conditions."
+    "body": "The Linux clock manual distinguishes real time from a monotonic clock. The latter avoids abrupt jumps when the wall clock is set. It can still be adjusted gradually. This explains why an operator can correct the calendar time while a process continues measuring a request without suddenly recording a negative duration."
    },
    "pitfalls": [
     {
-     "trap": "“Our servers use NTP, so timestamps order events.”",
-     "say": "“Skew is small but not zero; I’d order with versions and keep timestamps for display.”"
+     "trap": "“Our clocks are synchronised, so the last timestamp is right.”",
+     "say": "“What happens if two saves are closer together than the remaining skew?”"
     },
     {
-     "trap": "“Elapsed time is now minus start.”",
-     "say": "“With the monotonic clock, so a time correction cannot break the timeout.”"
+     "trap": "“The old worker checked its lease.”",
+     "say": "“Can storage reject its late write after accepting a newer owner’s token?”"
     }
    ],
    "takeaways": [
-    "Use the monotonic clock for durations and timeouts.",
-    "Clocks on different machines disagree; state the skew you tolerate.",
-    "Last-write-wins on wall time can drop newer writes.",
-    "Order updates with versions, sequences or logical clocks."
+    "Use a local monotonic clock for elapsed time.",
+    "Record wall time when a date matters.",
+    "Check document versions to protect edits.",
+    "Have storage reject tokens older than the one it has accepted."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which save survives?",
-   "prompt": "Server A’s clock is 300 ms fast. A user saves a draft through A, then 200 ms later saves a newer version through B. The store keeps the write with the larger timestamp. Which version is stored?",
+   "title": "Can you spot the lost edit?",
+   "prompt": "A saves at time zero with a clock 300 ms fast. B saves a correction after 200 ms with an accurate clock. The store picks the larger timestamp. Which draft remains?",
    "choices": [
     {
      "id": "a",
-     "label": "The newer save through B",
-     "feedback": "B’s timestamp is 10:00:00.200, smaller than A’s 10:00:00.300, so it loses."
+     "label": "B’s correction",
+     "feedback": "B’s timestamp is only 200 ms after the start. A already recorded a later time."
     },
     {
      "id": "b",
-     "label": "The older save through A",
-     "feedback": "Right: A’s fast clock gives its older write the larger timestamp."
+     "label": "A’s first draft",
+     "feedback": "A stamped the earlier edit at 300 ms. That beats 200 ms under this rule."
     },
     {
      "id": "c",
-     "label": "Both, as conflicting versions",
-     "feedback": "Last-write-wins keeps one value; it does not report conflicts."
+     "label": "Both drafts in a conflict view",
+     "feedback": "This store keeps a single value. The rule does not preserve the losing draft."
     }
    ],
    "correctId": "b",
-   "reveal": "Last-write-wins picks the larger timestamp, not the later event. With a version number checked on each save, B’s save would be based on A’s version and both would apply in order."
+   "reveal": "A timestamp can be later even when the edit came first. With one source of document versions, a correction based on v1 can safely commit as v2."
   },
   "seeAlso": [
    {
     "topicId": 47,
-    "why": "Lamport and vector clocks for causal order"
+    "why": "Compare logical counters when edits happen independently"
    },
    {
     "topicId": 224,
-    "why": "Idempotent endpoints that handle repeated writes"
+    "why": "Recognise the same write after a timeout"
    },
    {
     "topicId": 711,
-    "why": "Calendar time in business rules: zones, daylight saving and local schedules"
+    "why": "Decide what nine in the morning means after a clock change"
    }
-  ]
+  ],
+  "problem": {
+   "view": "terminal",
+   "title": "The corrected address disappeared",
+   "prompt": "Dev saves flat 7, then corrects it to 7B on another server. The first server’s clock runs fast. Keep the correction even if the timestamps disagree.",
+   "caption": "Shipping address · two saves",
+   "labels": [
+    "First save",
+    "Correction",
+    "Stored"
+   ],
+   "before": [
+    "7 · +300 ms",
+    "7B · +200 ms",
+    "Flat 7"
+   ],
+   "actions": [
+    {
+     "label": "Keep the largest timestamp",
+     "values": [
+      "+300 ms",
+      "+200 ms",
+      "Flat 7"
+     ],
+     "feedback": "The earlier save has the larger timestamp. The store loses a valid correction without reporting an error."
+    },
+    {
+     "label": "Round to the nearest second",
+     "values": [
+      "+0 s",
+      "+0 s",
+      "Tie"
+     ],
+     "feedback": "The order is still unclear. Rounding removed the one bit of evidence you were using to decide."
+    },
+    {
+     "label": "Check the version on each save",
+     "values": [
+      "7 · v1",
+      "7B · v2",
+      "Flat 7B"
+     ],
+     "feedback": "The second edit is based on the first saved version. The store accepts it as v2 even though that server’s wall clock is behind.",
+     "solved": true
+    }
+   ]
+  }
  },
  {
   "id": 356,
@@ -1959,9 +2231,9 @@
   "title": "Load Shedding and Backpressure",
   "kind": "lesson",
   "objectives": [
-   "Explain why a queue in front of an overloaded server makes every request late",
-   "Shed excess load early with a clear retryable reply",
-   "Use bounded queues and backpressure so producers slow down"
+   "Find when a queue stops helping",
+   "Choose which requests to protect during a spike",
+   "Slow a producer down with a bounded buffer"
   ],
   "difficulty": 3,
   "durationMinutes": 12,
@@ -1972,8 +2244,8 @@
    {
     "id": "t356-c1",
     "kind": "text",
-    "title": "More work than capacity has only three outcomes",
-    "body": "When requests arrive faster than a server can finish them, the excess must go somewhere: it waits in a queue, it is rejected, or the sender slows down. Waiting looks kind, but past a point every request waits longer than its caller will, and the server spends all its effort on answers nobody reads.",
+    "title": "What does the queue buy you?",
+    "body": "A queue can absorb a brief rush if a quiet period follows. When arrivals stay above capacity, waiting gets longer and longer. A late search result may be worthless to the person who asked.",
     "teaches": [
      "overload"
     ]
@@ -1981,8 +2253,8 @@
    {
     "id": "t356-c2",
     "kind": "text",
-    "title": "Worked example: 1,500 requests per second into 1,000",
-    "body": "A server finishes 1,000 requests per second and 1,500 arrive. Without limits, the queue grows by 500 every second: after 60 seconds it holds 30,000 requests, and a new one waits 30 seconds. With a 2-second client timeout, almost everything served is already abandoned. Rejecting the extra 500 per second keeps 1,000 good answers per second flowing.",
+    "title": "Worked example · A 30-second wait",
+    "body": "1,500 requests arrive each second. A server finishes 1,000. If it keeps unfinished work, the queue grows by 500 a second. A minute later 30,000 are waiting. At that speed a new request waits about 30 seconds just to start.",
     "teaches": [
      "overload",
      "shedding"
@@ -1991,33 +2263,33 @@
    {
     "id": "t356-c3",
     "kind": "diagram",
-    "title": "Shedding at the front door",
-    "body": "Reject early and cheaply, before work is spent.",
+    "title": "Decide before spending the work",
+    "body": "Load shedding means refusing some requests to protect the ones the service can still finish.",
     "teaches": [
      "shedding"
     ],
     "steps": [
-     "Measure in-flight requests or queue time",
-     "Above the limit, reject with 503 and a Retry-After hint",
-     "Prefer to drop low-priority work first",
-     "Bound every queue; drop requests already past their deadline",
-     "Clients back off with jitter instead of retrying at once"
+     "Measure work in progress and the time requests spend waiting.",
+     "When the service approaches capacity, pause optional work first.",
+     "If a new request cannot fit, reply quickly with 503 and a wait suggestion where useful.",
+     "Check queued work for expired deadlines. Stop requests whose answers no longer matter."
     ]
    },
    {
     "id": "t356-c4",
     "kind": "text",
-    "title": "Backpressure between stages",
-    "body": "Inside a pipeline, a full buffer should slow the stage before it rather than grow without limit. A bounded queue that blocks or refuses new items passes the pressure upstream until it reaches something that can wait, shed or scale, instead of exhausting memory in the middle.",
+    "title": "Watch pressure move upstream",
+    "body": "A parser can read rows faster than the database writes them. Limit the buffer and let the parser wait. The slowdown travels back towards the source. That signal is called backpressure.",
     "teaches": [
      "backpressure"
-    ]
+    ],
+    "demo": "pressure"
    },
    {
     "id": "t356-c5",
     "kind": "text",
-    "title": "Trap: an unbounded queue “so nothing is lost”",
-    "body": "An unbounded queue turns a short overload into minutes of latency and can exhaust memory. Requests are not saved; they are delayed past usefulness. Bound the queue and decide explicitly what is rejected.",
+    "title": "Trap: “We completed 1,000 requests”",
+    "body": "How many answers reached a customer before their deadline? A server can work flat out on abandoned requests. Measure successful, timely replies alongside raw throughput, queue delay and rejections.",
     "teaches": [
      "overload",
      "backpressure"
@@ -2029,7 +2301,7 @@
     "id": "t356-a1",
     "concept": "overload",
     "type": "multiple_choice",
-    "prompt": "Arrivals exceed capacity by 20% for ten minutes and the queue is unbounded. What happens to latency?",
+    "prompt": "Requests arrive 20% faster than the server can finish them for ten minutes. Expired requests stay in line. What happens to the wait for a new arrival?",
     "choices": [
      {
       "id": "a",
@@ -2041,7 +2313,7 @@
      },
      {
       "id": "c",
-      "label": "It keeps growing for as long as the overload lasts"
+      "label": "It keeps rising while the excess continues"
      },
      {
       "id": "d",
@@ -2051,113 +2323,113 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "The backlog grows every second the excess lasts, and every new request waits behind it."
+    "explanation": "Each second adds more work than the server can clear. The next request joins a longer queue, so its wait keeps increasing until the rates change."
    },
    {
     "id": "t356-a2",
     "concept": "shedding",
     "type": "multiple_choice",
-    "prompt": "What reply suits a request shed because the server is overloaded?",
+    "prompt": "A search service is temporarily at capacity even though this shopper is within their individual quota. Which reply fits?",
     "choices": [
      {
       "id": "a",
-      "label": "400 Bad Request, as the client sent too many requests"
+      "label": "400 with a request to change the search text"
      },
      {
       "id": "b",
-      "label": "503 Service Unavailable with a Retry-After hint"
+      "label": "503 with a suggested wait before retrying"
      },
      {
       "id": "c",
-      "label": "200 OK with an empty body"
+      "label": "200 with an empty list of matches"
      },
      {
       "id": "d",
-      "label": "404 Not Found until load falls"
+      "label": "404 until the service recovers"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "503 says the failure is temporary and Retry-After tells well-behaved clients when to come back."
+    "explanation": "503 describes temporary service overload. A Retry-After hint can spread future attempts when clients honour it and add a little randomness. Use 429 for a caller hitting its own allowance."
    },
    {
     "id": "t356-a3",
     "concept": "shedding",
     "type": "multiple_choice",
-    "prompt": "Why reject at the front door rather than after partial processing?",
+    "prompt": "The server can tell a report will miss its deadline before it starts the query. What does declining it now save?",
     "choices": [
      {
       "id": "a",
-      "label": "A late rejection gives the client a more detailed error message"
+      "label": "The client’s work choosing a report type"
      },
      {
       "id": "b",
-      "label": "Partial work is usually cached for later"
+      "label": "The time already spent sending the request"
      },
      {
       "id": "c",
-      "label": "Clients ignore early rejections"
+      "label": "The cost of storing yesterday’s reports"
      },
      {
       "id": "d",
-      "label": "An early rejection is cheap; a late one wastes capacity"
+      "label": "Database work that cannot help this caller"
      }
     ],
     "correctChoiceIds": [
      "d"
     ],
-    "explanation": "Shedding is only useful if dropping a request is much cheaper than serving it."
+    "explanation": "A refusal helps when it costs much less than serving the request. Running most of the query first spends capacity that a smaller, timely request could have used."
    },
    {
     "id": "t356-a4",
     "concept": "backpressure",
     "type": "multiple_choice",
-    "prompt": "A parser stage feeds a slower database writer through a buffer. What prevents memory from running out?",
+    "prompt": "A parser reads four rows per second while a writer saves two. What puts an upper bound on the rows held between stages?",
     "choices": [
      {
       "id": "a",
-      "label": "A bounded buffer that makes the parser wait when full"
+      "label": "A fixed buffer that pauses the parser when full"
      },
      {
       "id": "b",
-      "label": "A larger in-memory buffer sized for the busiest day of the year"
+      "label": "Extra memory for the busiest expected hour"
      },
      {
       "id": "c",
-      "label": "Writing to the database from more threads"
+      "label": "Another parser reading from the same source"
      },
      {
       "id": "d",
-      "label": "Compressing items in the buffer"
+      "label": "A compact representation for each waiting row"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Bounding the buffer pushes the slowdown upstream instead of piling items in memory."
+    "explanation": "Stop the parser when the buffer fills. A larger buffer or compression can postpone the problem. The producer must react to the missing capacity."
    },
    {
     "id": "t356-a5",
     "concept": "shedding",
     "type": "drag_order",
-    "prompt": "Order what a server does with a request during overload.",
+    "prompt": "Trace an incoming request that is refused because the worker pool is full.",
     "items": [
      {
       "id": "s2",
-      "label": "Reject cheaply with 503 and Retry-After if over"
+      "label": "Compare it with the worker limit and find no room"
      },
      {
       "id": "s4",
-      "label": "Process it if there is still time"
+      "label": "Client uses that delay before its next safe attempt"
      },
      {
       "id": "s1",
-      "label": "Check in-flight count against the limit"
+      "label": "Read the current number of occupied worker slots"
      },
      {
       "id": "s3",
-      "label": "Otherwise check the request’s deadline"
+      "label": "Return 503 and suggest a delay before retrying"
      }
     ],
     "correctOrder": [
@@ -2166,22 +2438,22 @@
      "s3",
      "s4"
     ],
-    "explanation": "Decide cheaply first, then avoid work whose caller has already given up."
+    "explanation": "Check capacity cheaply before starting the query. A cooperative client uses the wait hint and a retry budget to avoid making the overload worse."
    },
    {
     "id": "t356-a6",
     "concept": "overload",
     "type": "estimation",
-    "prompt": "1,500 requests per second arrive at a server that finishes 1,000 per second. With an unbounded queue, how many requests are waiting after 60 seconds?",
+    "prompt": "A server accepts 1,500 requests and completes 1,000 each second. It keeps all waiting work. How many requests have accumulated after a minute?",
     "unit": "requests",
     "target": 30000,
     "assumptions": [
-     "Arrival and service rates are steady",
-     "The queue starts empty"
+     "Start with an empty queue.",
+     "Hold both rates constant and keep expired requests."
     ],
-    "formula": "(1,500 − 1,000) × 60",
-    "workedAnswer": "500 × 60 = 30,000 requests",
-    "explanation": "Sanity check: at 1,000 per second that backlog takes 30 s to clear, far past a 2 s timeout.",
+    "formula": "(arrival rate − completion rate) × elapsed time",
+    "workedAnswer": "500 extra requests a second × 60 seconds = 30,000 waiting.",
+    "explanation": "Sanity check. Clearing that backlog alone at 1,000 per second takes 30 seconds. If new work continues at the original rate, the backlog keeps growing.",
     "tolerance": 0.05,
     "trapAnswers": [
      90000,
@@ -2192,18 +2464,18 @@
   "flashcards": [
    {
     "id": "t356-f1",
-    "front": "Overload outcomes?",
-    "back": "Queue, reject, or slow the sender; queues alone make everyone late."
+    "front": "When does a queue stop absorbing a spike?",
+    "back": "When new work keeps arriving faster than the service can drain the queue."
    },
    {
     "id": "t356-f2",
-    "front": "Good shed reply?",
-    "back": "503 with Retry-After, returned before work is spent."
+    "front": "How can an early refusal help other shoppers?",
+    "back": "A quick 503 can leave enough capacity to answer requests already accepted."
    },
    {
     "id": "t356-f3",
-    "front": "Backpressure?",
-    "back": "A full bounded buffer slows the stage before it."
+    "front": "What does a full buffer tell an upstream parser?",
+    "back": "Pause until the next stage can take more work. That signal is backpressure."
    }
   ],
   "sources": [
@@ -2223,87 +2495,88 @@
     "backpressure"
    ],
    "mechanism": {
-    "title": "Why queues fail under sustained overload",
+    "title": "Which answers arrive in time?",
     "steps": [
-     "A server has a maximum throughput. When the arrival rate is below it, queues stay short and absorb bursts. When arrivals exceed it for long, the queue grows by the difference every second, and the waiting time for each new request grows with it. In a growing queue, a new request waits about queue length ÷ service rate. Little’s law, items equal arrival rate times time in the system, holds only once a queue is stable.",
-     "Callers have timeouts. Once the queue wait passes the timeout, the server finishes requests whose callers have gone, and it may receive retries for them on top. Throughput of useful answers falls towards zero even though the server is fully busy. This is congestion collapse.",
-     "Load shedding caps the work admitted. A server tracks in-flight requests, queue time or CPU, and above a limit rejects new requests quickly with 503 and, where sensible, Retry-After. Rejection must be far cheaper than serving, so it happens before authentication-heavy or database work where possible.",
-     "Not all requests are equal. Shedding can drop background, batch or retry traffic first and keep interactive requests. Requests already past their deadline should be dropped when dequeued. Clients must cooperate: limited retries, exponential backoff with jitter, and respect for Retry-After, or shed requests come straight back.",
-     "Backpressure is the same idea inside a system. A bounded queue between stages blocks or refuses when full, so a slow consumer slows its producer rather than letting memory grow. Pressure moves upstream until it reaches a point that can wait, shed or scale, such as the edge of the system or an autoscaler."
+     "A service finishing 1,000 requests a second can absorb a short burst if it has room to queue and demand falls soon afterwards. The key question is how long it takes to catch up. If the quiet period never comes, the backlog keeps the evidence of each busy second.",
+     "Estimate the wait for a new arrival by dividing the number ahead of it by the rate the server can finish. This assumes similar requests in arrival order. A request already at the front has waited a different length of time. Compare both with the customer’s deadline.",
+     "When waits are too long, a customer might close the screen or try again. The original query can still be using the database. The second request adds work. Watch the fraction of answers delivered in time as well as the number of queries completed.",
+     "Put an admission check before expensive work. Cap the number of active requests or watch the time spent in the queue. Reserve room for important actions such as submitting an order. Delay optional reports or suggestions first. If there is no room, a quick refusal can let the customer decide what to do next.",
+     "Expose that decision to callers. A temporary 503 can carry a suggested delay. A client that retries immediately can send the same traffic straight back. Give it a cap on attempts and a growing random wait, and stop when there is too little time left for the answer.",
+     "Inside an import pipeline, the parser often has another choice. It can leave records unread at the source while the writer catches up. A bounded queue gives the parser a signal to wait. That works only if the upstream stage can actually slow down and the source can retain the remaining data."
     ]
    },
    "useWhen": [
-    "Any service that can receive more traffic than it can serve, which is every public service.",
-    "Pipelines whose stages run at different speeds."
+    "Bound waiting time for live searches whose results quickly lose value.",
+    "Send pressure upstream when producers can pause without losing work."
    ],
    "avoidWhen": [
-    "Avoid unbounded queues and thread pools in request paths.",
-    "Avoid client retries without backoff, jitter and a limit."
+    "Keep an accepted durable job recoverable even if the person closes the browser.",
+    "Avoid relying on additional memory to fix a sustained processing deficit."
    ],
    "tradeoffs": {
     "columns": [
-     "Response to overload",
-     "Effect on latency",
-     "Effect on useful work"
+     "Response",
+     "Waiting time",
+     "Work that remains"
     ],
     "rows": [
      [
-      "Unbounded queue",
-      "Grows without limit",
-      "Falls towards zero after timeouts"
+      "Queue without a cap",
+      "Grows during overload",
+      "Increasingly late results"
      ],
      [
-      "Shed excess at the front",
-      "Stays low for admitted work",
-      "Stays near capacity"
+      "Decline excess traffic",
+      "Shorter for admitted work",
+      "Only the accepted requests"
      ],
      [
-      "Backpressure to the source",
-      "Moves waiting upstream",
-      "Preserved if the source can wait"
+      "Slow the source",
+      "Moves upstream",
+      "Rows wait at their source"
      ]
     ]
    },
    "numbers": {
-    "title": "The cost of queueing an overload",
+    "title": "The first minute of a sale",
     "assumptions": [
-     "Capacity 1,000 requests/s; arrivals 1,500/s for 60 s",
-     "Clients time out after 2 s"
+     "Demand is 1,500 searches per second for one minute. Capacity is 1,000 per second.",
+     "Callers wait two seconds. The queue starts empty and retains abandoned work."
     ],
     "steps": [
-     "Excess: 1,500 − 1,000 = 500 per second.",
-     "Queue after 60 s: 500 × 60 = 30,000 requests.",
-     "A new request waits 30,000 ÷ 1,000 = 30 s, fifteen times the timeout.",
-     "Shedding 500/s instead keeps waits near zero and 1,000 useful answers per second."
+     "Each second adds 1,500 − 1,000 = 500 searches to the queue.",
+     "After 60 seconds, 500 × 60 = 30,000 searches are waiting.",
+     "The next search waits 30,000 ÷ 1,000 = 30 seconds before service.",
+     "Admitting only 1,000 per second in this steady model leaves 500 per second to refuse."
     ],
-    "result": "Shedding a third of the traffic keeps two thirds succeeding; queueing all of it lets nearly all of it fail."
+    "result": "Rejecting one third of this traffic can protect the other two thirds. With variable service times, keep headroom below the measured maximum."
    },
    "india": {
-    "title": "What the Google SRE book recommends",
-    "label": "Official documentation",
-    "body": "The Google SRE book’s chapter on handling overload describes servers protecting themselves by rejecting requests they cannot serve in time, client-side throttling that stops sending requests likely to be rejected, request criticality so the least important traffic is dropped first, and retry budgets that keep retries from multiplying load during an overload."
+    "title": "Protect a busy checkout",
+    "label": "Official guidance applied",
+    "body": "The Google SRE book describes handling overload by rejecting work, slowing clients and recognising the importance of different requests. A shop might temporarily skip personalised suggestions while still taking orders. To check whether the policy helps, measure completed checkouts and the time customers wait, alongside the rejection count for optional work."
    },
    "pitfalls": [
     {
-     "trap": "“We queue everything so no request is lost.”",
-     "say": "“Past the timeout the queue only delays failures; I’d bound it and shed early with 503.”"
+     "trap": "“A queue means we accepted the work.”",
+     "say": "“How long will the person at the back wait? Does the result still matter then?”"
     },
     {
-     "trap": "“Clients should retry immediately on 503.”",
-     "say": "“With backoff, jitter and Retry-After, or the retries become the overload.”"
+     "trap": "“Try again as soon as a 503 arrives.”",
+     "say": "“Check the wait suggestion and retry budget before adding more traffic.”"
     }
    ],
    "takeaways": [
-    "Sustained overload grows queues and latency without limit.",
-    "Shed early and cheaply with 503 and Retry-After.",
-    "Drop low-priority and expired work first.",
-    "Bound queues so backpressure reaches the source."
+    "A queue absorbs bursts when spare capacity follows.",
+    "Measure replies delivered before the deadline.",
+    "Reject overload early and protect higher-priority work.",
+    "Let a full buffer slow the producer."
    ]
   },
   "interactive": {
    "kind": "slider",
-   "title": "Queue it or shed it?",
-   "prompt": "A server finishes 1,000 requests per second and clients time out after 2 s. Slide the arrival rate and compare a server that queues everything with one that sheds the excess, after 60 seconds.",
+   "title": "Find the tipping point",
+   "prompt": "Search handles 1,000 requests per second. Callers wait two seconds. Set arrivals to 1,030 and then 1,040 per second. Compare a queue that keeps expired requests with early rejection.",
    "model": "load-shed",
    "params": {
     "capacity": 1000,
@@ -2318,17 +2591,63 @@
     "initial": 1500,
     "unit": "/s"
    },
-   "takeaway": "Even 3% over capacity, at 1,030 per second, builds a 1.8 s wait in a minute; at 1,500 the wait is 30 s and nothing useful comes out. Shedding the excess keeps up to 1,000 good answers per second however high arrivals go."
+   "takeaway": "After a minute, 1,030 arrivals per second leave a new request waiting 1.8 seconds. At 1,040 the wait is 2.4 seconds. This model assumes steady arrivals and cheap rejection. A real service also needs room for bursts."
   },
   "seeAlso": [
    {
     "topicId": 53,
-    "why": "Timeouts, retries and circuit breakers that pair with shedding"
+    "why": "Keep retries from multiplying a temporary overload"
    },
    {
     "topicId": 233,
-    "why": "Rate limiting, which caps load per client"
+    "why": "Limit one caller before it uses the whole service"
    }
-  ]
+  ],
+  "problem": {
+   "view": "bars",
+   "title": "Busy servers, empty search results",
+   "prompt": "Search can finish 1,000 requests a second. It gets 1,500. Shoppers leave after two seconds. Keep useful answers flowing for a full minute without adding servers.",
+   "caption": "Requests per second · at 60 seconds",
+   "labels": [
+    "Admitted",
+    "Answered in time",
+    "Refused"
+   ],
+   "before": [
+    "1,500",
+    "0",
+    "0"
+   ],
+   "actions": [
+    {
+     "label": "Make the queue twice as big",
+     "values": [
+      "1,500",
+      "0",
+      "0"
+     ],
+     "feedback": "The original queue already had room. The 30,000 waiting requests take about 30 seconds to serve, so results still arrive too late."
+    },
+    {
+     "label": "Decline excess work early",
+     "values": [
+      "1,000",
+      "1,000",
+      "500"
+     ],
+     "feedback": "A quick refusal frees capacity for the others. This model assumes steady traffic, no retry wave and negligible cost to reject.",
+     "solved": true
+    },
+    {
+     "label": "Make the server wait ten seconds",
+     "values": [
+      "1,500",
+      "0",
+      "0"
+     ],
+     "feedback": "The shopper still gives up after two seconds. A longer server timeout cannot increase search capacity."
+    }
+   ]
+  }
  }
 ]

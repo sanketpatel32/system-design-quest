@@ -13,10 +13,11 @@ describe('fun helpers', () => {
     expect(bestRun([])).toBe(0)
     expect(bestRun([true, true, false, true, true, true, false])).toBe(3)
   })
-  it('Byte reacts to combos and is deterministic per key', () => {
-    expect(byteReaction(true, 3, 'x')).toBe('3 in a row!')
-    expect(byteReaction(true, 6, 'x')).toMatch(/6 in a row/)
-    expect(byteReaction(false, 0, 'k')).toBe(byteReaction(false, 0, 'k'))
+  it('Byte marks a run without duplicating ordinary answer feedback', () => {
+    expect(byteReaction(3)).toBe('3 in a row!')
+    expect(byteReaction(6)).toBe('6 in a row!')
+    expect(byteReaction(0)).toBe('')
+    expect(byteReaction(1)).toBe('')
   })
   it('a round mixes distinct non-boss topics and is stable for a seed', () => {
     const a = pickRound(allTopics, 8, 's1')

@@ -1,13 +1,15 @@
 import { chapterIds } from './chapterPlan'
-import type { RegionMeta, Topic } from './types'
+import type { RegionMeta, TopicSummary } from './types'
 
-export const allTopics: Topic[] = []
-export const topicsById = new Map<number, Topic>()
+export const allTopics: TopicSummary[] = []
+export const topicsById = new Map<number, TopicSummary>()
 
 /** Populate before importing the app. Sections and numbering read these at module evaluation. */
-export function initCatalog(topics: Topic[]) {
+export function initCatalog(topics: TopicSummary[]) {
   if (allTopics.length) return
-  if (!Array.isArray(topics) || !topics.length) throw new Error('Missing lesson catalog')
+  if (!Array.isArray(topics) || !topics.length || topics.some(t =>
+    !t?.slug || !t.title || !t.file?.startsWith('/assets/lessons/') || !Array.isArray(t.questions) ||
+    !Array.isArray(t.flashcards) || !t.cardCount)) throw new Error('Invalid lesson index')
   allTopics.push(...topics)
   for (const topic of topics) topicsById.set(topic.id, topic)
 }
@@ -100,10 +102,10 @@ export const regions: RegionMeta[] = [
   { id: 'f7-cloud', name: 'Cloud & DevOps', subtitle: 'How software is shipped and run', theme: 'amber', topicIds: chapterIds('f7-cloud'), track: 'fundamentals' },
 ]
 
-export function orderedTopicsInRegion(regionId: RegionMeta['id']): Topic[] {
+export function orderedTopicsInRegion(regionId: RegionMeta['id']): TopicSummary[] {
   const region = regions.find((r) => r.id === regionId)
   if (!region) return []
   return region.topicIds
     .map((id) => topicsById.get(id))
-    .filter((t): t is Topic => Boolean(t))
+    .filter((t): t is TopicSummary => Boolean(t))
 }

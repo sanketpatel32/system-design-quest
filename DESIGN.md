@@ -1,6 +1,19 @@
-# Design plan: bright, playful, game-like
+# DesignQuest
 
-DesignQuest should feel like a friendly learning game: a warm light page, saturated cheerful colour, chunky tactile controls, and a mascot who reacts to how you're doing. The dark "transit ink" theme is retired.
+Design for developers who can already read code and are new to the subject. Give them something recognisable to fix and a way to tell whether their fix worked.
+
+## How a lesson starts
+
+- The first screen shows the problem, a small piece of evidence and an action. A receipt, log, conversation or scoreboard should contain enough information to make a first guess.
+- An attempt changes the evidence in place. Name the consequence and explain what caused it. Let the learner compare the original and the last two attempts without revealing untried options. These attempts cost no hearts.
+- Keep a direct route to the explanation, the lab, practice and the quiz. An experienced learner can skip ahead. Show what each numbered card covers and flag interactive stops in the outline.
+- Keep each card about one decision. Split long examples at a sentence boundary. Offer worked calculations, comparisons, a paced walkthrough and common mistakes under **Go deeper**. Keep the whole sequence available for scanning.
+- Keep a lab's draft when changing cards. Returning from a lesson should restore the selected search result, cheat sheet card or set. Move focus to the new heading when its previous control disappears.
+- In a diagram, highlighting a connection also names its endpoints in text. Keep a text alternative and a way to read the whole diagram when zoomed in.
+
+## Finding a starting point
+
+Home offers a working example before the course list. Returning learners can pick up a course or practise again. Search accepts symptoms and lesson titles. Filter by course, experiment, SQL or challenge. A set links three cases around a common problem and keeps the visit in the current tab.
 
 ## Colour
 - **Page** `#FFF9F0` (soft warm white). **Cards** `#FFFFFF` with a 2px `#E6E0D6` outline and a 4px solid "floor" shadow in the same colour.
@@ -12,18 +25,18 @@ DesignQuest should feel like a friendly learning game: a warm light page, satura
   - `deep` is for banners and text; it passes 4.5:1 against white.
   - `soft` is for tints; `shadow` is for button floors.
 - **The Colosseum and boss pages use a gold banner.** It carries dark ink `#3D2A00`, because white on gold fails contrast.
-- **Contrast check.** Every page is checked with axe-core (WCAG 2 A/AA) at 1366px and 390px.
+- Check contrast with axe-core on key screens at phone and desktop widths. Check keyboard focus, wrapping and scroll position separately.
 
 ## Type
 - **Nunito** (600–900) everywhere, loaded through `@fontsource/nunito`. Headings and buttons use weight 900. Body text is 600 at 16–18px.
-- Full-size buttons are uppercase at 16px with 0.03em letter-spacing. Small buttons (`.btn-sm`), chips, nav links, tab labels and status labels are sentence case and untracked: tracked caps under 16px read as generated chrome (Hallmark gate 67).
+- Buttons use sentence case and normal letter spacing. Use 16px for primary actions.
 - **Headings lead.** A page or banner opens on its heading; the fact line that used to sit above it (section, lesson number, duration) now sits under it in sentence case. No middle-dot strings with more than one dot.
 - **Colour lives in tokens.** Every colour is a `--color-*` token in the `@theme` block of `src/index.css`; components use the token utility (`bg-card`) or `var(--color-*)`, never a hex literal. The SVG artwork (logo mark, Byte, region art) keeps its drawn colours.
 
 ## Shape and controls
 - **Corners.** 16px on buttons and tiles, 20px on cards and banners, and pills for chips.
 - **Chunky 3D buttons** (`.btn-cta`, `.btn-quiet`, `.btn-sky`, `.btn-danger`):
-  - A solid 4px bottom floor. On `:active` the button moves down 4px and the floor disappears, so it looks pressed.
+  - A solid 4px bottom floor. On `:active` the button moves down 3px and the floor disappears.
   - Minimum height 48px, generous padding.
 - **Answer tiles** (`.choice-row`):
   - The whole tile is the hit target (a transparent radio covers it), at least 56px tall, with a numbered key chip.
@@ -35,21 +48,19 @@ DesignQuest should feel like a friendly learning game: a warm light page, satura
 - **Node states:**
   - Done shows a check.
   - Open shows a star, or a book on a unit's first lesson.
-  - Locked is a grey lock.
   - The current node has a soft halo and a bouncing **Start** bubble.
-- **Clicking a node** opens a region-coloured popover with the title, status, time and a chunky Start button. Locked nodes show the unlock hint instead.
+- Clicking a node opens a popover with the title, status, time and a way to start or resume. Prerequisites are suggestions. Every lesson is available.
 - **Node titles** sit beside every node, so the path stays readable.
 - **Each region is a unit** with a banner showing the unit number, region name, progress bar and its illustration.
-- **The Colosseum is the final unit.** Bosses are larger gold castle nodes.
+- The Colosseum groups the design challenges under larger gold castle nodes.
 - **Other controls:** Continue card on top, search, and a Path/List toggle (the list view is the full curriculum).
 
 ## Mascot: "Byte"
 - An original server-bot drawn in SVG (`src/components/art/Mascot.tsx`): a green body, a face screen, server slots on the belly and an antenna LED.
 - **Moods:** `idle`, `happy` (arms up, closed-eye smile), `sad` (drooping antenna, frown, tear) and `think`.
 - **Where Byte appears:**
-  - Onboarding.
+  - The home page and opening problems.
   - Quiz feedback sheets (happy or sad) and the celebration screen.
-  - The pep talk before a quiz.
   - Empty states: review queue, boss canvas, 404, loading.
   - The boss score card.
 
@@ -70,10 +81,11 @@ DesignQuest should feel like a friendly learning game: a warm light page, satura
 - **Small line motifs** (`RegionMotif.tsx`) remain available for compact spots.
 
 ## Quiz
-- **Top bar.** A close X, a thick green progress bar, and heart icons that shake when you lose one.
+- The top bar shows the lesson name, question buttons and hearts. Jump to a question to answer it or review its feedback. Zero hearts still lets you finish.
 - **The question takes the full width**, with a large prompt and big answer tiles.
 - **A fixed white bottom bar holds Submit.**
-- **After you submit, a feedback sheet slides up from the bottom.** It is green or red, with Byte, the result, a "Why" explanation and a chunky Continue button (red when you were wrong). It also offers a practice retry.
+- The feedback sheet shows the verdict and reason in words. Keep Continue reachable while reading the explanation. A missed question links back to the relevant teaching card in place and offers a practice retry. Neither changes the first mark.
+- Record a pass on the last answer. Celebrate the first clear when the learner opens the result. Reopening it must never award XP again.
 - **Combo chip.** From two correct answers in a row, a flame chip next to the hearts shows the run (×3) and pops on each new answer; Byte adds a one-line reaction in the sheet. The result shows the best run.
 - **Quick play (`/play`).** A short mixed round (8 by default) from every section or one section; no hearts, no xp, a summary with lessons worth a look.
 - **Celebration screen.** Happy Byte pops in, three stat tiles (Total XP, Accuracy, Streak) appear, and colourful confetti fires, followed by Continue and Back to map buttons.
@@ -81,9 +93,10 @@ DesignQuest should feel like a friendly learning game: a warm light page, satura
 ## Layout
 - **Desktop (≥1024px):** a fixed left sidebar with the logo and big labelled nav icons. The top bar holds the HUD chips (streak flame, XP gem, badges) and the help button.
 - **Mobile:** a bottom tab bar with 5 icon tabs, 60px tall. It is hidden during a quiz so the Submit bar and feedback sheet own the bottom of the screen.
-- **No nested scroll areas.** Only the page scrolls; diagrams can scroll sideways.
+- Prefer page scrolling. Bound long results and quiz explanations so the next action stays reachable. Keyboard users can focus scrollable content. Check 320px for page overflow and fixed bars covering the active control.
 
 ## Boss canvas
+- Show one stage at a time. Keep answers, nodes and connections when moving between stages or resuming a draft. Offer labelled controls for connecting and undoing alongside direct manipulation.
 - Nodes are soft pastel pills coloured by role, each with a glyph:
   - Edge (client, DNS, CDN): sky.
   - Traffic (load balancer, gateway): lilac.

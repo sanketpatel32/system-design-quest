@@ -7,13 +7,13 @@
       "layer-placement"
     ],
     "mechanism": {
-      "title": "What actually happens, layer by layer, when your browser fetches https://example.in/menu",
+      "title": "Trace a menu request from HTTP to Wi-Fi and back",
       "steps": [
         "Application layer: the browser builds an HTTP request (method, path, headers). Before it can send anything it needs an IP address, so it asks DNS, which is itself an application-layer protocol, usually over UDP port 53.",
         "Transport layer: TCP opens a connection to port 443 with a three-way handshake (SYN, SYN-ACK, ACK). That costs one round trip before any application data moves. TCP then numbers bytes, acknowledges them and retransmits losses, so the app sees an ordered, reliable stream.",
-        "Security: TLS runs on top of TCP. TLS 1.3 needs one more round trip to agree keys and verify the server certificate (TLS 1.2 needed two).",
-        "Internet layer: each TCP segment is wrapped in an IP packet with source and destination addresses. Routers forward packets hop by hop using only the IP header; they do not look at TCP or HTTP.",
-        "Link layer: on each hop the packet is framed for the physical medium (Ethernet, Wi-Fi, 4G/5G radio) using MAC or radio addressing, then the frame is discarded and rebuilt at the next hop.",
+        "With TCP ready, the client and server set up TLS. In the full TLS 1.3 handshake used here, the client checks the server’s identity and both sides establish keys. Budget one more round trip, assuming no extra negotiation is needed.",
+        "Each TCP segment travels inside an IP packet. An ordinary forwarding decision uses the destination IP address to select the next hop. A router may also inspect transport fields for other reasons, such as spreading traffic over equal-cost paths.",
+        "The link layer wraps the packet for one hop. Picture a phone sending a Wi-Fi frame to a router. The router removes that frame, checks where the packet goes next and builds another frame for the outgoing link.",
         "Back up the stack: the server’s network card hands frames to IP, IP to TCP, TCP reassembles the byte stream, TLS decrypts it, and the web server finally parses the HTTP request."
       ]
     },
@@ -23,8 +23,8 @@
       "Debugging: “can I reach the IP?” (L3), “is the port open?” (L4), “what status code?” (L7) separates network faults from application faults."
     ],
     "avoidWhen": [
-      "Do not recite all seven OSI layers in a design interview; the four-layer TCP/IP model is what systems actually use.",
-      "Do not put application logic at L4: an L4 balancer cannot route by URL path or inspect cookies."
+      "If both routes share a port and the path stays encrypted, an L4 rule cannot separate them. Move that decision to a component that can read HTTP.",
+      "The four jobs help locate a delay. Reciting all seven OSI layer names won’t explain why a particular request waited."
     ],
     "tradeoffs": {
       "columns": [
@@ -61,49 +61,48 @@
       ]
     },
     "numbers": {
-      "title": "Why a cold HTTPS request from Mumbai to the US feels slow",
+      "title": "Same page, two possible destinations",
       "assumptions": [
-        "Round trip time (RTT) Mumbai ↔ US East coast ≈ 200 ms (typical public measurements are roughly 180–230 ms)",
-        "DNS answer already cached",
-        "TLS 1.3, no session resumption"
+        "An illustrative 200 ms RTT to a distant server and 5 ms to a nearby edge.",
+        "The DNS answer is cached and no connection is open.",
+        "Use TCP and a full TLS 1.3 handshake. Ignore packet loss and processing."
       ],
       "steps": [
-        "TCP handshake: 1 RTT = 200 ms.",
-        "TLS 1.3 handshake: 1 RTT = 200 ms.",
-        "HTTP request and first byte of the response: 1 RTT = 200 ms, plus server time.",
-        "Total before the first byte ≈ 3 × 200 = 600 ms, before the server does any work.",
-        "Same request to a Mumbai region with RTT ≈ 5 ms: 3 × 5 = 15 ms."
+        "The distant connection spends 200 ms opening TCP and 200 ms setting up TLS.",
+        "Another 200 ms passes before the first byte comes back. Total network time is 600 ms.",
+        "An edge with a cached response needs 3 × 5 = 15 ms in this model.",
+        "If the edge must fetch the menu from the distant server, add the time for that separate trip."
       ],
-      "result": "About 600 ms versus about 15 ms for the same request: distance and round trips dominate. That is why we reuse connections (keep-alive, HTTP/2), terminate TLS at a nearby edge, and serve Indian users from Indian regions."
+      "result": "The 15 ms result only applies when the edge can answer locally. Check for a cache hit before promising it."
     },
     "india": {
-      "title": "Why Indian apps terminate connections in India",
-      "label": "Illustrative estimate",
-      "body": "Most large Indian consumer apps (food delivery, payments, streaming) serve users from cloud regions in Mumbai or Hyderabad and from CDN points of presence inside India. Using the numbers above, a cold HTTPS request to a US origin spends roughly 600 ms just on round trips, while one to a Mumbai edge spends tens of milliseconds even from a city a few hundred kilometres away. On a mobile network, where each round trip is already slower, those extra US round trips are visible as a sluggish first screen. So the TCP and TLS handshakes are terminated as close to the user as possible, and the edge keeps warm, long-lived connections back to the origin."
+      "title": "Lunch on a slow connection",
+      "label": "Illustrative design",
+      "body": "A café puts its public menu near customers in Mumbai and keeps orders in a distant region. A returning customer can load a cached menu over a nearby connection. When they press Pay, the nearby server still has to reach the order service. Measure the two actions separately. Moving a menu image closer won’t shorten a database call for a payment."
     },
     "pitfalls": [
       {
-        "trap": "Saying “the load balancer reads the URL” without saying which layer it works at.",
-        "say": "“For path-based routing I need an L7 balancer; an L4 balancer only sees IPs and ports.”"
+        "trap": "“Route by path at layer 4.”",
+        "say": "Use a component that can decrypt the request and read its HTTP path."
       },
       {
-        "trap": "Ignoring round trips when explaining latency.",
-        "say": "“A cold HTTPS request is about three round trips before the first byte, so I’d reuse connections and terminate TLS near the user.”"
+        "trap": "“Two trips and the page arrives.”",
+        "say": "Count a third trip for the request and its first response byte in this example."
       }
     ],
-    "diagram": "Browser                                Server\n HTTP  (L7)  GET /menu                  HTTP\n TLS         encrypt                    TLS\n TCP   (L4)  port 443, seq/ack          TCP\n IP    (L3)  src/dst IP  --routers-->   IP\n Link  (L2)  Wi-Fi / 4G  frames         Ethernet",
+    "diagram": "HTTP       GET /menu\nTLS        Protect the request\nTCP        Deliver bytes on port 443\nIP         Route towards the destination\nWi-Fi      Reach the next machine",
     "takeaways": [
-      "Use the four-layer TCP/IP model: application, transport, internet, link.",
-      "L4 devices see IPs and ports; L7 devices see HTTP paths, headers and cookies.",
-      "A cold HTTPS request costs about 3 round trips (TCP, TLS 1.3, request) before the first byte.",
-      "Latency is mostly distance × round trips, so serve users from nearby regions and reuse connections."
+      "Match the routing rule to the information the component can see.",
+      "TCP orders a stream. UDP lets the application handle individual datagrams.",
+      "Budget for connection setup and the request itself.",
+      "Measure the network and the server separately."
     ],
     "extraQuestions": [
       {
         "id": "t4-d1",
         "type": "multiple_choice",
         "concept": "rtt",
-        "prompt": "RTT from Mumbai to a US server is about 200 ms. With TLS 1.3 and no reused connection, roughly how long before the first response byte (ignoring server time and DNS)?",
+        "prompt": "On a distant link, a complete exchange takes 200 ms. Budget one exchange for TCP, one for TLS and one to fetch a secure page. How long until the response starts?",
         "choices": [
           {
             "id": "a",
@@ -125,7 +124,7 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "One round trip each for the TCP handshake, the TLS 1.3 handshake and the HTTP request: 3 × 200 ms ≈ 600 ms."
+        "explanation": "The two setup trips take 400 ms. Add 200 ms for the request to reach the server and the first byte to travel back."
       }
     ]
   },
@@ -138,14 +137,14 @@
       "choose"
     ],
     "mechanism": {
-      "title": "How each protocol moves your data",
+      "title": "Follow a gap through three transports",
       "steps": [
         "TCP opens a connection with a three-way handshake (SYN, SYN-ACK, ACK), costing one round trip before data flows.",
-        "TCP numbers every byte. The receiver acknowledges what arrived; anything not acknowledged within the retransmission timeout, or flagged by duplicate ACKs, is sent again.",
+        "TCP numbers bytes. The receiver acknowledges the data it has received. Missing acknowledgements, later acknowledgements and timers give the sender evidence of loss. When it decides a range is missing, it retransmits those bytes.",
         "TCP delivers bytes strictly in order. If packet 5 is lost, packets 6–20 wait in the receiver’s buffer until 5 is retransmitted: this is head-of-line blocking.",
-        "TCP’s congestion control (slow start, then additive increase) grows the sending window gradually and shrinks it on loss (Reno halves it; CUBIC, the Linux default, cuts it to about 0.7×), sharing bandwidth fairly but ramping up slowly on new connections.",
+        "A TCP sender also limits how much data it puts into the network before hearing back. Congestion control can increase that limit as acknowledgements arrive and reduce it when there is evidence of congestion. The details depend on the algorithm.",
         "UDP just sends datagrams: no handshake, no ordering, no retransmission and no congestion control. Each datagram may arrive late, duplicated, out of order or not at all, and the app decides what to do.",
-        "QUIC (the transport under HTTP/3) runs over UDP and rebuilds reliability per stream in user space, so a loss on one stream does not stall the others, and it merges the transport and TLS 1.3 handshakes into one round trip."
+        "QUIC, the transport used by HTTP/3, implements independent streams over UDP. A reliable stream still waits for missing bytes. A different stream can progress if the missing packet carried none of its data. They share congestion control, so a congested link can still slow both."
       ]
     },
     "useWhen": [
@@ -154,22 +153,22 @@
       "QUIC/HTTP/3: mobile clients on lossy networks that make many parallel requests, and that switch between Wi-Fi and cellular (QUIC connections can survive an IP change)."
     ],
     "avoidWhen": [
-      "Do not pick raw UDP for anything that needs every byte; you would end up re-implementing TCP badly.",
-      "Do not pick TCP for real-time media where a 300 ms retransmit makes the data useless; a dropped frame is better than a frozen call."
+      "Raw UDP is a poor fit for a complete document unless another protocol supplies recovery, ordering and congestion control.",
+      "If the listener’s playback deadline has passed, recovering an old sample may help less than moving on to the next one."
     ],
     "tradeoffs": {
       "columns": [
-        "",
+        "Property",
         "TCP",
         "UDP",
         "QUIC"
       ],
       "rows": [
         [
-          "Setup",
-          "1 RTT handshake (+1 for TLS 1.3)",
-          "None",
-          "1 RTT including TLS; 0-RTT on resumption"
+          "Initial setup",
+          "One round trip before TLS",
+          "No transport handshake",
+          "Normally one round trip including TLS"
         ],
         [
           "Reliability and order",
@@ -178,10 +177,10 @@
           "Yes, per stream"
         ],
         [
-          "Head-of-line blocking",
-          "Yes, across the whole connection",
-          "No",
-          "Only within one stream"
+          "Missing bytes",
+          "Hold up later bytes in the connection",
+          "Application decides",
+          "Hold up later bytes on affected streams"
         ],
         [
           "Congestion control",
@@ -198,24 +197,24 @@
       ]
     },
     "numbers": {
-      "title": "How much a single lost packet costs a live stream over TCP",
+      "title": "How much video fits behind a gap?",
       "assumptions": [
-        "RTT 100 ms on a mobile network",
-        "Video bitrate 4 Mbit/s",
-        "One packet lost; the sender notices through duplicate ACKs after about one RTT and resends it"
+        "Incoming video rate of 4 Mbit/s.",
+        "A gap lasts 200 ms in the receiver. Treat that as a measurement.",
+        "Later data arrives steadily during that interval."
       ],
       "steps": [
-        "Time until the lost packet is resent and received ≈ 1 RTT to detect + 1 RTT to deliver ≈ 2 × 100 = 200 ms.",
-        "Data stuck behind it in that time = 4 Mbit/s × 0.2 s = 0.8 Mbit = 100 KB.",
-        "If the loss is only caught by the retransmission timeout instead (at least 200 ms in Linux, often more on mobile), the stall is longer still.",
-        "Over UDP or QUIC streams, the player skips or conceals the missing piece and keeps playing the 100 KB that already arrived."
+        "Convert 200 ms to 0.2 seconds.",
+        "Multiply 4 Mbit/s by 0.2 seconds to get 0.8 Mbit.",
+        "Divide by eight to get 0.1 MB, or 100 KB.",
+        "A player with more than 200 ms of playable video in its buffer might hide that wait completely."
       ],
-      "result": "One lost packet can stall about 200 ms of video (roughly 100 KB) behind it on TCP. For live media, dropping data beats waiting for it."
+      "result": "A gap in the stream and a visible freeze are different measurements. Check the buffer level at the moment of loss."
     },
     "india": {
-      "title": "Video calls and live cricket on Indian mobile networks",
-      "label": "Illustrative estimate",
-      "body": "On crowded 4G cells in Indian cities, packet loss of a few percent is common at busy hours. A video call app that sends media over TCP would freeze every time a packet is lost, because everything behind it waits for the retransmit. That is why calling apps use WebRTC media over UDP (lost frames are concealed, not waited for), and why large streaming services have adopted HTTP/3 over QUIC for their apps: loss on one stream no longer blocks the others, and a QUIC connection can survive the phone moving from home Wi-Fi to mobile data. The control plane (login, payments, chat history) stays on reliable TCP or QUIC streams."
+      "title": "A call and a match on the same phone",
+      "label": "Illustrative example",
+      "body": "On the way home from work, you can watch a match a few seconds behind the action. The player can keep a buffer and use that time to fetch missing data. Try the same delay on a voice call. Every reply would interrupt the other speaker. A calling app has a much shorter window to recover or conceal a missing sound."
     },
     "pitfalls": [
       {
@@ -223,23 +222,23 @@
         "say": "“UDP avoids handshakes and retransmit stalls, which helps real-time media. For anything that must arrive complete I’d use TCP or QUIC rather than rebuild reliability.”"
       },
       {
-        "trap": "Thinking HTTP/2 solved head-of-line blocking.",
-        "say": "“HTTP/2 removed it at the HTTP layer, but it still runs on one TCP connection, so one lost packet stalls every stream. HTTP/3 on QUIC fixes it at the transport layer.”"
+        "trap": "Treating every HTTP/3 loss as isolated.",
+        "say": "Each stream has its own delivery order. A lost packet can carry several streams, and congestion can reduce throughput across the connection."
       }
     ],
-    "diagram": "TCP:  [1][2][ ][4][5][6]  -> app waits for 3, then gets 3,4,5,6\nQUIC: stream A [1][ ][3]  -> waits for A2\n      stream B [1][2][3]  -> delivered now\nUDP:  [1][2][ ][4][5]     -> app gets 1,2,4,5; decides about 3",
+    "diagram": "Update 41 is delayed. Update 42 arrives.\nTCP stream → wait for earlier bytes\nUDP → app can keep the newest update\nWhen 41 arrives, ignore its older position.",
     "takeaways": [
-      "TCP: ordered, reliable, congestion-controlled, but one loss stalls everything behind it.",
-      "UDP: no guarantees; ideal when late data is useless (voice, video, games, DNS).",
-      "QUIC gives TCP-like reliability per stream over UDP with a 1-RTT handshake that includes TLS.",
-      "Choose by what late or lost data means for the user, not by “speed”."
+      "TCP repairs gaps and delivers bytes in order.",
+      "With UDP, decide how to recognise late, repeated or missing messages.",
+      "QUIC gives different streams independent delivery order.",
+      "Use the playback deadline to decide whether recovery is worth waiting for."
     ],
     "extraQuestions": [
       {
         "id": "t5-d1",
         "type": "multiple_choice",
         "concept": "hol",
-        "prompt": "A live stream at 4 Mbit/s over TCP loses one packet and it takes about 200 ms to recover. Roughly how much data waits behind it?",
+        "prompt": "A 4 Mbit/s stream keeps arriving behind a missing TCP segment for 200 ms. Roughly how much data could be waiting?",
         "choices": [
           {
             "id": "a",
@@ -261,7 +260,7 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "4 Mbit/s × 0.2 s = 0.8 Mbit = 100 KB, all held back because TCP delivers in order."
+        "explanation": "At 0.2 seconds, 4 Mbit/s produces 0.8 megabits. Divide by eight for 0.1 MB, or 100 KB."
       }
     ]
   },
@@ -272,14 +271,14 @@
       "dns-routing"
     ],
     "mechanism": {
-      "title": "Resolving api.example.in from a cold cache",
+      "title": "Who answers a lookup for api.example.in?",
       "steps": [
         "The app asks the operating system’s stub resolver, which checks its own cache and then forwards the query to a recursive resolver (your ISP’s, or a public one such as 8.8.8.8 or 1.1.1.1).",
         "The recursive resolver, if it has nothing cached, asks a root server. The root does not know the answer but replies with the name servers for the .in top-level domain.",
         "The resolver asks a .in TLD server, which replies with the authoritative name servers for example.in.",
         "The resolver asks the authoritative server, which returns the record (for example an A record with an IPv4 address) and a TTL in seconds.",
-        "The resolver caches the answer for the TTL and returns it. The next user of the same resolver gets it from cache in about a millisecond.",
-        "Managed DNS can return different answers to different resolvers (by location, health or weight), which is how DNS-based global load balancing and failover work."
+        "The resolver stores the address and returns it with a remaining lifetime. If a colleague looks up the same record ten seconds later, the resolver can often reply without repeating the upstream queries. How much time that saves depends on the network.",
+        "An authoritative service can choose answers by location, health or a traffic weight. A location estimate often describes the resolver. A traveller using a distant resolver can receive a different address from the person sharing their Wi-Fi."
       ]
     },
     "useWhen": [
@@ -288,7 +287,7 @@
       "Geo or latency-based DNS to send users to the nearest region or CDN point of presence."
     ],
     "avoidWhen": [
-      "Do not rely on DNS alone for instant failover: some resolvers and clients cache longer than the TTL, so traffic drains over minutes, not seconds.",
+      "Don’t count on all traffic moving when the timer expires. Existing connections can remain open, and some resolvers may serve stale data when fresh answers are unavailable.",
       "Do not set a very low TTL everywhere: every lookup that misses cache adds a round trip to the authoritative server, and query bills grow."
     ],
     "tradeoffs": {
@@ -320,48 +319,47 @@
       ]
     },
     "numbers": {
-      "title": "How long does a TTL keep users on a dead region?",
+      "title": "Can a five-minute TTL meet a five-minute recovery goal?",
       "assumptions": [
-        "A record TTL = 300 s (5 min)",
-        "The region fails at 10:00:00",
-        "Resolver caches filled at random times before the failure"
+        "The site fails at noon.",
+        "A health check publishes the replacement at 12:01.",
+        "A resolver refreshes one second before the replacement is published and keeps that answer for 300 seconds."
       ],
       "steps": [
-        "A resolver that cached the record just before 10:00 keeps serving it until about 10:05.",
-        "On average a cached entry has half its TTL left: 300 ÷ 2 = 150 s, so the typical user is stuck for about 2.5 minutes.",
-        "Worst case is the full 300 s, plus any client or resolver that ignores the TTL.",
-        "With a 24-hour TTL (86,400 s), the average stuck time would be 43,200 s = 12 hours."
+        "The resolver gets the old address at 12:00:59.",
+        "Add 300 seconds. Its copy expires at 12:05:59, almost six minutes after failure.",
+        "To stay within five minutes, reserve the first 60 seconds for detection. That leaves at most 240 seconds for the DNS lifetime."
       ],
-      "result": "A 5-minute TTL means roughly 2.5 minutes of average impact and up to 5 minutes (plus stragglers); a 24-hour TTL means up to a day. Choose the TTL from how fast you must move traffic."
+      "result": "The detection period and the remaining lifetime can add up. If you need a tighter promise, test a traffic switch that can act independently of cached names."
     },
     "india": {
-      "title": "Shifting traffic between Mumbai and Hyderabad regions",
+      "title": "Moving a shop from Mumbai to Hyderabad",
       "label": "Illustrative design",
-      "body": "Many Indian services now run in two Indian cloud regions, commonly Mumbai and Hyderabad, partly for resilience and partly to keep data in India. A common pattern is a global DNS name with a 60-second TTL whose answers point at the healthy region. If health checks on Mumbai fail, the DNS provider stops returning Mumbai’s address, and within roughly a minute most new connections go to Hyderabad. Existing long-lived connections (WebSockets, HTTP/2) do not move until they reconnect, so clients need retry and reconnect logic. For very fast failover, anycast IPs or a global load balancer in front of both regions can react in seconds, with DNS as the slower backstop."
+      "body": "At noon the team changes the shop’s DNS address from Mumbai to Hyderabad. New connections gradually turn up in Hyderabad, but the Mumbai dashboard still shows active customers. Some browsers reuse existing connections and some resolvers continue to serve their cached answers. Keep both sites ready during the move. Watch the old site’s traffic fall and check that orders placed through either site appear in the same history."
     },
     "pitfalls": [
       {
-        "trap": "“We’ll fail over with DNS instantly.”",
-        "say": "“DNS failover is bounded by the TTL and by resolvers that over-cache, so I’d use a 60 s TTL plus client retries, or anycast for faster switching.”"
+        "trap": "Expecting a DNS change to move an open connection.",
+        "say": "An existing connection can outlive its DNS entry. Give clients a way to reconnect and drain the old server carefully."
       },
       {
-        "trap": "Forgetting that DNS is a dependency that can fail.",
-        "say": "“I’d use a managed DNS provider with anycast name servers and keep a reasonable TTL so cached answers ride out a short outage.”"
+        "trap": "Clearing the browser cache and declaring the migration complete.",
+        "say": "Check the answers and remaining lifetimes at several resolvers. Then compare them with the traffic each server receives."
       }
     ],
-    "diagram": "app -> stub -> recursive resolver\n                 |-> root:        'ask .in servers'\n                 |-> .in TLD:     'ask ns1.example.in'\n                 |-> authoritative: A 203.0.113.10, TTL 60\n                 '-> cache for 60 s",
+    "diagram": "Resolve api.example.in on a cache miss\n1. Root → ask the .in servers\n2. .in → ask the shop’s name server\n3. Shop → address and lifetime\nCache that answer for five minutes.",
     "takeaways": [
-      "Resolution walks root → TLD → authoritative, then caches by TTL.",
-      "TTL trades failover speed against lookup latency and load.",
-      "Average stuck time after a failure is about half the TTL; the worst case is the full TTL plus stragglers.",
-      "DNS can route by geography and health, but it is a slow lever; pair it with retries or anycast."
+      "A recursive resolver follows referrals and stores answers.",
+      "Lower the TTL before a planned move and wait out the old lifetime.",
+      "Include detection time when you estimate failover.",
+      "Watch actual traffic, including long-lived connections."
     ],
     "extraQuestions": [
       {
         "id": "t6-d1",
         "type": "multiple_choice",
         "concept": "ttl",
-        "prompt": "A region fails and its A record has a 300-second TTL. Roughly how long are typical users stuck before their resolver re-asks?",
+        "prompt": "The address changes now. Cached copies have a 300-second TTL and ages spread uniformly over those five minutes. How long do those copies have left?",
         "choices": [
           {
             "id": "a",
@@ -383,7 +381,7 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Cached entries have on average half the TTL left: 300 ÷ 2 = 150 s. The worst case is the full 300 s."
+        "explanation": "The newest copy has nearly 300 seconds left. The oldest is about to expire. With ages evenly spread, the mean remaining lifetime is 150 seconds."
       }
     ]
   },
@@ -396,13 +394,13 @@
       "mtls"
     ],
     "mechanism": {
-      "title": "A TLS 1.3 handshake and what each step buys you",
+      "title": "Which checks happen before the first request?",
       "steps": [
-        "Client hello: the client sends the cipher suites it supports and a key share (an ephemeral Diffie–Hellman public key), guessing the group the server will choose.",
-        "Server hello: the server picks a cipher, sends its own key share, and both sides now derive the same session keys without ever sending them. Because the keys are ephemeral, recording traffic and stealing the server’s private key later still cannot decrypt it (forward secrecy).",
-        "Certificate and proof: the server sends its certificate chain and signs the handshake with its private key. The client checks the chain up to a trusted certificate authority, the hostname, and the expiry.",
-        "Finished: both sides confirm the handshake was not tampered with. All of this costs one round trip in TLS 1.3 (two in TLS 1.2).",
-        "Data: HTTP requests and responses flow encrypted and integrity-protected. A resumed session can send data with the first flight (0-RTT), but that early data can be replayed, so only safe, idempotent requests should use it.",
+        "The browser starts with a ClientHello. It offers supported algorithms and usually includes a temporary public key share so a compatible server can complete setup without another trip. For this example assume a full handshake with a certificate and no retry.",
+        "The ServerHello identifies the selected options and includes the server’s key share. Each side computes matching handshake keys locally. The remaining handshake messages can now travel encrypted. These keys are distinct from the keys that later protect application traffic.",
+        "The server supplies a certificate chain and a signature covering the handshake so far. The browser checks trust, validity dates, the requested host name and the signature. A valid certificate for a different host is still a reason to stop.",
+        "Both sides verify Finished messages that depend on the handshake transcript. In this example the browser can send its first application request after one TLS round trip on an established TCP connection. Extra negotiation or a retry can add time.",
+        "HTTP messages now travel with privacy and integrity protection. A returning client can sometimes send early data in a resumed connection. Treat that data as potentially repeatable. For a new purchase, wait for normal application traffic and use an operation key to recognise retries.",
         "mTLS: for service-to-service traffic, the client also presents a certificate, so each side authenticates the other."
       ]
     },
@@ -433,54 +431,53 @@
           "Traffic inside the VPC is plaintext unless re-encrypted"
         ],
         [
-          "End to end at each service (mTLS)",
-          "Encrypted everywhere, mutual identity",
-          "Certificate rotation and CPU cost; needs automation such as a mesh"
+          "Mutual TLS between services",
+          "Both endpoints check a peer identity",
+          "Each endpoint needs a valid credential and a rotation plan"
         ]
       ]
     },
     "numbers": {
-      "title": "What resumption and keep-alive save",
+      "title": "How much setup time can a connection save?",
       "assumptions": [
         "RTT 50 ms between a Delhi user and a Mumbai edge",
         "A page needs 20 requests"
       ],
       "steps": [
-        "New TCP + TLS 1.3 connection = 2 RTT = 100 ms before the first request.",
-        "If each of 20 requests opened its own connection sequentially: 20 × 100 = 2,000 ms of handshakes.",
-        "With one kept-alive HTTP/2 connection: one handshake of 100 ms, then requests are multiplexed.",
-        "With TLS 1.2 instead of 1.3, each new connection would cost 3 RTT = 150 ms."
+        "Opening TCP and completing a full TLS 1.3 handshake takes 100 ms here.",
+        "Open a separate connection for each of 20 requests in sequence and you spend 2,000 ms on setup alone.",
+        "Keep a single connection open and setup costs 100 ms once. The requests still need their own transfer time."
       ],
-      "result": "Reusing one connection saves about 1.9 seconds of handshakes on this page. Connection reuse and TLS 1.3 matter more than raw cipher speed."
+      "result": "This comparison saves 1,900 ms of setup in a deliberately sequential example. Real browsers can overlap work. Read a network trace before predicting the page’s load time."
     },
     "india": {
-      "title": "UPI apps: TLS is necessary but not sufficient",
-      "label": "Public scheme rules, simplified",
-      "body": "Every UPI app talks to its bank or payment service provider over TLS, but nobody treats that as the whole security story. UPI registration binds the app to the phone’s SIM by sending an SMS from the device, so a stolen password alone is not enough. Each payment is approved with the user’s UPI PIN, which is captured in a secure component and encrypted for the issuing bank, so the app never sees it in plain text. Payment requests are signed, and banks apply limits and fraud checks. TLS keeps the traffic private and untampered on the wire; device binding, the PIN and server-side checks decide whether the payment is allowed."
+      "title": "A private connection to the wrong invoice",
+      "label": "Illustrative example",
+      "body": "An account page shows a customer their last three orders. Each invoice link opens over HTTPS. The application still has to check that the signed-in customer may read the selected invoice. The web server can make that decision by looking up the invoice within the current account. A transport check by itself can’t know who bought a pair of shoes last week."
     },
     "pitfalls": [
       {
-        "trap": "“We use HTTPS, so the API is secure.”",
-        "say": "“HTTPS covers transit. I’d still add authentication, per-resource authorisation, input validation and rate limiting.”"
+        "trap": "“The request is encrypted, so we can trust the amount.”",
+        "say": "Validate the amount against the basket on the server. Encryption protects the trip, not the values the sender chose."
       },
       {
-        "trap": "Not saying where TLS terminates.",
-        "say": "“TLS terminates at the L7 load balancer; inside the VPC services use mTLS so traffic stays encrypted and authenticated.”"
+        "trap": "Calling two encrypted hops one private channel.",
+        "say": "Name the proxy as a trusted reader of the request and explain how it authenticates the origin."
       }
     ],
-    "diagram": "Client                         Server\n ClientHello + key share  --->\n                          <---  ServerHello + key share\n                          <---  Certificate, signature, Finished\n Finished + GET /         --->            (1 RTT total in TLS 1.3)\n                          <---  200 OK (encrypted)",
+    "diagram": "Browser → protected connection → proxy\nProxy reads the HTTP path and chooses a service.\nProxy → new protected connection → service",
     "takeaways": [
-      "TLS gives confidentiality, integrity and server authentication; mTLS adds client authentication.",
-      "TLS 1.3 needs one round trip; reuse connections to avoid paying it again.",
-      "0-RTT data can be replayed, so only idempotent requests should use it.",
-      "Decide and say where TLS terminates; HTTPS alone does not authorise anything."
+      "Verify the host name and protect data in transit with TLS.",
+      "Every TLS endpoint can read the message.",
+      "Treat early data as replayable.",
+      "Check access to each requested resource in the application."
     ],
     "extraQuestions": [
       {
         "id": "t7-d1",
         "type": "multiple_choice",
         "concept": "handshake",
-        "prompt": "Why should a payment request never be sent as TLS 0-RTT early data?",
+        "prompt": "Why wait for the handshake before sending a payment that must happen only once?",
         "choices": [
           {
             "id": "a",
@@ -502,7 +499,7 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "An attacker who records 0-RTT early data can resend it, and the server cannot tell the copy from the original, so a payment could run twice. Early data is encrypted, runs over TCP as well as QUIC, and certificates are still checked, so only replay is the problem; send only idempotent requests as early data."
+        "explanation": "TLS 1.3 early data is encrypted but lacks the usual protection against replay. Wait for the handshake and also make the payment endpoint safe to retry."
       }
     ]
   },
@@ -515,14 +512,14 @@
       "versioning"
     ],
     "mechanism": {
-      "title": "Designing one resource well: orders",
+      "title": "Follow an order from checkout to history",
       "steps": [
-        "Name resources as plural nouns and nest only for ownership: /v1/orders, /v1/orders/{id}, /v1/users/{id}/orders.",
-        "Map actions to methods: GET reads (safe, cacheable), POST creates, PUT replaces, PATCH updates part, DELETE removes. GET, PUT and DELETE are idempotent by definition; POST is not.",
-        "Make POST safe to retry with an Idempotency-Key header: the server stores the key with the first result and returns the same result for any retry with that key.",
-        "Return precise status codes: 201 Created with a Location header, 200 OK, 204 No Content, 400 for invalid input, 401 unauthenticated, 403 forbidden, 404 not found, 409 conflict, 422 validation failure, 429 rate limited, 5xx for server faults.",
-        "Paginate lists with a cursor (the last seen sort key, encoded) and a limit, not page numbers, so results stay stable while rows are inserted.",
-        "Version the contract (/v1 in the path or a header) and only make additive changes within a version."
+        "Start with the request a customer actually makes. They create an order from a basket, read its status and look it up later. Use a collection such as /v1/orders and a stable address for each order, such as /v1/orders/42.",
+        "Use GET for a read with no intended side effect. PUT replaces a known resource, PATCH changes part of it and DELETE removes it. Repeating a PUT or DELETE has the same intended effect. The status code on a later call can still differ.",
+        "When a POST creates a new order, agree on a key for one intended purchase. Save the key and outcome with an account scope. Make sure concurrent copies cannot both start work and check the payload before replaying a saved result.",
+        "Put the result in the response status. Use 201 for creation and include the new address. A malformed request can get 400. A conflict with current state can get 409. Use a structured body with the field or item that needs attention so the app can help the shopper recover.",
+        "Sort the customer’s orders by creation time and ID, both descending. Encode both values in a cursor. On the next request, keep the account and filters fixed and seek records below the last pair. The client should return the cursor unchanged. Check access on every page.",
+        "Make it clear which fields are required and which can be missing. Test an older client with a new optional field. If you need to remove a field it relies on, plan a version change and allow time for migration."
       ]
     },
     "useWhen": [
@@ -549,32 +546,31 @@
           "Deep pages are slow (the DB still reads skipped rows); inserts cause duplicates or gaps"
         ],
         [
-          "Cursor (?after=abc&limit=20)",
-          "WHERE sort_key > last_seen ORDER BY sort_key LIMIT 20",
-          "Fast at any depth via an index; stable under inserts",
-          "No “jump to page 50”; the cursor must be opaque"
+          "Cursor",
+          "Resume after the last time and ID",
+          "An index can seek to the next group",
+          "Direct jumps to a page number take extra work"
         ]
       ]
     },
     "numbers": {
-      "title": "Why offset pagination hurts on a large table",
+      "title": "Count the cost of reading the first hundred pages",
       "assumptions": [
-        "Orders table with an index on created_at",
-        "Page size 20",
-        "User scrolls to page 5,000"
+        "A customer opens 100 pages in sequence.",
+        "Each page has 20 rows.",
+        "Assume an ordered index, no other filters and a seek for each cursor."
       ],
       "steps": [
-        "Offset query: OFFSET 99,980 LIMIT 20, because 4,999 pages × 20 = 99,980 rows to skip.",
-        "The database walks about 100,000 index entries and discards all but 20.",
-        "Cursor query: WHERE created_at < :last_seen ORDER BY created_at DESC LIMIT 20 seeks straight to the position and reads about 20 entries.",
-        "Work ratio ≈ 100,000 ÷ 20 = 5,000 times more rows touched for the offset version on that page."
+        "Offset pagination walks 20 entries on page one, 40 on page two and 2,000 on page 100.",
+        "The average is (20 + 2,000) ÷ 2 = 1,010 entries per page, or 101,000 entries overall.",
+        "The cursor reads about 20 results per page, or 2,000 entries plus the cost of the index seeks."
       ],
-      "result": "At deep pages offset pagination does thousands of times more work than a cursor, and it gets worse as users scroll. Use cursors for feeds and long lists."
+      "result": "Both approaches return 2,000 orders. The difference is in how many earlier rows must be revisited. Measure the query plan to see what your database actually reads."
     },
     "india": {
-      "title": "Placing a food order without charging twice",
-      "label": "Illustrative design",
-      "body": "Picture a food delivery app in India on a patchy 4G connection. The user taps Place order, the request reaches the server and the payment is captured, but the response is lost when the phone changes towers. The app retries. If POST /v1/orders is not idempotent, the user gets two orders and two charges. The fix is an Idempotency-Key generated on the phone when the checkout screen opens, sent with every retry. The server stores the key with the created order ID in a table with a unique constraint; a retry finds the key and returns the original 201 response instead of creating a second order. This is the same idea payment providers document for their order and payment APIs."
+      "title": "Did the kitchen get my order?",
+      "label": "Illustrative example",
+      "body": "Rhea taps Place order just as her bus leaves a stop in Pune. The café gets the order, but the phone loses the reply. Should the app send another request? It can retry the same basket with the original order key. The service checks the customer and basket, finds the committed order and returns its reference. A second sandwich added on the bus is a different decision. Show Rhea the first order before asking her to place another."
     },
     "pitfalls": [
       {
@@ -582,23 +578,23 @@
         "say": "“POST /v1/orders returns 201 with a Location header; validation errors return 422 with a structured error body.”"
       },
       {
-        "trap": "Ignoring retries on create endpoints.",
-        "say": "“POST isn’t idempotent, so clients send an Idempotency-Key and the server dedupes on it.”"
+        "trap": "Creating another order after a timeout.",
+        "say": "Give the purchase one operation key and reuse it until you know the first outcome."
       }
     ],
-    "diagram": "POST /v1/orders  Idempotency-Key: k-81f\n  -> new key?   create order 42, store (k-81f -> 42)  -> 201, Location: /v1/orders/42\n  -> seen key?  look up 42                           -> same 201 response",
+    "diagram": "Newest orders first\n09:15  #43   End of page one\n09:15  #42   Start of page two\n09:14  #41\nCursor = time and ID of #43.",
     "takeaways": [
-      "Nouns for resources, HTTP methods for actions, precise status codes.",
-      "GET, PUT and DELETE are idempotent; make POST retry-safe with an idempotency key.",
-      "Prefer cursor pagination for large or changing lists.",
-      "Version the API and keep changes additive within a version."
+      "Use the method and resource address together to express intent.",
+      "Report creation with 201 and a usable address.",
+      "Make retries of the same purchase recognisable.",
+      "A cursor must capture the full stable sort order."
     ],
     "extraQuestions": [
       {
         "id": "t8-d1",
         "type": "multiple_choice",
         "concept": "pagination",
-        "prompt": "Page size is 20. Roughly how many rows does OFFSET pagination skip to serve page 5,000?",
+        "prompt": "Pages hold 20 orders each and numbering starts at one. About how many earlier entries does an offset skip for page 5,000?",
         "choices": [
           {
             "id": "a",
@@ -620,7 +616,7 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Page 5,000 starts after 4,999 full pages: 4,999 × 20 = 99,980 rows, about 100,000, all read and discarded."
+        "explanation": "There are 4,999 pages before it. At 20 rows each, that’s 99,980 entries to skip."
       }
     ]
   },
@@ -633,13 +629,13 @@
       "streaming"
     ],
     "mechanism": {
-      "title": "How each one works on the wire",
+      "title": "What happens on either side of the gateway?",
       "steps": [
-        "gRPC: you define services and messages in a .proto file. Code generators create typed client and server stubs in each language, so a call looks like a local function call.",
+        "Imagine ordering a delivery estimate from another service. With gRPC, teams typically write a .proto file that names the service, methods and message types. Generated code can make a remote call look local. It still has a network delay and can time out.",
         "gRPC sends protobuf, a compact binary encoding, over HTTP/2. One connection carries many concurrent calls (multiplexing), and calls can stream in either direction or both.",
         "GraphQL: the server publishes a schema of types and fields. The client sends one query naming exactly the fields it wants, usually as a POST to a single /graphql endpoint.",
         "The GraphQL server runs a resolver per field. A naive resolver for “each order’s restaurant” makes one database call per order: one query for the list plus N for the children, the N+1 problem.",
-        "Fix N+1 with batching (a DataLoader collects all restaurant IDs in one tick and fetches them with a single IN query) and per-request caching.",
+        "Collect restaurant IDs for the current request, remove repeats and load them together. A helper such as DataLoader can group lookups and remember results within one request. Make sure the results line up with the requested IDs and respect the caller’s permissions.",
         "Protect GraphQL with query depth and cost limits, persisted queries, and timeouts, because a client controls how much work one request does."
       ]
     },
@@ -653,9 +649,9 @@
     ],
     "tradeoffs": {
       "columns": [
-        "",
-        "REST/JSON",
-        "gRPC",
+        "Question",
+        "REST with JSON",
+        "Typical gRPC",
         "GraphQL"
       ],
       "rows": [
@@ -667,9 +663,9 @@
         ],
         [
           "Contract",
-          "OpenAPI (optional)",
-          ".proto, required",
-          "Schema, required"
+          "Can use OpenAPI",
+          "Usually a .proto file",
+          "A schema of types and fields"
         ],
         [
           "Shape control",
@@ -692,24 +688,23 @@
       ]
     },
     "numbers": {
-      "title": "The cost of N+1 on a home screen",
+      "title": "How the page affects the database at peak",
       "assumptions": [
-        "Home screen shows 50 orders, each with its restaurant",
-        "Each database round trip takes 2 ms inside the data centre",
-        "Resolvers run one after another"
+        "1,000 screens load per second.",
+        "Each screen shows 50 orders with a restaurant name.",
+        "Each batch fits in one query and no cache serves these reads."
       ],
       "steps": [
-        "Naive: 1 query for orders + 50 queries for restaurants = 51 round trips.",
-        "Time ≈ 51 × 2 ms = 102 ms of database waiting per request.",
-        "Batched with a DataLoader: 1 query for orders + 1 IN query for 50 restaurants = 2 round trips ≈ 4 ms.",
-        "At 1,000 requests/s, naive = 51,000 queries/s versus 2,000 queries/s batched."
+        "Separate lookups take 51 calls per screen. At peak that is 51,000 queries/s.",
+        "Fetching all restaurant names in a batch takes two calls per screen, or 2,000 queries/s.",
+        "The database sees 49,000 fewer calls per second. Check the cost of each batch before translating that into a CPU saving."
       ],
-      "result": "Batching cuts this screen from 51 queries to 2 and the database load by about 25×. Always mention DataLoader-style batching when you propose GraphQL."
+      "result": "Query count drops by a factor of 25.5. Response time can change by a different amount if some lookups used to overlap."
     },
     "india": {
-      "title": "One food app, three screens, one gateway",
+      "title": "Three screens for the same restaurant",
       "label": "Illustrative design",
-      "body": "A food delivery app in India might show the same restaurant in a search list (name, rating, delivery time), on a restaurant page (menu, offers, photos) and in order history (name and logo only), on low-end Android phones over mobile data. A GraphQL gateway lets each screen fetch exactly those fields in one round trip, instead of three REST calls returning large objects; that matters on slow networks and small data plans. Behind the gateway, the menu, pricing, offers and ETA services talk to each other over gRPC, which is compact and fast, and the ETA service can stream updates. The gateway enforces query cost limits so one deeply nested query cannot fan out into thousands of backend calls."
+      "body": "A food app lists the name, rating and delivery estimate in search. An order history screen needs the name and a small logo. The restaurant page needs the full menu. Each screen can request a different selection of fields. If the gateway still fetches a complete menu for each search result, the smaller reply saves phone bandwidth but the server still does unnecessary work."
     },
     "pitfalls": [
       {
@@ -721,19 +716,19 @@
         "say": "“Internally gRPC; externally REST/JSON, because partners can call it with any HTTP client and we can cache GETs.”"
       }
     ],
-    "diagram": "Android / iOS / Web\n        | one GraphQL query per screen\n  [GraphQL gateway]  (cost limits, DataLoader batching)\n     |gRPC     |gRPC      |gRPC\n  [menu]    [offers]    [ETA] --stream--> updates",
+    "diagram": "Phone → order list with restaurant names\nQuery 1 → read the orders\nQuery 2 → look up all restaurant IDs together\nJoin each name to its order in the reply.",
     "takeaways": [
-      "gRPC: typed, binary, HTTP/2, streaming; best between services.",
-      "GraphQL: clients choose fields; best when many frontends need different shapes.",
-      "Fix GraphQL’s N+1 with batching, and cap query depth and cost.",
-      "A common combination is GraphQL or REST at the edge and gRPC inside."
+      "GraphQL lets a client select fields within a schema.",
+      "gRPC commonly uses Protocol Buffers to describe messages and operations.",
+      "Batch related lookups and limit list sizes.",
+      "Measure calls behind the gateway as well as the size of its response."
     ],
     "extraQuestions": [
       {
         "id": "t9-d1",
         "type": "multiple_choice",
         "concept": "n-plus-one",
-        "prompt": "A GraphQL query lists 50 orders and naively resolves each order’s restaurant separately. How many database round trips is that?",
+        "prompt": "One query gets 50 orders. Each order triggers a separate lookup for its restaurant. How many round trips does the page make?",
         "choices": [
           {
             "id": "a",
@@ -755,7 +750,7 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "One query for the list plus one per order: 1 + 50 = 51. Batching brings it down to 2."
+        "explanation": "Count the initial list query as well as the 50 lookups. The extra one gives the N+1 problem its name."
       }
     ]
   },
@@ -768,12 +763,12 @@
       "connection-state"
     ],
     "mechanism": {
-      "title": "Four ways to get updates to a client",
+      "title": "Watch one update travel over four channels",
       "steps": [
         "Short polling: the client asks “anything new?” every N seconds. Simple and stateless, but most responses are empty, and updates arrive up to N seconds late.",
-        "Long polling: the client asks, and the server holds the request open until there is news or a timeout (say 30 s), then the client immediately asks again. Fewer empty responses, near-instant delivery, but a reconnect per message.",
-        "Server-Sent Events (SSE): one long-lived HTTP response that the server keeps writing events into. One direction (server to client), automatic reconnect with Last-Event-ID, works through most proxies.",
-        "WebSockets: an HTTP request upgrades to a persistent, full-duplex connection. Both sides can send frames at any time with very little overhead per message.",
+        "In long polling the server waits until a change arrives or a timeout expires. It responds once and the client sends another request. Those requests can reuse a connection. This saves empty responses when updates are infrequent, but each waiting request still occupies resources.",
+        "Server-sent events carry a series of text events in one HTTP response. When a browser reconnects, it can send the most recent event ID it received. That’s a bookmark, not a replay system. The server needs a way to recover later events or return a fresh snapshot.",
+        "A WebSocket gives both sides a persistent channel. For example, a driver can send a position while the dispatcher sends a change of destination. With HTTP/1.1 the connection starts with an upgrade request. Plan for slow receivers and check what happens when an intermediary closes an idle connection.",
         "At scale, persistent connections live on dedicated gateway servers. A registry (often Redis) maps user ID to gateway, and a pub/sub layer routes each message to the gateway that holds that user’s socket.",
         "Clients must handle reconnects: back off with jitter, resume from the last received event ID, and fall back to fetching missed messages."
       ]
@@ -789,7 +784,7 @@
     ],
     "tradeoffs": {
       "columns": [
-        "",
+        "Property",
         "Short polling",
         "Long polling",
         "SSE",
@@ -804,11 +799,11 @@
           "Both ways"
         ],
         [
-          "Latency",
-          "Up to the interval",
-          "Near real time",
-          "Real time",
-          "Real time"
+          "Update delay",
+          "Up to a polling interval plus network time",
+          "Once the held request completes",
+          "Once the server flushes an event",
+          "Once a message crosses the connection"
         ],
         [
           "Server state",
@@ -827,49 +822,47 @@
       ]
     },
     "numbers": {
-      "title": "Polling versus pushing for 1 million live users",
+      "title": "How many gateways hold a million screens?",
       "assumptions": [
-        "1 million users with the screen open",
-        "Short polling every 5 seconds",
-        "About 1 real update per user per minute",
-        "A tuned WebSocket gateway holds about 100,000 idle connections (often more; measure it)"
+        "A million users have the screen open.",
+        "In a test with the expected message rate, one gateway serves 100,000 connections.",
+        "Allow one third of the fleet to be unavailable."
       ],
       "steps": [
-        "Polling load = 1,000,000 ÷ 5 = 200,000 requests per second.",
-        "Useful updates = 1,000,000 ÷ 60 ≈ 16,700 per second, so about 92% of polls return nothing.",
-        "With WebSockets, gateways needed for connections = 1,000,000 ÷ 100,000 = 10, plus headroom, say 15.",
-        "Messages pushed ≈ 16,700 per second, sent only when something changes."
+        "Divide 1,000,000 by 100,000 for a minimum of ten healthy gateways.",
+        "If two thirds of the fleet must supply ten gateways, provision fifteen.",
+        "After losing five, the rest must accept 500,000 reconnects. Spread those attempts out with backoff and random delays."
       ],
-      "result": "Polling every 5 s costs about 200K requests/s, mostly empty, while pushing costs about 15 gateway servers and about 17K messages/s. At this scale, push wins."
+      "result": "The count only tells you where sockets fit. Test how quickly a surviving server can authenticate new connections and restore subscriptions during the surge."
     },
     "india": {
-      "title": "Live order tracking in food delivery",
-      "label": "Illustrative estimate",
-      "body": "On a busy evening, hundreds of thousands of people in India may be watching a food order’s tracking screen at the same time. The rider app sends location every few seconds; the customer needs to see the rider move and the status change (accepted, picked up, arriving). Short polling every 3–5 seconds from every customer would produce hundreds of thousands of mostly empty requests per second, as the maths above shows. A typical design pushes over WebSockets or SSE: the rider’s updates go to a location service, are published per order ID, and the gateway holding that customer’s connection forwards them. If the connection drops in a lift or tunnel, the app reconnects and fetches the latest state over plain HTTP."
+      "title": "What if the rider stops at your gate?",
+      "label": "Illustrative example",
+      "body": "The map freezes as a customer enters a lift. By the time the connection returns, the rider has reached the gate and stopped moving. A fresh connection alone leaves the old marker in place. Which event would move it now? Fetch the latest saved position, then apply any newer updates from the live feed. A version number lets the page ignore an old reply that finishes after a newer position arrives."
     },
     "pitfalls": [
       {
-        "trap": "“Just use WebSockets” with no plan for which server holds which socket.",
-        "say": "“Sockets live on gateway servers; a Redis registry maps user to gateway and pub/sub routes messages there.”"
+        "trap": "Picking a WebSocket with no routing plan.",
+        "say": "Store which gateway owns the connection, or subscribe that gateway to a channel for the customer’s order."
       },
       {
-        "trap": "Forgetting reconnection and missed messages.",
-        "say": "“Clients reconnect with backoff and jitter and resume from the last event ID; the server keeps a short replay buffer.”"
+        "trap": "Treating a new socket as a complete recovery.",
+        "say": "Resume from an event ID for a history. Fetch a fresh snapshot when only the latest value matters."
       }
     ],
-    "diagram": "rider app --location--> [location svc] --publish order:42--> [pub/sub]\n                                                        |\ncustomer <==WebSocket== [gateway 7] <--subscribe order:42-+\n          (registry: user 9 -> gateway 7)",
+    "diagram": "Rider → location service → saved Street 7\nService → order 42 feed → gateway → phone\nAfter a tunnel → reconnect and fetch latest",
     "takeaways": [
-      "Short polling is simple but wasteful; long polling, SSE and WebSockets push updates.",
-      "Use SSE for one-way live feeds and WebSockets for two-way interaction.",
-      "At scale, sockets need dedicated gateways, a user-to-gateway registry and pub/sub routing.",
-      "Always design reconnection and catch-up for missed messages."
+      "Use polling when a delay between checks is acceptable.",
+      "A browser can listen over SSE and send occasional commands separately.",
+      "WebSockets let both sides send updates on one channel.",
+      "Design the catch-up path as carefully as the live path."
     ],
     "extraQuestions": [
       {
         "id": "t10-d1",
         "type": "multiple_choice",
         "concept": "polling",
-        "prompt": "1 million users short-poll every 5 seconds. Roughly how many requests per second is that?",
+        "prompt": "A million clients each make one poll every five seconds. What’s the average request rate?",
         "choices": [
           {
             "id": "a",
@@ -891,7 +884,7 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "1,000,000 ÷ 5 = 200,000 requests per second, most of them returning nothing new."
+        "explanation": "Divide the number of clients by the interval. They average 200,000 requests/s, but synchronised clients could send a million at once."
       }
     ]
   }

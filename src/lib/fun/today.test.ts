@@ -23,10 +23,12 @@ describe('home continue target', () => {
   })
   it('includes the interactive card and sends a finished quiz to its result', () => {
     const s = defaultPersistedState()
-    const topic = suggestedOrder('system-design').find((t) => t.interactive)!
+    const topic = suggestedOrder('system-design').find((t) => t.hasPractice)!
     const last = { id: topic.id, where: 'lesson' as const, at: '' }
+    s.lessonProgress[topic.id] = { card: 0, viewed: false, updatedAt: '' }
+    expect(continueTarget(s, last, 'system-design')!.detail).toContain('card 1 of')
     s.lessonProgress[topic.id] = { card: 1, viewed: false, updatedAt: '' }
-    expect(continueTarget(s, last, 'system-design')!.detail).toContain(`card 2 of ${topic.cards.length + 1}`)
+    expect(continueTarget(s, last, 'system-design')!.detail).toContain(`card 2 of ${topic.cardCount + 1}`)
     const results = Object.fromEntries(topic.questions.map((q) => [q.id, false]))
     s.quizAttempts[`topic-${topic.id}`] = { hearts: 0, answers: {}, completed: false, results }
     expect(continueTarget(s, last, 'system-design')!.cta).toBe('See results')
@@ -34,7 +36,7 @@ describe('home continue target', () => {
   it('opens a boss fight after its brief', () => {
     const s = defaultPersistedState()
     const boss = bosses[0]!
-    s.lessonProgress[boss.id] = { card: boss.cards.length - 1, viewed: true, updatedAt: '' }
+    s.lessonProgress[boss.id] = { card: boss.cardCount - 1, viewed: true, updatedAt: '' }
     expect(continueTarget(s, { id: boss.id, where: 'lesson', at: '' }, 'system-design')!.to).toBe(`/boss/${boss.slug}`)
   })
   it('skips a cleared last topic and suggests the next lesson', () => {

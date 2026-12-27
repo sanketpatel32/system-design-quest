@@ -6,14 +6,14 @@
       "extract"
     ],
     "mechanism": {
-      "title": "Growing from a modular monolith to services",
+      "title": "Move one capability without breaking checkout",
       "steps": [
         "Start with one deployable application split into modules with clear boundaries: orders, payments, catalogue, users. Each module owns its tables, and other modules call it only through its public interface.",
-        "Enforce boundaries with code rules (no reaching into another module’s tables or internals), so a later split is mechanical rather than archaeological.",
-        "Watch for real pressure: a module that needs a very different scale (search), a different release cadence, a team that is blocked by everyone else’s deploys, or a different technology.",
-        "Extract that one module: give it its own database, replace in-process calls with an API or events, and run both paths behind a flag until the new service is proven (the strangler fig pattern).",
-        "Pay the new costs knowingly: network calls that fail, distributed tracing, versioned APIs, data duplication, sagas instead of transactions, and on-call for one more system.",
-        "Repeat only when another module shows the same pressure; many companies stop at a handful of services."
+        "Give search a small interface that returns product IDs and display fields. Keep table names and index internals private. Run tests for the interface from the caller’s point of view. A change to the search index shouldn’t require rewriting checkout.",
+        "Identify the pressure to split. Does a traffic burst make the rest of the app slow? Does the search team wait a week to ship a change that could be tested in an hour? Record the current numbers so you can check whether extraction helped.",
+        "Move one query behind the new service interface. If it’s safe to do so, compare read results from the old and new paths before switching traffic. Decide how the search index is kept up to date and which system owns the original product data.",
+        "A remote call needs a deadline, an error response and a way to trace the request through both services. Test a slow deployment and an unavailable search instance. Make sure customers who already have items in their basket can still pay.",
+        "Compare the frequency of releases and the latency of a real search with the earlier measurements. Include the cost of running and supporting the new service. Let the remaining modules stay together while they still work well as a unit."
       ]
     },
     "useWhen": [
@@ -43,8 +43,8 @@
         ],
         [
           "Transactions",
-          "Local ACID",
-          "Sagas and eventual consistency"
+          "Can share one local transaction",
+          "Cross-service operations need a plan"
         ],
         [
           "Scaling",
@@ -52,53 +52,53 @@
           "Per service"
         ],
         [
-          "Operational load",
-          "One pipeline, one runtime",
-          "Many pipelines, tracing, service mesh"
+          "Operations",
+          "One deployment to run",
+          "Service health, tracing and contract compatibility"
         ]
       ]
     },
     "numbers": {
-      "title": "What a network hop costs a request",
+      "title": "Does one slow call matter on this page?",
       "assumptions": [
-        "A page needs 6 sequential calls between components",
-        "In-process call about 0.01 ms; network call about 2 ms at p50 and 20 ms at p99"
+        "The page makes six independent calls.",
+        "Each call has a 1% chance of taking longer than 20 ms.",
+        "A page is flagged if any call crosses that threshold."
       ],
       "steps": [
-        "Monolith: 6 calls × 0.01 ms = 0.06 ms of call overhead.",
-        "Microservices at p50: 6 calls × 2 ms = 12 ms.",
-        "At p99, if each call independently has a 1% chance of 20 ms, the chance that at least one of 6 is slow is 1 minus 0.99 to the power 6, about 5.9%.",
-        "So roughly 1 request in 17 hits at least one slow hop, which is why tail latency grows with call depth."
+        "One call stays under or at 20 ms with probability 0.99.",
+        "All six stay within the limit with probability 0.99 to the sixth power, about 0.941.",
+        "Subtract from one. About 5.9% of pages have at least one slow call, close to 590 in every 10,000."
       ],
-      "result": "Every service boundary on the request path adds milliseconds and multiplies tail-latency risk; keep call chains shallow or parallel."
+      "result": "This estimates the chance of encountering a slow component. To know how long the page itself takes, measure the whole request. Adding individual 99th percentiles doesn’t give a page percentile."
     },
     "india": {
-      "title": "A fintech start-up’s first three years",
-      "label": "Illustrative estimate",
-      "body": "A Bengaluru lending start-up launches with a modular monolith: onboarding, KYC, loan ledger, collections and notifications as modules in one codebase and one PostgreSQL database. In year two, KYC calls slow external verification APIs and needs to scale separately, and the notifications module is being changed weekly by a growth team, so both are extracted into services connected by events. The loan ledger stays inside the monolith because it needs multi-table ACID transactions and changes carefully. Three years in, they run five services, not fifty, each extracted for a reason they can state."
+      "title": "Which module would you move first?",
+      "label": "Illustrative example",
+      "body": "A Bengaluru shop ships search and checkout together. The search team wants to try a new ranking every week. Checkout still reads the search tables directly. Moving search onto another server today would leave both teams coordinating their releases. Put an interface around search first. When checkout can use that interface without reading the tables, try deploying a ranking change separately and observe what happens if the call times out."
     },
     "pitfalls": [
       {
-        "trap": "“Microservices are the modern way, so I’d start with them.”",
-        "say": "“With one team I’d build a modular monolith with strict module boundaries and extract a service only when scaling or team independence demands it.”"
+        "trap": "Splitting by line count or by database table.",
+        "say": "Look for a business function with a distinct owner, release schedule or workload. Start by testing its interface in place."
       },
       {
-        "trap": "Splitting the database last.",
-        "say": "“A service that shares tables with others is not independent; extraction includes giving it its own data.”"
+        "trap": "Assuming two deployments guarantee independent releases.",
+        "say": "Check who can change the tables and whether an older caller can still use the service."
       }
     ],
     "takeaways": [
-      "Start with a modular monolith and clear boundaries.",
-      "Extract services for scaling, team independence or technology needs.",
-      "Every service boundary costs latency, failure handling and operations.",
-      "Split by business capability, and give each service its own data."
+      "Ownership can start inside a single app.",
+      "Separate a service when independent releases or scaling solve a measured problem.",
+      "Budget for the network and recovery path.",
+      "Keep access to data behind the owner’s contract."
     ],
     "extraQuestions": [
       {
         "id": "t50-d1",
         "type": "multiple_choice",
         "concept": "ms-costs",
-        "prompt": "A request crosses 6 network hops, each with a 1% chance of being slow. About what share of requests hit at least one slow hop?",
+        "prompt": "Each of six independent calls meets its target 99% of the time. On roughly what fraction of page loads will at least one miss its target?",
         "choices": [
           {
             "id": "a",
@@ -120,10 +120,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "1 minus 0.99 to the power 6 is about 5.9%, so tail latency grows with call depth."
+        "explanation": "All six are on time with probability 0.99 raised to the sixth power, about 94.1%. The remaining 5.9% have at least one delay. A shared bottleneck could change that estimate."
       }
     ],
-    "diagram": "[ monolith: orders | payments | catalogue | users ]  (one deploy, one DB, clear modules)\n            | extract under pressure\n            v\n[ monolith: orders | payments | users ] --events/API--> [ catalogue service + own DB ]"
+    "diagram": "One release → checkout calls search in process\nSeparate releases → checkout calls a service\nEither way, search owns its data and interface."
   },
   "51": {
     "teaches": [
@@ -133,14 +133,14 @@
       "gateway-logic"
     ],
     "mechanism": {
-      "title": "What an API gateway does to each request",
+      "title": "Follow the request ID beyond the gateway",
       "steps": [
-        "Terminates TLS for the public domain and normalises the request (headers, request id).",
-        "Authenticates the caller: validates the JWT or session, or the API key, and attaches identity claims for downstream services.",
-        "Applies cross-cutting policy: rate limits per user or key, request size limits, IP allow or deny lists, and CORS.",
-        "Routes by path, host or version to the right internal service, often through service discovery, with timeouts and retries.",
-        "Optionally aggregates: a backend-for-frontend (BFF) endpoint calls several services in parallel and returns one response shaped for the mobile app.",
-        "Records metrics, logs and the trace id, so every downstream call can be correlated."
+        "The gateway accepts the public HTTPS connection. It can assign a request ID so the team can trace one visit across several logs. Establish which forwarding headers are trusted and replace any incoming values that would let a caller supply a false identity.",
+        "Verify the caller’s credentials using the agreed identity provider and pass a verifiable identity to the services that need it. A valid identity is only the start of an access decision. An order service must check whether this account owns the requested order or has a role that permits access.",
+        "Apply policies shared by many routes, such as maximum request size and a quota per account. Decide which work needs protection before authentication and which rules rely on a verified user. Keep sensitive tokens and request bodies out of ordinary logs.",
+        "Use a path, host or API version to choose a service. Set an overall request deadline and pass the remaining budget downstream. A retry needs both a safe operation and enough time to finish before the client stops listening.",
+        "An aggregation endpoint can ask for the profile, offers and latest order in parallel. Classify each as required or optional before defining the response. A slow promotion can disappear from the screen. An unavailable order needs an honest error state, not an empty history.",
+        "Record the total time at the gateway and the start and finish of each service call. Follow one request ID through those timings. Check which responses overlap and which ones force another call to wait before assuming that a backend with the largest average time delays every page."
       ]
     },
     "useWhen": [
@@ -159,9 +159,9 @@
       ],
       "rows": [
         [
-          "TLS, authentication, rate limiting",
-          "Yes",
-          "Trusts gateway, checks authorisation"
+          "Identity and quotas",
+          "Verify credentials and enforce shared policies",
+          "Check the identity and access to the resource"
         ],
         [
           "Routing and versioning",
@@ -169,9 +169,9 @@
           "No"
         ],
         [
-          "Response aggregation for a client",
-          "BFF layer",
-          "No"
+          "Client-specific response",
+          "Route to an aggregation endpoint",
+          "Provide the required data within a deadline"
         ],
         [
           "Business rules",
@@ -186,50 +186,50 @@
       ]
     },
     "numbers": {
-      "title": "Latency of an aggregation endpoint",
+      "title": "How many internal requests does one screen create?",
       "assumptions": [
-        "Home screen needs profile (30 ms), offers (50 ms) and orders (80 ms)",
-        "Gateway overhead 3 ms"
+        "The gateway receives 2,000 home screen requests per second.",
+        "Each calls profile, orders and offers once.",
+        "In this example 10% of offer calls also get one retry."
       ],
       "steps": [
-        "Sequential calls: 30 + 50 + 80 = 160 ms, plus 3 ms overhead, so 163 ms.",
-        "Parallel calls: the slowest dominates, so 80 ms plus 3 ms = 83 ms.",
-        "If offers is optional, a 60 ms timeout with a fallback (empty carousel) caps its effect on the page.",
-        "Then the page waits for the slower of profile (30 ms) and orders (80 ms), still 83 ms; to go faster, orders itself must get quicker or be loaded after first paint."
+        "Three calls per screen create 6,000 internal requests per second.",
+        "Two hundred offer calls per second are retried. The total reaches 6,200 requests per second.",
+        "The offers service alone now sees 2,200 requests per second. Removing the retry saves 200 calls per second during the slowdown."
       ],
-      "result": "Parallel fan-out in a BFF roughly halves this screen’s latency from 163 ms to 83 ms; timeouts keep optional parts from dragging it out."
+      "result": "Parallel calls cut time spent waiting, but still consume service capacity. Consider whether an optional offer is worth repeating when the service is struggling."
     },
     "india": {
-      "title": "Mobile home screen of a super-app",
-      "label": "Illustrative estimate",
-      "body": "An Indian super-app’s home screen shows wallet balance, recharge shortcuts, offers, recent transactions and movie tickets. Making the phone call five services over a patchy 4G connection would cost five round trips at maybe 100 ms each. Instead, a mobile BFF behind the gateway accepts one request, calls the services in parallel inside the data centre where each hop is a few milliseconds, applies timeouts and fallbacks (offers can be skipped), and returns one compact JSON payload. The gateway in front handles authentication and rate limits once for all of them."
+      "title": "A slow offer and a waiting customer",
+      "label": "Illustrative example",
+      "body": "An app in Delhi shows the last order, a small profile picture and an offer. Customers open it at the shop counter to show their collection number. What can the app leave out? Start the three reads together. Return the collection number as soon as it’s ready, with the other details only if they arrived in time. Measure the wait for that number on the phone."
     },
     "pitfalls": [
       {
-        "trap": "Putting discount calculation in the gateway.",
-        "say": "“The gateway handles authentication, rate limits and routing; pricing lives in the pricing service so its team owns it.”"
+        "trap": "Treating an optional offer like a required order.",
+        "say": "Give offers a shorter timeout and a useful empty state. Keep a clear error for a missing order response."
       },
       {
         "trap": "Making the gateway a single point of failure.",
         "say": "“The gateway runs as several stateless instances behind a load balancer across zones, and its config is versioned and rolled out like code.”"
       },
       {
-        "trap": "Treating the gateway as authorisation for everything.",
-        "say": "“The gateway checks the token and scopes; each service still checks that this user may access this resource.”"
+        "trap": "Trusting every request that crossed the gateway.",
+        "say": "Verify the caller and enforce access to the particular record at the service that owns it."
       }
     ],
     "takeaways": [
-      "The gateway centralises TLS, auth, rate limiting, routing and tracing.",
-      "Keep business logic in services, not the gateway.",
-      "BFF endpoints aggregate in parallel with timeouts and fallbacks.",
-      "Services still enforce fine-grained authorisation."
+      "Handle shared entry checks in the gateway.",
+      "Enforce resource permissions in the owning service.",
+      "Fetch independent data together and give optional work a deadline.",
+      "Measure how many downstream calls each screen creates."
     ],
     "extraQuestions": [
       {
         "id": "t51-d1",
         "type": "multiple_choice",
         "concept": "aggregation",
-        "prompt": "A BFF calls three services taking 30, 50 and 80 ms in parallel, with 3 ms gateway overhead. What is the response time?",
+        "prompt": "A mobile BFF waits for three parallel calls lasting 30, 50 and 80 ms, then spends 3 ms on the response. What’s the total?",
         "choices": [
           {
             "id": "a",
@@ -251,10 +251,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "In parallel the slowest call (80 ms) dominates, plus 3 ms of overhead."
+        "explanation": "The calls overlap, so the BFF waits 80 ms for the longest one. Its final 3 ms brings the total to 83 ms."
       }
     ],
-    "diagram": "client -> [ API gateway: TLS | auth | rate limit | route | trace ] -> BFF -> (profile || offers || orders) in parallel\n                                                                  -> services"
+    "diagram": "Profile 30 ms    Order 80 ms    Offer 900 ms\nAll calls start together.\nReturn with order → 80 ms + 3 ms = 83 ms\nLeave the late offer out."
   },
   "52": {
     "teaches": [
@@ -264,14 +264,14 @@
       "k8s-service"
     ],
     "mechanism": {
-      "title": "How a call finds a healthy instance",
+      "title": "Follow an address as it joins and leaves",
       "steps": [
-        "Instances register themselves (or are registered by the platform) in a registry such as Consul, Eureka or the Kubernetes API, with address, port and health.",
-        "Health checks remove instances that fail, and a time-to-live or heartbeat removes ones that vanish without deregistering.",
+        "A new instance needs an address, a port and a way to announce that it can serve work. A registry such as Consul can store these details. In Kubernetes the control plane observes pods and updates the endpoint information used by Services.",
+        "Give the process time to load its configuration and open its connections. If its readiness probe fails, stop sending it new service traffic. A liveness probe addresses a different question, whether a process needs to be restarted. Getting those two decisions mixed up can turn a temporary slowdown into repeated restarts.",
         "Client-side discovery: the caller’s library asks the registry for instances of “payments”, caches the list and picks one itself (round robin, least requests).",
-        "Server-side discovery: the caller sends to a stable address (a load balancer or proxy), which looks up healthy instances and forwards the request.",
-        "In Kubernetes, a Service gets a stable DNS name such as payments.prod.svc.cluster.local and a virtual IP; kube-proxy or the CNI forwards traffic to the ready pods selected by labels, using the endpoints the control plane maintains.",
-        "A service mesh (Envoy sidecars with Istio or Linkerd) moves discovery, retries and mTLS into a proxy next to each pod."
+        "In server-side discovery, the caller uses one stable address. A proxy can keep the list of healthy backends and make a choice for each request. This simplifies clients written in different languages. Plan for several copies of the proxy and make its own health visible.",
+        "For a typical Kubernetes ClusterIP Service, DNS resolves a name to the Service’s virtual IP. Labels select the pods, EndpointSlices describe the backends and the cluster networking layer routes traffic to ready endpoints. A headless Service can instead expose endpoint addresses through DNS.",
+        "During a deploy, mark the old instance as leaving the pool and allow time for routing changes to reach the fleet. Drain existing connections with a deadline. A client holding a long-lived connection may keep using it after a name lookup would have returned a different destination."
       ]
     },
     "useWhen": [
@@ -317,23 +317,23 @@
       ]
     },
     "numbers": {
-      "title": "How quickly a dead instance stops getting traffic",
+      "title": "Why calls can fail after the registry looks correct",
       "assumptions": [
-        "Health check every 5 s, 3 failures to mark unhealthy",
-        "Clients refresh their instance list every 10 s"
+        "Checks run every 5 seconds. Three consecutive failures remove a server.",
+        "Clients keep the returned list for up to 10 seconds.",
+        "Traffic is evenly spread across ten instances at 400 requests/s in total."
       ],
       "steps": [
-        "Detection time = 5 × 3 = 15 seconds.",
-        "Clients may keep using a cached list for up to 10 more seconds, so worst case about 25 seconds.",
-        "At 400 requests per second to that service with 10 instances, the dead one receives about 40 per second, so about 40 × 25 = 1,000 failed requests without retries.",
-        "Retries to another instance on connection failure turn most of those into slightly slower successes."
+        "A crash just after a check takes about 15 seconds to detect if probes fail immediately.",
+        "A client refreshing just before removal can hold the old list for nearly 10 more seconds.",
+        "If the failed destination would receive 40 calls per second, a 25-second window exposes about 1,000 attempts."
       ],
-      "result": "Detection plus cache refresh sets how long a dead instance gets traffic; retries on another instance hide most of the damage."
+      "result": "Refresh lists and retry a safe call on a different destination within the remaining deadline. A payment that might already have succeeded also needs duplicate protection."
     },
     "india": {
-      "title": "Payments pods during a rolling deploy",
-      "label": "Illustrative estimate",
-      "body": "During a rolling deploy of a payments service running on Kubernetes in an Indian cloud region, old pods are terminated and new ones start. Callers never see pod IPs: they call payments.prod.svc.cluster.local. A new pod receives traffic only after its readiness probe passes, and a terminating pod is removed from the endpoints first and given a short grace period to finish in-flight requests. Without readiness probes, new pods still loading configuration would receive traffic and fail requests in the middle of the busiest hour."
+      "title": "The five seconds before a worker is ready",
+      "label": "Illustrative example",
+      "body": "During a rollout in Mumbai, a new payment worker opens its network port five seconds before it finishes reading configuration. A port check alone would let orders reach it too early. Have the worker report readiness only after it can process a payment. Watch a new connection during the change. Does it reach the replacement before the old one stops taking orders?"
     },
     "pitfalls": [
       {
@@ -341,22 +341,22 @@
         "say": "“Services call a stable name; the registry or Kubernetes Service maps it to healthy instances.”"
       },
       {
-        "trap": "Ignoring the time to detect failures.",
-        "say": "“With 5-second checks and 3 failures, detection takes 15 seconds, so callers also retry on another instance.”"
+        "trap": "Assuming a fresh registry makes every client current.",
+        "say": "Test the gap between server removal and the last request a client tries to send to the old address."
       }
     ],
     "takeaways": [
-      "Discovery maps a stable name to the current healthy instances.",
-      "Client-side saves a hop; server-side keeps clients simple.",
-      "Kubernetes Services plus readiness probes cover most in-cluster cases.",
-      "Detection delay plus cache refresh decides how long dead instances get traffic."
+      "Give callers a stable service identity.",
+      "Decide whether the client or a proxy chooses the machine.",
+      "Separate readiness from process health.",
+      "Budget for old routes during deployments."
     ],
     "extraQuestions": [
       {
         "id": "t52-d1",
         "type": "multiple_choice",
         "concept": "registry",
-        "prompt": "Health checks run every 5 s and need 3 failures. How long before a dead instance is marked unhealthy?",
+        "prompt": "A machine fails just after a successful check. Checks run every five seconds and fail immediately. How long until three failures have been observed?",
         "choices": [
           {
             "id": "a",
@@ -378,10 +378,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "5 s × 3 failures ≈ 15 s, and during that window calls to the dead instance fail, so callers need retries to another instance. Faster checks shorten the window but risk marking slow instances dead."
+        "explanation": "The failures come at five, ten and fifteen seconds. A real probe timeout and delayed updates to clients can add to the time before traffic stops."
       }
     ],
-    "diagram": "pod -> registers/ready -> [ registry / k8s endpoints ]\ncaller -> payments.svc (DNS/VIP) -> kube-proxy -> ready pod"
+    "diagram": "Checkout always calls payments.\nStart .12 → still loading → send to .8\nReady .12 → add to destinations\nRetire .8 → new connections go to .12"
   },
   "53": {
     "teaches": [
@@ -391,14 +391,14 @@
       "bulkhead"
     ],
     "mechanism": {
-      "title": "How the resilience patterns work together",
+      "title": "Set one deadline for the whole request",
       "steps": [
-        "Timeout: every outbound call gets a deadline based on the dependency’s normal p99 (for example 300 ms). Without one, a hung dependency holds threads forever.",
-        "Retry: retry only idempotent or idempotency-keyed operations, only on transient errors, with exponential backoff and jitter, and with a retry budget (for example at most 10% extra traffic).",
-        "Circuit breaker, closed state: calls flow, and the breaker tracks the error rate over a window.",
+        "Start with the time the caller has left. Subtract a reserve for work after the remote call, then compare the remaining time with the dependency’s observed latency. Include connection setup when it’s part of the wait. A cancelled request may still be running on the remote machine.",
+        "Decide which failures might go away on retry. A broken connection might recover. A missing required field needs a different request. Before retrying a write, verify the earlier attempt couldn’t have taken effect twice. Use a stable operation key where the server supports one.",
+        "During normal operation a closed breaker records outcomes in a recent window. Require enough observations to make the decision meaningful. One timeout in a sample of two looks very different from a thousand timeouts in two thousand requests, even though the percentage is the same.",
         "Open state: when errors pass a threshold (say 50% over 20 or more calls), the breaker fails calls immediately or serves a fallback for a cooldown period, giving the dependency room to recover.",
         "Half-open state: after the cooldown, a few trial calls are allowed; success closes the breaker, failure opens it again.",
-        "Bulkhead: separate thread pools or connection pools per dependency, so a slow recommendations service cannot exhaust the threads that checkout needs."
+        "A bulkhead can limit the number of active calls to a dependency. Split the pool before a slowdown consumes every slot. Give the waiting queue a limit too, and decide how to respond when it fills. Skipping an optional feature may be preferable to adding another delay."
       ]
     },
     "useWhen": [
@@ -444,46 +444,46 @@
       ]
     },
     "numbers": {
-      "title": "How retries multiply in a call chain",
+      "title": "Is there time for a second attempt?",
       "assumptions": [
-        "Three layers: gateway calls A, A calls B, B calls the database",
-        "Each layer makes 1 attempt plus up to 2 retries (3 attempts)"
+        "The customer’s request has a 500 ms deadline.",
+        "Local processing and the final response need 100 ms in total.",
+        "A dependency times out after 180 ms. The planned retry delay is 60 ms."
       ],
       "steps": [
-        "If the database is down, B tries it 3 times for each call from A.",
-        "A tries B 3 times, so the database sees 3 × 3 = 9 attempts per call from the gateway.",
-        "The gateway also tries 3 times, so 9 × 3 = 27 database attempts per user request.",
-        "Retrying only at one layer, or using a retry budget, keeps this at about 3."
+        "The remote work has 400 ms left after reserving the local processing time.",
+        "One timeout and the delay use 240 ms. Only 160 ms remain.",
+        "A second full 180 ms wait would exceed the available time by 20 ms. Use the shorter remaining deadline or skip the attempt if it’s unlikely to complete."
       ],
-      "result": "Retries at every layer multiply: three layers of three attempts make 27 calls to a struggling database, so retry at one layer and use budgets."
+      "result": "Count the gaps between attempts as well as the calls themselves. Check the time left before each retry because earlier work can take longer than expected."
     },
     "india": {
-      "title": "Recommendations down during a Diwali sale",
-      "label": "Illustrative estimate",
-      "body": "During a Diwali sale, an Indian e-commerce site’s “customers also bought” service slows to 5-second responses under load. Without timeouts, product page threads wait on it and the whole page, including Add to Cart, stops responding. With a 200 ms timeout, a circuit breaker that opens once more than half of calls fail, and a bulkhead limiting recommendations to its own small pool, the product page renders without recommendations and sales continue. When the breaker’s half-open trial calls succeed a minute later, the carousel quietly returns."
+      "title": "A five-second wait for a recommendation",
+      "label": "Illustrative example",
+      "body": "On the first night of a Diwali sale, a product page spends five seconds waiting for recommendations. The price is already available. Give recommendations a short deadline and their own small pool of workers. After enough failures, skip the call temporarily. Can shoppers still add an item to the basket? Let a few calls through after a pause and measure their response times before reopening the full flow."
     },
     "pitfalls": [
       {
-        "trap": "“I’ll add retries to make it reliable.”",
-        "say": "“Retries can turn an outage into a storm; I’d retry only idempotent calls at one layer with backoff, jitter and a budget, behind a circuit breaker.”"
+        "trap": "Treating every timeout as permission to send the same request again.",
+        "say": "Check whether the action is safe to repeat, whether the failure can recover and how much time is left."
       },
       {
-        "trap": "No timeout on outbound calls.",
-        "say": "“Every call has a timeout based on the dependency’s p99, and the caller’s deadline is propagated downstream.”"
+        "trap": "Letting an optional feature use every worker.",
+        "say": "Set a concurrency limit that leaves capacity for required work, then test the fallback under sustained failure."
       }
     ],
     "takeaways": [
-      "Every remote call needs a timeout.",
-      "Retry idempotent calls with backoff, jitter and a budget, at one layer.",
-      "Circuit breakers fail fast and let dependencies recover.",
-      "Bulkheads stop one slow dependency from starving the rest."
+      "Work backwards from the caller’s deadline.",
+      "Count initial attempts as well as retries.",
+      "Open a breaker to pause repeated failing calls.",
+      "Limit the capacity any optional dependency can occupy."
     ],
     "extraQuestions": [
       {
         "id": "t53-d1",
         "type": "multiple_choice",
         "concept": "retries",
-        "prompt": "A service retries a timed-out call immediately, three times, while the dependency is already overloaded. What does this risk?",
+        "prompt": "An overloaded service times out. Every caller immediately retries three times. What can happen next?",
         "choices": [
           {
             "id": "a",
@@ -505,10 +505,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Immediate retries multiply load precisely when the dependency can least afford it, and every caller retrying at once re-creates the burst. Backoff with jitter spaces retries out, and a retry budget caps the total."
+        "explanation": "Retries consume the very capacity the service is short of. Limit attempts and spread them out with backoff and random delay."
       }
     ],
-    "diagram": "CLOSED --errors > 50%--> OPEN (fail fast / fallback) --cool-down--> HALF-OPEN\n   ^                                                                |\n   +-------------------- trial calls succeed -----------------------+"
+    "diagram": "Closed → pass calls and count failures\nToo many failures → open → stop calling\nAfter a pause → half-open → try a few calls\nSuccess → close    Failure → reopen"
   },
   "54": {
     "teaches": [
@@ -518,14 +518,14 @@
       "log-hygiene"
     ],
     "mechanism": {
-      "title": "Following one request through logs, metrics and traces",
+      "title": "Build a trail you can actually follow",
       "steps": [
-        "At the edge, the gateway assigns a trace id (W3C traceparent header) and passes it to every downstream call.",
-        "Each service creates spans (start time, duration, status) for its work and outbound calls, tagged with the trace id; a tracing backend (Jaeger, Tempo, Zipkin) assembles them into a waterfall.",
+        "Start or continue a trace at the gateway and propagate the trace context when calling another service. The W3C traceparent header carries a trace ID and parent information. Give each span its own ID so you can tell which service called which. Don’t embed customer details in the identifier.",
+        "Instrument the operation that handles the request and its outgoing calls. Record start, duration and outcome. A parent span can include all the time in a child span, so adding every duration in a trace can double-count the wait. Follow the chain that determines when the response finishes.",
         "Metrics: each service exports counters and histograms, such as RED for request-driven services (Rate, Errors, Duration) and USE for resources (Utilisation, Saturation, Errors). Dashboards and alerts read these.",
-        "Logs: structured JSON lines with timestamp, level, service, trace id and key fields, never secrets or full card numbers.",
+        "Write structured log entries with the service, level, trace ID and a useful event such as “inventory retry”. Decide which fields are necessary. Keep access tokens, payment details and private request contents out of the log. Set access controls and a retention period for the records you do keep.",
         "Debugging flow: an alert fires on the p99 duration metric, a trace shows which span is slow, and the logs for that trace id explain why.",
-        "Sampling keeps cost in check: keep all error traces and a small percentage of successful ones.",
+        "Sampling can reduce ingestion cost. A uniform sample of successful requests may miss rare failures. If the pipeline supports decisions at the end of a trace, keep a higher proportion of slow and failed requests and sample fast, ordinary ones more lightly. Check that the collector itself can handle the traffic.",
         "Alerts fire on symptoms users feel, such as error rate and p99 latency against the SLO, rather than on every CPU spike, so on-call engineers are woken only for real problems."
       ]
     },
@@ -566,24 +566,23 @@
       ]
     },
     "numbers": {
-      "title": "Log volume and the case for sampling",
+      "title": "How much would a smaller debug sample save?",
       "assumptions": [
-        "5,000 requests per second",
-        "Each request logs 4 lines of 500 bytes"
+        "Each of 5,000 requests per second has one essential log line and three debugging lines.",
+        "Store all essential lines and keep the extra lines for 1% of requests.",
+        "Each line averages 500 bytes."
       ],
       "steps": [
-        "Lines per second = 5,000 × 4 = 20,000.",
-        "Bytes per second = 20,000 × 500 = 10,000,000, about 10 MB per second.",
-        "Per day = 10 MB × 86,400 ≈ 864 GB.",
-        "Keeping 14 days needs about 12 TB, before replication.",
-        "Logging one line per request at info level and sampling debug logs at 1% cuts this by about 4×."
+        "One essential line per request gives 5,000 lines each second.",
+        "A 1% sample covers about 50 requests per second, adding 150 debug lines.",
+        "5,150 lines per second × 500 bytes = 2,575,000 bytes per second. Over a day the raw total is about 222.5 GB."
       ],
-      "result": "Verbose logging at 5,000 requests per second produces close to a terabyte a day; decide levels and sampling up front."
+      "result": "Compare with 864 GB per day at full detail. Make sure the smaller sample still gives you enough examples of the slow or failed requests you’re trying to explain."
     },
     "india": {
-      "title": "Finding a slow UPI checkout",
-      "label": "Illustrative estimate",
-      "body": "An Indian e-commerce team gets an alert: checkout p99 latency has jumped from 800 ms to 4 s. The RED dashboard shows the error rate is normal, so requests are slow rather than failing. A sampled trace shows the payment-initiation span taking 3.2 s, and inside it a call to a bank’s UPI collect endpoint. The logs for that trace id show repeated retries after timeouts from one bank’s API. The team tightens the timeout, routes users of that bank to the intent flow, and updates the status page. Without a shared trace id, the same investigation could have taken hours of grepping across services."
+      "title": "The four-second checkout",
+      "label": "Illustrative example",
+      "body": "The slowest one percent of checkouts at a Bengaluru shop now take at least four seconds. Error counts look normal. Open a slow trace and find the 3.2-second payment span. Its ID leads to two log entries, a timeout and a retry. Compare another slow order with a quick one before changing anything. Do they use the same provider, and where does their timing first differ?"
     },
     "pitfalls": [
       {
@@ -591,26 +590,26 @@
         "say": "“I’d emit RED metrics per endpoint for alerts, propagate a trace id across services, and write structured logs keyed by that id.”"
       },
       {
-        "trap": "Sampling away the traces you need.",
-        "say": "“I keep every error trace and every trace slower than the SLO threshold, and sample only a small share of fast successful ones.”"
+        "trap": "Applying a uniform sample and losing the rare error.",
+        "say": "Check whether the tracing system can retain slow or failed requests preferentially. Test the policy on a known incident."
       },
       {
-        "trap": "Putting user_id on metrics labels.",
-        "say": "“High-cardinality ids go in logs and traces; metrics labels stay low-cardinality like endpoint and status code.”"
+        "trap": "Turning individual request IDs into metric labels.",
+        "say": "Use route templates and response classes on metrics. Look up individual trace IDs in the tracing or logging system."
       }
     ],
     "takeaways": [
-      "Metrics alert, traces locate, logs explain.",
-      "Propagate one trace id end to end.",
-      "Use RED for services and USE for resources.",
-      "Control cost with sampling and low-cardinality labels; never log secrets."
+      "Metrics show how common a symptom is.",
+      "Traces show how the wait is divided across calls.",
+      "A trace ID connects the timeline to relevant logs.",
+      "Control both the number of metric series and the detail you keep."
     ],
     "extraQuestions": [
       {
         "id": "t54-d1",
         "type": "multiple_choice",
         "concept": "trace-id",
-        "prompt": "Each service logs the request, but nobody can tell which downstream call made it slow. What links the log lines across services?",
+        "prompt": "Orders and payments each write logs for thousands of calls a second. How can you join the records for one checkout?",
         "choices": [
           {
             "id": "a",
@@ -632,10 +631,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A trace id generated at the edge and passed on every hop lets the tracing system join spans into one request timeline. Hostnames and rounded timestamps cannot reliably match one request among thousands, and a pod name identifies a machine, not a call chain."
+        "explanation": "Propagate the trace context through every hop and include the trace ID in structured logs. A timestamp alone groups many different requests."
       }
     ],
-    "diagram": "gateway (trace 7f3a) -> orders [span 120 ms] -> payments [span 3.2 s] -> bank API (timeout, retry)\n alert on p99 metric -> open trace 7f3a -> grep logs trace_id=7f3a"
+    "diagram": "Checkout alert → open trace 7f3a\nOrder span          120 ms\nPayment span      3,200 ms\nPayment logs for 7f3a → timeout and retry"
   },
   "55": {
     "teaches": [
@@ -646,13 +645,13 @@
       "spof"
     ],
     "mechanism": {
-      "title": "Computing availability for a whole system",
+      "title": "Trace the promise through the dependencies",
       "steps": [
-        "Convert each target into allowed downtime: 99.9% of a 30-day month is 0.1% of 43,200 minutes, about 43 minutes.",
-        "Components in series (all must work): multiply availabilities. Three dependencies at 99.9% give about 99.7%.",
+        "Decide whether the indicator is based on time or on requests. A brief outage during a sale can affect far more orders than the same length of downtime overnight. A time-based measure treats both intervals equally. A request-based measure counts how many valid attempts actually failed.",
+        "Draw one successful checkout. If every call has to succeed, the path can’t be more available than its least available required component. With independent failures, multiplying three component availabilities of 99.9% gives about 99.7%. Correlated failures require different evidence.",
         "Components in parallel (any one is enough): the system fails only if all fail. Two independent copies at 99% fail together 1% × 1% of the time, giving 99.99%.",
-        "Find single points of failure: any series component without redundancy, such as one database primary, one DNS provider or one region.",
-        "Set an SLO (internal target, for example 99.95% of checkout requests succeed within 1 s over 30 days) and an error budget (the remaining 0.05%). The SLA is the contractual promise, set looser than the SLO, with credits if broken.",
+        "Look for single points of failure. A second database in a different zone won’t restore service if the only way to reach it is a failed gateway. Test real traffic through the surviving route and check how long detection and switching actually take.",
+        "Set the objective and the measurement period together. For example, 99.95% of valid checkouts should complete within a second over thirty days. The remaining 0.05% is a budget of unsuccessful or late checkouts. It isn’t a number of downtime minutes.",
         "Spend the error budget on releases and experiments; if it runs out, slow down changes and fix reliability."
       ]
     },
@@ -694,23 +693,23 @@
       ]
     },
     "numbers": {
-      "title": "Series and parallel worked example",
+      "title": "How many more checkouts can miss the target?",
       "assumptions": [
-        "Load balancer 99.99%, app tier 99.9%, database 99.9%, all in series",
-        "Then make the database a primary plus a standby with automatic failover, treated as two 99.9% copies"
+        "The service sees two million valid checkout attempts in a month.",
+        "The objective is for 99.95% to succeed within one second.",
+        "A slow release already caused 720 attempts to fail or miss that deadline."
       ],
       "steps": [
-        "Series: 0.9999 × 0.999 ≈ 0.9989, then 0.9989 × 0.999 ≈ 0.9979, so about 99.8%.",
-        "Two database copies in parallel fail together 0.001 × 0.001 = 0.000001 of the time, so about 99.9999%. That is an upper bound: it assumes independent failures and instant failover, and in practice failover time and correlated failures dominate.",
-        "New chain: 0.9999 × 0.999 × 0.999999 ≈ 0.9989, about 99.89%.",
-        "The weakest series link (the app tier at 99.9%) now limits the system; adding redundancy there is the next step."
+        "The remaining fraction outside the objective is 0.05%, or 0.0005.",
+        "Two million × 0.0005 = 1,000 affected checkouts in the budget.",
+        "After 720 poor outcomes, the remaining allowance is 280. A second problem of the same size would exceed it."
       ],
-      "result": "Series chains multiply down; parallel redundancy multiplies failure probabilities, so fix the weakest series link first."
+      "result": "This budget counts checkout attempts. You can’t convert it to a duration without knowing how requests arrive and how the outage affects them."
     },
     "india": {
-      "title": "UPI apps and bank downtime",
-      "label": "Illustrative estimate",
-      "body": "A UPI payment involves the payer’s app, the payer’s bank, NPCI’s switch and the payee’s bank, all in series. Even if each were 99.9% available, four in series would give about 99.6%, which is roughly 2.9 hours of failure a month for some route. That is why payment apps show “bank server down, try another account”: they cannot add redundancy to someone else’s bank, but they can let the user switch to a parallel path, another linked account. NPCI also publishes bank-wise technical decline rates, which is publicly reported data that shows this chain in practice."
+      "title": "The lunch rush and a shared router",
+      "label": "Illustrative design",
+      "body": "A restaurant app runs checkout in two zones. A drill takes the first zone offline while lunch traffic is high. The second zone has enough servers, but the only network path to the order database still runs through the first. The team adds a separate route and repeats the drill. This time it measures successful orders and recovery time from a customer’s phone, alongside the health of the individual servers."
     },
     "pitfalls": [
       {
@@ -722,22 +721,22 @@
         "say": "“Copies that share a zone, power feed or deploy fail together, so I place them in different zones and stagger deploys.”"
       },
       {
-        "trap": "Mixing up SLO and SLA.",
-        "say": "“The SLO is our internal target with an error budget; the SLA is the looser contractual promise with penalties.”"
+        "trap": "Assuming the agreement and the engineering target are identical.",
+        "say": "Define the indicator, time window and target. Check the actual customer agreement separately."
       }
     ],
     "takeaways": [
-      "Series availabilities multiply down.",
-      "Parallel redundancy multiplies failure probabilities together.",
-      "Translate nines into minutes of downtime.",
-      "SLO plus error budget guides how fast to ship; SLA is the contract."
+      "Translate an uptime percentage into time only for a time-based measure.",
+      "Count unsuccessful requests for a request-based budget.",
+      "Check every required dependency and test shared failures.",
+      "An SLO guides the team. An SLA describes the commitment."
     ],
     "extraQuestions": [
       {
         "id": "t55-d1",
         "type": "multiple_choice",
         "concept": "series",
-        "prompt": "A checkout call chain has four components in series, each 99.9% available. What is the end-to-end availability?",
+        "prompt": "Checkout needs all four independent components. Each is available 99.9% of the time. What end-to-end figure should you expect?",
         "choices": [
           {
             "id": "a",
@@ -759,10 +758,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "0.999 to the power 4 is about 0.996, so each series link multiplies the chain down to roughly 99.6%. Staying at 99.9% forgets the multiplication, 99.99% goes the wrong way, and 97% would need components far below three nines."
+        "explanation": "The probability that all four work together is 0.999 raised to the fourth power. That’s about 0.996, or 99.6%."
       }
     ],
-    "diagram": "series:   [LB 99.99] -> [app 99.9] -> [DB 99.9]   = ~99.8%\nparallel: [DB 99.9] || [standby 99.9]          = ~99.9999%"
+    "diagram": "One entrance → checkout in zone A or B\nIf A fails, B needs enough spare capacity.\nBoth paths also need working data access."
   },
   "56": {
     "teaches": [
@@ -772,19 +771,19 @@
       "cross-region"
     ],
     "mechanism": {
-      "title": "Planning disaster recovery from RPO and RTO",
+      "title": "What stays ready in the recovery region?",
       "steps": [
         "Define RPO (recovery point objective): how much data, measured in time, you can afford to lose. Define RTO (recovery time objective): how long you can be down.",
-        "Backup and restore: periodic backups to another region. Cheapest; RPO equals the backup interval, RTO is hours to rebuild and restore.",
-        "Pilot light: data continuously replicated to a second region with minimal infrastructure running; scale it up on failover. RPO of seconds to minutes, RTO of tens of minutes.",
-        "Warm standby: a scaled-down but running copy of the full stack in the second region. RTO of minutes.",
-        "Active-active: both regions serve traffic; failover is shifting traffic. RTO near zero, but writes need conflict handling or per-user home regions.",
-        "Failover itself: detect, decide (often a human for regional failover), promote the database, shift DNS or global load balancing, then verify. Rehearse it with game days, because untested failover usually fails."
+        "Backup and restore keeps recoverable copies and the instructions needed to recreate the service. Measure from the most recent completed, usable backup. A scheduled copy that silently failed or a backup that hasn’t finished transferring can leave a much larger gap than the schedule suggests.",
+        "A pilot light keeps a small core running, for example a replicated database with enough infrastructure to bring up application workers. Test that images, permissions and capacity are available in the recovery region. A service that depends on the failed region for its startup configuration may never start.",
+        "Warm standby runs a complete service at lower capacity. Scale it to the expected demand and confirm that dependencies can accept the redirected load. Time the entire process, including detection, the decision to switch and any delay while old routes expire.",
+        "Active-active deployments handle traffic in several regions at once. Decide which region owns a write or how to resolve simultaneous changes. If half the machines disappear, the remaining ones need enough spare capacity. Replication alone won’t undo a mistaken deletion that spreads to every copy.",
+        "Compare how each plan protects writes. Asynchronous replication can leave recent operations missing. Waiting for a durable copy in another region can protect against losing the primary alone, at the cost of more latency and dependency on that link. A backup still matters for independent recovery."
       ]
     },
     "useWhen": [
       "Tier systems by business impact: payments and orders get warm standby or active-active; internal reporting gets backup and restore.",
-      "Regulated data must also satisfy data-residency rules, such as keeping payment data in India under RBI rules (publicly reported), which shapes where the DR region can be."
+      "Check that each proposed recovery location is suitable for the data involved and that the team can operate it independently."
     ],
     "avoidWhen": [
       "Do not pay for active-active everywhere; it doubles cost and adds write-conflict complexity for systems that tolerate an hour of downtime.",
@@ -793,34 +792,34 @@
     "tradeoffs": {
       "columns": [
         "Strategy",
-        "Typical RPO",
-        "Typical RTO",
-        "Relative cost"
+        "What limits the recovery point?",
+        "What takes time?",
+        "Running cost"
       ],
       "rows": [
         [
           "Backup and restore",
-          "Hours",
-          "Hours",
-          "Low"
+          "Last usable backup",
+          "Rebuild and restore",
+          "Usually low"
         ],
         [
           "Pilot light",
-          "Seconds to minutes",
-          "Tens of minutes",
-          "Low to medium"
+          "Replication or backup progress",
+          "Start missing services",
+          "Some infrastructure"
         ],
         [
           "Warm standby",
-          "Seconds",
-          "Minutes",
-          "Medium to high"
+          "Replication progress",
+          "Scale, promote and route",
+          "Running second stack"
         ],
         [
           "Active-active",
-          "Near zero",
-          "Near zero",
-          "Highest"
+          "Write agreement and replication",
+          "Reroute and absorb demand",
+          "Multiple live regions"
         ]
       ]
     },
@@ -831,40 +830,39 @@
         "Option A: 15-minute snapshots; option B: asynchronous replication with about 5 seconds of lag"
       ],
       "steps": [
-        "Option A worst case loses up to 15 minutes: 2,000 × 15 = 30,000 orders.",
-        "Option B loses about 5 seconds: 2,000 × 5 ÷ 60 ≈ 167 orders.",
-        "Synchronous cross-region replication would lose none but adds the inter-region round trip to every commit.",
-        "Lost orders still have payment records at the gateway, so reconciliation is needed either way."
+        "With a snapshot nearly fifteen minutes old, as many as 2,000 × 15 = 30,000 orders could be missing.",
+        "Five seconds of unreplicated writes at this rate represent about 167 orders.",
+        "A durable acknowledgement from a separate surviving region can close that particular gap. It doesn’t address accidental deletion or an outage affecting both regions."
       ],
-      "result": "RPO translates directly into lost business events; continuous replication shrinks 30,000 lost orders to a couple of hundred."
+      "result": "Translate an interval into a count of orders to investigate. Compare the recovered order list with external confirmations and follow up on every unexplained difference."
     },
     "india": {
-      "title": "Regional outage for a brokerage app",
-      "label": "Illustrative estimate",
-      "body": "A stock-broking app in India cannot be down during market hours, 9:15 to 15:30 IST, when a few minutes of outage can trigger customer losses and regulatory scrutiny. It might run warm standby across two Indian cloud regions, such as Mumbai and Hyderabad, replicating order and ledger data continuously, and rehearse failover monthly on a weekend. Because the exchanges are the source of truth for executed trades, reconciliation after failover compares the app’s records with exchange trade files to fill any gap left by replication lag. Back-office reporting, by contrast, uses nightly backups."
+      "title": "Morning orders and an afternoon report",
+      "label": "Illustrative drill",
+      "body": "A delivery service in Mumbai loses a region during the lunch rush. It brings order handling up on a standby and verifies a new purchase before opening traffic. A report used to plan tomorrow’s deliveries can wait for an off-site restore. During the rehearsal, the team records the last visible order before the outage and the time at which each screen becomes useful again."
     },
     "pitfalls": [
       {
-        "trap": "“We’ll be multi-region.”",
-        "say": "“Our RPO is under a minute and RTO under 15 minutes for orders, so I’d use warm standby with async replication; reporting uses backups.”"
+        "trap": "Picking a recovery strategy before setting a target.",
+        "say": "Get separate limits for missing records and unavailable service. Test them against the same failure."
       },
       {
-        "trap": "Forgetting to test failover.",
-        "say": "“We’d rehearse regional failover quarterly with game days and measure the actual RTO.”"
+        "trap": "Treating a successful backup as a successful drill.",
+        "say": "Restore a realistic copy and time the first useful request through the new route."
       }
     ],
     "takeaways": [
-      "RPO is tolerable data loss; RTO is tolerable downtime.",
-      "Strategies trade cost for lower RPO and RTO.",
-      "Tier systems by impact instead of one plan for all.",
-      "Rehearse failover; untested DR is a guess."
+      "RPO limits the time span of lost work.",
+      "RTO limits the interruption.",
+      "Activate and verify the new writer before directing orders to it.",
+      "Rehearse the whole path, including reconciliation."
     ],
     "extraQuestions": [
       {
         "id": "t56-d1",
         "type": "multiple_choice",
         "concept": "rpo-rto",
-        "prompt": "With 15-minute snapshots and 2,000 orders per minute, what is the worst-case number of lost orders?",
+        "prompt": "Snapshots complete every fifteen minutes. Two thousand orders arrive each minute and there is no other recovery log. How many orders could you lose just before the next snapshot?",
         "choices": [
           {
             "id": "a",
@@ -886,10 +884,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Up to 15 minutes of data is lost: 2,000 × 15 = 30,000 orders."
+        "explanation": "Up to fifteen minutes of new orders are absent from the last complete snapshot. At 2,000 per minute that’s about 30,000 orders."
       }
     ],
-    "diagram": "region A (primary) --async replication (lag ~5 s)--> region B (warm standby)\n failure: detect -> decide -> promote DB in B -> shift DNS/GSLB -> verify -> reconcile"
+    "diagram": "Standby is 20 seconds behind.\nStop old writer → promote → test an order\nTraffic restored after eight minutes.\nCheck for writes that missed the copy."
   },
   "69": {
     "teaches": [
@@ -899,14 +897,14 @@
       "schema"
     ],
     "mechanism": {
-      "title": "How a canary release with flags rolls out",
+      "title": "Inspect the rollback path before the release",
       "steps": [
-        "Blue-green: run the new version (green) alongside the old (blue) on full capacity, test it, then switch all traffic at the load balancer. Rollback is switching back.",
-        "Canary: send a small share of real traffic (say 1%) to the new version, compare its error rate and latency with the old, and step up through 5%, 25%, 50% and 100% if healthy.",
-        "Automated analysis checks the canary against guardrail metrics and rolls back on a breach without waiting for a human.",
-        "Feature flags separate deploy from release: code ships dark, and the feature is turned on per user, per city or per percentage, and off instantly if it misbehaves.",
-        "Database changes use expand and contract: add the new column or table first (compatible with old code), deploy code that writes both, backfill, switch reads, and only later drop the old column.",
-        "Clean up flags after rollout; stale flags become hidden complexity."
+        "A blue-green rollout needs two environments for the changeover. Check that the inactive one has the right configuration, access and capacity. Run a real request against it before switching. Keep the previous version ready until it is safe to retire.",
+        "For a canary, route a small cohort to the new build. Keep a shopper on the same version throughout checkout. Compare similar devices and payment types. A canary made up entirely of employees on fast networks may miss a problem on low-end phones.",
+        "Define how much evidence you need to expand or stop. At low traffic, one error can make a tiny sample look terrible. At high traffic, waiting an hour can affect thousands of customers. Watch both the absolute number of failed orders and the difference between versions.",
+        "A flag can enable a feature independently of releasing the code. Decide what the application should do if it can’t fetch the flag. Verify how quickly the setting reaches long-lived clients and make sure the fallback path still works.",
+        "When a release changes a stored value, plan for old writers as well as old readers. Add the new field and deploy a compatibility step that keeps both forms correct. Backfill older rows without overwriting live edits. Compare the two representations before switching readers.",
+        "Once the new path is stable, remove the old code, flag and any temporary writes in a safe order. Record who owns that cleanup so a temporary switch doesn’t become a permanent, untested option."
       ]
     },
     "useWhen": [
@@ -920,8 +918,8 @@
     "tradeoffs": {
       "columns": [
         "Strategy",
-        "Blast radius",
-        "Rollback speed",
+        "Who is exposed?",
+        "How to reverse it",
         "Cost"
       ],
       "rows": [
@@ -933,9 +931,9 @@
         ],
         [
           "Blue-green",
-          "Everyone at switch time",
-          "Instant switch back",
-          "Double capacity during release"
+          "Everyone at the switch",
+          "Route back if data stays compatible",
+          "Run two environments during the release"
         ],
         [
           "Canary",
@@ -945,14 +943,14 @@
         ],
         [
           "Feature flag",
-          "Chosen users",
-          "Instant toggle",
-          "Flag management and cleanup"
+          "The enabled group",
+          "Disable and wait for propagation",
+          "Test and retire both code paths"
         ]
       ]
     },
     "numbers": {
-      "title": "How many users a canary exposes",
+      "title": "How many requests see a faulty build?",
       "assumptions": [
         "1,000,000 requests per hour",
         "Canary at 1% for 30 minutes",
@@ -964,39 +962,39 @@
         "A big-bang deploy with the same bug for the same 30 minutes would fail 500,000 × 0.2 = 100,000 requests.",
         "With automated rollback after 5 minutes instead of 30, failures drop to about 167."
       ],
-      "result": "A 1% canary with fast automated rollback limits a bad release to hundreds of failures instead of a hundred thousand."
+      "result": "The sample limits exposure and a faster stop limits its duration. Count requests separately from people because one shopper can make several attempts."
     },
     "india": {
-      "title": "Launching a new checkout in one city",
-      "label": "Illustrative estimate",
-      "body": "A food-delivery app redesigns its checkout. The code ships to all servers behind a flag that is off. The team turns it on for employees, then for 1% of users in Jaipur, watching payment success rate and order completion against the old flow. Payment success drops slightly for one bank’s netbanking users, so they turn the flag off for that segment within minutes, fix it, and resume. Over two weeks the flag goes to 100% across cities, and the old code and the flag are deleted. No deploy was ever rolled back; only flags moved."
+      "title": "One bank spoils a promising release",
+      "label": "Illustrative example",
+      "body": "A new checkout reaches a small group of shoppers in Jaipur. Overall completion barely changes, but customers using one bank now abandon payment more often. Compare them with the same bank’s customers on the previous version during the same hour. If the difference holds, turn off the feature for that group. Check that completion recovers before expanding to another city."
     },
     "pitfalls": [
       {
-        "trap": "“We’ll deploy on Friday night when traffic is low and fix bugs Monday.”",
-        "say": "“I’d canary at 1% with automated rollback on error and latency guardrails, during working hours when the team can respond.”"
+        "trap": "Expanding a canary after seeing no failures in a handful of visits.",
+        "say": "Decide how many representative requests to observe, which metrics to compare and when to stop."
       },
       {
-        "trap": "Dropping a column in the same release that stops using it.",
-        "say": "“I’d expand and contract: add the new column, dual-write, backfill, switch reads, and drop the old column in a later release.”"
+        "trap": "Removing the old field as soon as the new version stops reading it.",
+        "say": "Keep a tested path back until the previous release is retired and no older clients rely on the field."
       }
     ],
     "takeaways": [
-      "Separate deploy from release with feature flags.",
-      "Canaries limit blast radius; automate rollback on guardrails.",
-      "Blue-green gives instant switch-back but needs double capacity.",
-      "Use expand and contract for schema changes."
+      "A canary tests real traffic with limited exposure.",
+      "Blue-green keeps a working environment available for a switch back.",
+      "A flag can disable one feature without replacing the build.",
+      "Rollback depends on the data both versions share."
     ],
     "extraQuestions": [
       {
         "id": "t69-d1",
         "type": "multiple_choice",
         "concept": "schema",
-        "prompt": "Why use expand-and-contract for a column rename during a canary?",
+        "prompt": "Why leave an old database column in place during a partial rollout?",
         "choices": [
           {
             "id": "a",
-            "label": "Old and new code run together and both must work"
+            "label": "A return to the previous build may still need that field"
           },
           {
             "id": "b",
@@ -1014,10 +1012,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "During a canary v1 and v2 run against the same database, so a plain rename breaks whichever version expects the other name. Expand-and-contract keeps both working throughout. Databases can rename columns in place; that is the problem, not the fix. It does not speed up the rollout, and it is independent of whether you use flags."
+        "explanation": "Older servers may still read that column. If you remove it while both versions are running, the working version can break just when you need it for recovery."
       }
     ],
-    "diagram": "deploy v2 dark --> flag on: staff --> 1% --> 5% --> 25% --> 100% --> delete flag\n          metrics guardrails breached at any step --> flag off / shift traffic back"
+    "diagram": "Old checkout   99% of traffic   0.1% fail\nNew checkout    1% of traffic     5% fail\nStop expansion → route back → check recovery"
   },
   "70": {
     "teaches": [
@@ -1027,14 +1025,14 @@
       "rolling"
     ],
     "mechanism": {
-      "title": "How Kubernetes keeps an app running",
+      "title": "What replaces a missing checkout worker?",
       "steps": [
         "A container image packages the app and its dependencies; it runs as an isolated process using Linux namespaces and cgroups, sharing the host kernel.",
-        "You declare desired state in a Deployment: image version, 6 replicas, CPU and memory requests and limits, probes.",
-        "The scheduler places pods on nodes with enough free requested resources; controllers continuously compare actual state with desired state and fix differences, for example restarting a crashed pod or replacing pods from a failed node.",
-        "Probes: the liveness probe restarts a stuck container; the readiness probe controls whether the pod receives traffic; the startup probe gives slow starters time before liveness kicks in.",
-        "Rolling update: change the image tag; Kubernetes creates new pods and removes old ones gradually, bounded by maxSurge and maxUnavailable, sending traffic only to ready pods.",
-        "The Horizontal Pod Autoscaler adjusts the replica count from metrics such as CPU utilisation against the requested CPU."
+        "Declare the image, desired replica count, resource requests and probes in a Deployment. A ReplicaSet tracks the required pods. Updating the pod template can create a new ReplicaSet for the rollout while the older version is still taking traffic.",
+        "The scheduler considers resource requests and placement constraints when assigning a new pod to a node. A container that exits may be restarted locally by the kubelet according to its restart policy. A deleted pod is a different case. Its replacement has a new identity and may run on a different node.",
+        "Give slow initialisation its own startup budget. Readiness tells a Service whether to send new work to the pod. Liveness can trigger a restart when that would help the process recover. Set a failure threshold to tolerate ordinary delays and test what each probe does during a real slowdown.",
+        "A rolling update has two useful settings. maxSurge controls how far the rollout can go above the desired number of pods. maxUnavailable limits how many can be unavailable due to the rollout. When a new pod can’t be scheduled, a cautious rollout can stall while older pods continue to serve.",
+        "A Horizontal Pod Autoscaler can adjust the desired count based on metrics. If the new pods can’t find space, raising that count alone won’t increase capacity. Check pending pods, available nodes and the time between a busy minute and the first useful response from a new replica."
       ]
     },
     "useWhen": [
@@ -1053,9 +1051,9 @@
       ],
       "rows": [
         [
-          "VMs with scripts",
-          "Everything",
-          "Few long-lived apps"
+          "Virtual machines",
+          "Guest system and application",
+          "A few long-lived processes"
         ],
         [
           "Managed Kubernetes",
@@ -1063,14 +1061,14 @@
           "Many services, platform team"
         ],
         [
-          "PaaS / serverless containers",
-          "Just the app",
-          "Small teams, simple scaling"
+          "Managed container platform",
+          "Image, settings and resources",
+          "A small team deploying one service"
         ],
         [
-          "Functions (FaaS)",
-          "Code only",
-          "Event-driven, spiky, short tasks"
+          "Functions",
+          "Code, permissions and event handling",
+          "Short event-driven tasks"
         ]
       ]
     },
@@ -1081,22 +1079,21 @@
         "Rolling update with maxSurge 25% and maxUnavailable 0"
       ],
       "steps": [
-        "Pods needed at peak = 3,000 ÷ 250 = 12.",
-        "Add N+2 headroom for a node failure and deploys: 14 replicas.",
-        "maxSurge 25% of 14 is 3.5, rounded up to 4 extra pods during the rollout; maxUnavailable 0 keeps all 14 serving.",
-        "So the cluster needs room for 14 plus 4 = 18 pods’ worth of requested resources during deploys."
+        "Peak demand needs 3,000 ÷ 250 = 12 pods.",
+        "Add capacity for two pods to be unavailable and choose fourteen replicas. Check whether losing one node could remove more than two.",
+        "A 25% surge on fourteen rounds up to four extra pods. Reserve resources for eighteen non-terminating pods and account separately for old pods that are still shutting down."
       ],
-      "result": "Size replicas from peak load per pod plus headroom, and reserve surge capacity so rolling updates never reduce serving pods."
+      "result": "A rollout setting limits planned changes. A machine failure can still reduce capacity. Check spare resources and placement before relying on the rollout to stay available."
     },
     "india": {
-      "title": "Exam-results day for an ed-tech app",
-      "label": "Illustrative estimate",
-      "body": "When board exam results are published, an ed-tech app’s result-lookup service can see traffic jump many times over within minutes. On Kubernetes, the team pre-scales the Deployment the night before, sets a Horizontal Pod Autoscaler with a higher ceiling, and makes sure the cluster autoscaler can add nodes. Readiness probes keep new pods out of rotation until they have loaded the cache of school codes. When one node fails under load, the controller reschedules its pods elsewhere within a minute, and students only see slightly slower responses."
+      "title": "Checking exam results under load",
+      "label": "Illustrative drill",
+      "body": "A school results service needs a local lookup table before it can find a student’s marks. Before results day, the team starts extra pods and checks that each reports ready only after loading that table. They then remove a node in a rehearsal and time how long the service has fewer ready pods. The result tells them how much capacity to prepare before the rush."
     },
     "pitfalls": [
       {
-        "trap": "Liveness probes that check the database.",
-        "say": "“Liveness checks only that the process can respond; dependency health goes in readiness or metrics, so a database blip does not restart every pod.”"
+        "trap": "Restarting every pod on a shared dependency failure.",
+        "say": "Only use restart checks for faults a restart can fix. Decide separately whether a pod can still serve useful work."
       },
       {
         "trap": "Setting CPU limits far below what a JVM or Node process needs at peak.",
@@ -1108,17 +1105,17 @@
       }
     ],
     "takeaways": [
-      "Containers package apps; Kubernetes reconciles desired state.",
-      "Readiness gates traffic, liveness restarts, startup protects slow boots.",
-      "Rolling updates are bounded by maxSurge and maxUnavailable.",
-      "Size replicas from per-pod throughput plus headroom."
+      "A container normally shares the host kernel.",
+      "A container restart can happen without replacing the pod.",
+      "Readiness controls traffic. Liveness can trigger a restart. Startup protects initialisation.",
+      "Check the room a rollout needs on the actual nodes."
     ],
     "extraQuestions": [
       {
         "id": "t70-d1",
         "type": "multiple_choice",
         "concept": "probes",
-        "prompt": "A pod is still loading its cache and should not get traffic yet. Which probe handles this?",
+        "prompt": "A running pod has temporarily stopped serving results while it refreshes a local index. Which check can pause new Service traffic without killing the process?",
         "choices": [
           {
             "id": "a",
@@ -1140,9 +1137,9 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A failing readiness probe removes the pod from the Service’s endpoints, so it gets no traffic until the cache is warm, without restarting it. A liveness probe would restart it, possibly before it ever finishes loading; Kubernetes cannot guess when an app is ready, and the autoscaler changes the replica count, not routing."
+        "explanation": "Readiness controls whether the pod is an eligible destination for usual Service traffic. A fresh successful check can bring it back into rotation."
       }
     ],
-    "diagram": "Deployment (replicas: 14, image: v2) -> ReplicaSet -> pods\ncontroller loop: desired 14 vs actual 13 -> create 1\nrolling: +4 new (ready?) -> remove old -> repeat"
+    "diagram": "Worker starts → allow time to load\nStartup passes → begin regular checks\nReady → receive traffic\nRepeated liveness failures → restart"
   }
 }

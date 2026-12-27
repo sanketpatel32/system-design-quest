@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allTopics } from '../../content/catalog'
+import { fullCatalog as allTopics } from '../../test/topics'
 import { paragraphs } from './fun'
 
 describe('card paragraphs', () => {
@@ -21,7 +21,6 @@ describe('card paragraphs', () => {
   it('splits about a fifth of cards or more', () => {
     const all = allTopics.flatMap((t) => t.cards)
     const split = all.filter((c) => paragraphs(c.body).length === 2).length
-    console.log(`split ${split}/${all.length}`)
-    expect(split).toBeGreaterThan(0)
+    expect(split / all.length).toBeGreaterThanOrEqual(0.2)
   })
 })

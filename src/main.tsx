@@ -22,7 +22,7 @@ root.render(
 )
 
 async function start() {
-  const response = await fetch(new URL('./content/generated/topics.json', import.meta.url))
+  const response = await fetch(document.querySelector<HTMLLinkElement>('#lesson-index')!.href)
   if (!response.ok) throw new Error(`Lesson catalog returned HTTP ${response.status}`)
   initCatalog(await response.json())
   const { default: App } = await import('./App')

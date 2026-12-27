@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { sectionOfTopic, sectionPath } from '../content/sections'
 import { chapterForTopic, nextInCourse } from '../content/chapters'
 import { lessonTarget, suggestedOrder } from '../lib/fun/today'
-import { allTopics } from '../content/catalog'
+import type { Topic } from '../content/types'
 import { QuestionRenderer } from '../components/QuestionRenderer'
 import { HeartsHud } from '../components/ui/Hud'
 import { Mascot } from '../components/art/Mascot'
@@ -18,21 +18,27 @@ import { ShareResult } from '../components/ui/ShareResult'
 import { ComboChip } from '../components/ui/ComboChip'
 import { useGameStore, useStreak } from '../stores/gameStore'
 
-type Claim = { xpGained: number; newBadges: string[] } | null
-
-export function QuizPage() {
-  const { slug } = useParams()
-  return <QuizSession key={slug} slug={slug} />
+export function QuizPage({ topic }: { topic?: Topic }) {
+  if (!topic) return (
+    <div className="py-10 text-center">
+      <Mascot mood="sad" size={120} className="mx-auto" />
+      <h1 className="font-display text-3xl text-chalk mt-3">Quiz not found</h1>
+      <Link to="/find" className="btn-cta mt-5">Find another lesson</Link>
+    </div>
+  )
+  if (topic.kind === 'boss') return <Navigate replace to={`/boss/${topic.slug}`} />
+  return <Quiz key={topic.id} topic={topic} />
 }
 
-function QuizSession({ slug }: { slug?: string }) {
-  const topic = allTopics.find((t) => t.slug === slug)
-  const topicId = topic?.id
-  const attemptKey = topicId ? `topic-${topicId}` : ''
+function Quiz({ topic }: { topic: Topic }) {
+  const origin = useLocation().state?.fromLesson
+  const lesson = `/topic/${topic.slug}`
+  const topicId = topic.id
+  const attemptKey = `topic-${topicId}`
   const startQuizAttempt = useGameStore((s) => s.startQuizAttempt)
   const resetQuizAttempt = useGameStore((s) => s.resetQuizAttempt)
   const recordQuizAnswer = useGameStore((s) => s.recordQuizAnswer)
-  const finishQuizIfReady = useGameStore((s) => s.finishQuizIfReady)
+  const award = useGameStore((s) => s.lastQuizAward)
   const xp = useGameStore((s) => s.xp)
   const progress = useGameStore((s) => s.topicProgress)
   const lessonProgress = useGameStore((s) => s.lessonProgress)
@@ -45,10 +51,12 @@ function QuizSession({ slug }: { slug?: string }) {
 
   const [index, setIndex] = useState<number | null>(null)
   const [practice, setPractice] = useState(0)
-  const [claim, setClaim] = useState<Claim>(null)
+  const [priorAward] = useState(award)
+  const claim = award !== priorAward && award?.topicId === topic.id && attempt.completed ? award : null
   /** Order questions get a fresh scramble on every attempt (stable within the attempt) */
   const [attemptSeed, setAttemptSeed] = useState(() => Math.random().toString(36).slice(2))
-  const claimedRef = useRef(false)
+  const celebrated = useRef(false)
+  const resultTitle = useRef<HTMLHeadingElement>(null)
   const [skipLessonHint, setSkipLessonHint] = useState(false)
   const [heartsNudgeHidden, setHeartsNudgeHidden] = useState(false)
   /** Correct answers in a row this session, and the best run so far */
@@ -62,22 +70,6 @@ function QuizSession({ slug }: { slug?: string }) {
       touchTopic(topicId, 'quiz')
     }
   }, [topicId, startQuizAttempt])
-
-  // Save a pass automatically as soon as the result is reached (also after a reload)
-  const autoClaim = useRef<() => void>(() => {})
-  const readyToClaim = useRef(false)
-  useEffect(() => {
-    if (readyToClaim.current) autoClaim.current()
-  })
-
-  if (!topic)
-    return (
-      <div className="py-10 text-center">
-        <Mascot mood="sad" size={120} className="mx-auto" />
-        <h1 className="font-display text-3xl text-chalk mt-3">Quiz not found</h1>
-        <Link to="/" className="btn-cta mt-5">Back to the map</Link>
-      </div>
-    )
 
   const p = regionPalette(topic.region)
   const results = (attempt as { results?: Record<string, boolean> }).results ?? {}
@@ -108,16 +100,16 @@ function QuizSession({ slug }: { slug?: string }) {
   const resume = showResult && chapter && next ? lessonTarget({ lessonProgress, quizAttempts, topicProgress: progress }, next) : null
   const nextChapter = next && milestone ? chapterForTopic(next.id) : undefined
 
-  const claimProgress = () => {
-    if (claimedRef.current) return
-    claimedRef.current = true
-    const res = finishQuizIfReady(topic.id)
-    if (res.cleared) {
-      setClaim({ xpGained: res.xpGained, newBadges: res.newBadges })
-      fireConfetti(prefs.reducedMotion)
-      playCelebrationSound(prefs.soundEnabled, prefs.hasGestureForSound)
-    }
-  }
+  useLayoutEffect(() => {
+    if (showResult) resultTitle.current?.focus({ preventScroll: true })
+  }, [showResult])
+
+  useEffect(() => {
+    if (!showResult || !claim || celebrated.current) return
+    celebrated.current = true
+    fireConfetti(prefs.reducedMotion)
+    playCelebrationSound(prefs.soundEnabled, prefs.hasGestureForSound)
+  }, [showResult, claim, prefs])
 
   const retry = () => {
     window.scrollTo(0, 0)
@@ -125,14 +117,10 @@ function QuizSession({ slug }: { slug?: string }) {
     setHeartsNudgeHidden(false)
     setIndex(0)
     setPractice(0)
-    setClaim(null)
     setAttemptSeed(Math.random().toString(36).slice(2))
     setCombo(0)
     setBestCombo(0)
   }
-
-  readyToClaim.current = showResult && passed && !alreadyCleared && !claim
-  autoClaim.current = claimProgress
 
   const missed = topic.questions.filter((x) => x.id in results && !results[x.id])
   /** Next unanswered question after this one (wrapping round), or the result once every question is answered */
@@ -152,7 +140,8 @@ function QuizSession({ slug }: { slug?: string }) {
   return (
     <div className="mx-auto max-w-3xl pb-24">
       <header className="flex items-center gap-2 sm:gap-4">
-        <Link to={`/topic/${topic.slug}`} className="-ml-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quiz, back to the lesson">
+        <Link to={origin ? `${lesson}?step=${origin.step}` : lesson} state={origin?.entry}
+          className="-ml-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-dim hover:bg-paper-3" aria-label="Leave quiz, back to the lesson">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" /></svg>
         </Link>
         <QuizTitle className="min-w-0 flex-1 text-sm font-extrabold leading-tight [overflow-wrap:anywhere] sm:text-base" style={{ color: p.deep }}>{topic.title}</QuizTitle>
@@ -193,7 +182,7 @@ function QuizSession({ slug }: { slug?: string }) {
         passed ? (
           <section className="py-4 text-center" aria-labelledby="quiz-result" role="status">
             <Mascot mood="happy" size={150} className={`mx-auto ${claim ? 'byte-cheer' : 'anim-pop'}`} />
-            <h1 id="quiz-result" className="font-display mt-3 text-4xl text-[var(--color-hero-deep)]">
+            <h1 id="quiz-result" ref={resultTitle} tabIndex={-1} className="font-display mt-3 text-4xl text-[var(--color-hero-deep)]">
               {milestone ? next ? `Chapter ${chapter.number} complete!` : 'Course complete!' : claim || alreadyCleared ? 'Lesson complete!' : 'You passed!'}
             </h1>
             {chapter && !milestone && (
@@ -224,9 +213,10 @@ function QuizSession({ slug }: { slug?: string }) {
             </div>
             <div className="mt-6 space-y-3">
               <p className="text-[1.0625rem] font-bold text-chalk">
-                {claim?.xpGained ? `+${claim.xpGained} XP earned. ` : 'Progress saved. Practicing again won’t change your XP. '}
-                {!milestone && (next ? `Up next · ${next.title}` : 'Choose another topic on the map.')}
+                {claim?.xpGained ? `+${claim.xpGained} XP earned. ` : 'Progress saved. You can practise again for free. '}
+                {!milestone && (next ? `Up next · ${next.title}` : 'Choose another problem on the map.')}
               </p>
+              {next?.problem && !resume?.resumed && <p className="mx-auto max-w-md text-dim">{next.problem.prompt}</p>}
               {claim && claim.newBadges.length > 0 && (
                 <p className="inline-flex items-center gap-2 rounded-2xl bg-gold-wash px-4 py-2 font-extrabold text-gold-deep">
                   <IconBadge /> New badge: {claim.newBadges.map((b) => BADGE_LABELS[b as keyof typeof BADGE_LABELS] ?? b).join(', ')}
@@ -247,11 +237,10 @@ function QuizSession({ slug }: { slug?: string }) {
           <section className="space-y-5" aria-labelledby="quiz-result" role="status">
             <div className="flex flex-col items-center text-center">
               <Mascot mood="sad" size={130} />
-              <h1 id="quiz-result" className="font-display text-3xl text-chalk">
-                {correctCount}/{total} correct, you need {need}
+              <h1 id="quiz-result" ref={resultTitle} tabIndex={-1} className="font-display text-3xl text-chalk">
+                {correctCount}/{total} correct
               </h1>
-              <p className="mt-2 text-sm font-extrabold text-[var(--color-fault)]">Not cleared yet</p>
-              <p className="font-bold text-dim mt-1">You need {need} of {total} correct to pass. Try again now or revisit missed questions in Review tomorrow.</p>
+              <p className="font-bold text-dim mt-1">You need {need} to pass. Revisit a missed idea below or try the quiz again.</p>
             </div>
             {missed.length > 0 && (
               <div>
@@ -259,8 +248,11 @@ function QuizSession({ slug }: { slug?: string }) {
                 <ul className="space-y-3">
                   {missed.map((x) => (
                     <li key={x.id} className="panel p-4">
-                      <p className="font-extrabold text-chalk">{x.prompt}</p>
-                      <p className="text-dim mt-1">{x.explanation}</p>
+                      <details>
+                        <summary className="cursor-pointer font-extrabold text-chalk min-h-11">{x.prompt}</summary>
+                        <p className="text-dim mt-2">{x.explanation}</p>
+                        <button type="button" className="btn-text text-teal" onClick={() => { setIndex(topic.questions.indexOf(x)); setPractice(1); window.scrollTo(0, 0) }}>Practise this question</button>
+                      </details>
                     </li>
                   ))}
                 </ul>
@@ -268,7 +260,7 @@ function QuizSession({ slug }: { slug?: string }) {
             )}
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
               <button type="button" className="btn-cta min-w-[220px]" onClick={retry}>Retry quiz</button>
-              <Link to={`/topic/${topic.slug}`} className="btn-quiet min-w-[220px]">Review the lesson</Link>
+              <Link to={`${lesson}?step=fix`} state={origin?.entry} className="btn-quiet min-w-[220px]">Try the problem again</Link>
               {next && <Link to={`/topic/${next.slug}`} className="btn-quiet min-w-[220px]">Move on: {next.title}</Link>}
             </div>
           </section>
@@ -295,7 +287,7 @@ function QuizSession({ slug }: { slug?: string }) {
               // Stay on this question to read the feedback; the learner moves on with Continue
               setIndex(current)
               const run = r.correct ? combo + 1 : 0
-              setReaction(byteReaction(r.correct, run, `${q.id}-${attemptSeed}-${practice}`))
+              setReaction(practice === 0 ? byteReaction(run) : '')
               if (practice === 0) {
                 recordQuizAnswer(topic.id, q, answer)
                 setCombo(run)
@@ -305,7 +297,7 @@ function QuizSession({ slug }: { slug?: string }) {
             sheet={{
               hint: answeredCount === 0 && !alreadyCleared && !lessonViewed && !skipLessonHint && (
                 <span className="flex items-center gap-1 text-sm font-bold" data-testid="lesson-first">
-                  <Link to={`/topic/${topic.slug}`} className="btn-text text-teal">Read the lesson</Link>
+                  <Link to={origin ? lesson + '?step=explain' : lesson} state={origin?.entry} className="btn-text text-teal">Read the lesson</Link>
                   <button type="button" aria-label="Hide" className="grid size-11 shrink-0 place-items-center text-dim" onClick={() => setSkipLessonHint(true)}>
                     <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
                   </button>

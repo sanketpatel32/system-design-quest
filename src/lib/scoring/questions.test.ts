@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TradeoffQuestion } from '../../content/types'
-import { gradeMultipleChoice, gradeQuestion, gradeTradeoff } from './questions'
+import { closestSequence, gradeMultipleChoice, gradeQuestion, gradeTradeoff } from './questions'
+import { fullCatalog } from '../../test/topics'
 
 describe('gradeMultipleChoice', () => {
   it('accepts alternative correct sets', () => {
@@ -80,6 +81,19 @@ describe('gradeDragOrder alternatives', () => {
     expect(gradeQuestion(q, ['s1', 's2', 's3']).correct).toBe(true)
     expect(gradeQuestion(q, ['s2', 's1', 's3']).correct).toBe(true)
     expect(gradeQuestion(q, ['s3', 's1', 's2']).correct).toBe(false)
+  })
+  it('measures a mistake against the nearest accepted order', () => {
+    const attempt = ['s3', 's1', 's2']
+    expect(closestSequence(q, attempt)).toEqual({ sequence: q.alternativeOrders[0], misplaced: 2 })
+    expect(gradeQuestion(q, attempt).feedback).toContain('2 of 3')
+  })
+  it('keeps the reversed fallback of a valid shuffle unsolved', () => {
+    for (const lesson of fullCatalog) for (const task of lesson.questions) {
+      if (task.type !== 'drag_order') continue
+      for (const valid of [task.correctOrder, ...(task.alternativeOrders ?? [])]) {
+        expect(gradeQuestion(task, [...valid].reverse()).correct, task.id).toBe(false)
+      }
+    }
   })
 })
 

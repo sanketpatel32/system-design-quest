@@ -1,14 +1,19 @@
 import { allTopics } from '../../content/catalog'
+import { sets } from '../../content/sets'
 import { questName, type SectionId } from '../../content/sections'
 
 /** Tab titles: "Where to cache · System Design Quest", "Quiz: TLS handshake · Networking Quest", "Page not found · …" */
 export function pageTitle(pathname: string, section: SectionId | null | undefined): string {
   const quest = section ? questName(section) : 'Learning Quest'
   const [, kind, slug] = pathname.split('/')
-  const topic = slug ? allTopics.find((t) => t.slug === decodeURIComponent(slug)) : undefined
+  let decoded = slug
+  try { if (slug) decoded = decodeURIComponent(slug) } catch { /* A partial URL is a missing page. */ }
+  const topic = decoded ? allTopics.find((t) => t.slug === decoded) : undefined
   const fixed: Record<string, string> = { play: 'Quick play', revision: 'Review', 'cheat-sheet': 'Cheat sheet', interview: 'Interview practice', settings: 'Settings' }
   let page: string | null
   if (pathname === '/') return 'All sections · Learning Quest'
+  if (pathname === '/find') return 'Find a problem · Learning Quest'
+  if (kind === 'sets') return (sets.find(s => s.slug === slug)?.title ?? 'Three fixes') + ' · Learning Quest'
   if (kind === 's') page = null
   else if (kind && fixed[kind] && !slug) page = fixed[kind]!
   else if (kind === 'topic' && topic) page = topic.title

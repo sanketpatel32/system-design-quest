@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { allTopics } from '../content/catalog'
+import { allTopics, topicsById } from '../content/catalog'
 import { chaptersFor } from '../content/chapters'
 import { SECTIONS, isSectionId, sectionPath, sectionTopics, shortName } from '../content/sections'
-import { QuestionRenderer } from '../components/QuestionRenderer'
+import { RoundQuestion } from '../components/QuestionRenderer'
+import { loadLesson } from '../content/lessons'
 import { Mascot } from '../components/art/Mascot'
 import { ComboChip } from '../components/ui/ComboChip'
 import { ROUND_SIZE, bestRun, byteReaction, pickRound } from '../lib/fun/fun'
@@ -11,10 +12,10 @@ import { recordAnswer } from '../lib/fun/practice'
 import { suggestedOrder } from '../lib/fun/today'
 import { ShareResult } from '../components/ui/ShareResult'
 import { useGameStore } from '../stores/gameStore'
-import type { Topic } from '../content/types'
+import type { TopicSummary } from '../content/types'
 
 /** Warm-up pool: the opening lessons of every section, multiple choice only, so a first try is quick and fair */
-const warmupTopics = (): Topic[] =>
+const warmupTopics = (): TopicSummary[] =>
   SECTIONS.flatMap((x) => suggestedOrder(x.id).slice(0, 2))
     .map((t) => ({ ...t, questions: t.questions.filter((q) => q.type === 'multiple_choice') }))
 
@@ -59,6 +60,11 @@ export function PlayPage() {
     return n
   })()
   const item = round[Math.min(step, round.length - 1)]
+  const next = round[step + 1]
+  useEffect(() => {
+    // Warm one question ahead. A failure is retried and shown only when the question is opened.
+    if (next) void loadLesson(topicsById.get(next.topicId)!).catch(() => {})
+  }, [next])
 
   if (!item) return (
     <div className="py-10 text-center">
@@ -107,17 +113,16 @@ export function PlayPage() {
           <h1 id="play-result" className="font-display mt-3 text-4xl text-chalk">{correct}/{round.length} correct</h1>
           <p className="mt-1 text-lg font-bold text-dim">
             {bestRun(results) >= 2 ? `Best run: ${bestRun(results)} in a row. ` : ''}
-            {correct === round.length ? 'Flawless round.' : correct >= round.length / 2 ? 'Solid round.' : 'Every miss points at a lesson worth a look.'}
-            {results.some((r) => !r) ? ' Missed ones come back in Review tomorrow.' : ''}
+            {correct === round.length ? 'You got them all.' : 'Try the matching problems below or revisit missed questions in Review tomorrow.'}
           </p>
           {results.some((r) => !r) && (
             <div className="mx-auto mt-6 max-w-xl text-left">
-              <h2 className="font-display text-xl text-chalk mb-3">Worth a look</h2>
+              <h2 className="font-display text-xl text-chalk mb-3">Try a fix</h2>
               <ul className="space-y-2">
                 {round.map((x, i) => (results[i] ? null : (
                   <li key={x.question.id + i} className="panel flex flex-wrap items-center justify-between gap-2 p-3">
                     <span className="min-w-0 font-bold text-chalk">{x.topicTitle}</span>
-                    <Link to={`/topic/${x.topicSlug}`} className="tap-link font-extrabold text-teal hover:underline">Read the lesson</Link>
+                    <Link to={`/topic/${x.topicSlug}?step=fix`} className="tap-link font-extrabold text-teal hover:underline">{topicsById.get(x.topicId)?.problem.title ?? 'Open problem'}</Link>
                   </li>
                 )))}
               </ul>
@@ -142,11 +147,12 @@ export function PlayPage() {
         </section>
       ) : (
         <>
-          <p className="mb-2 text-sm font-extrabold text-dim">
+          <h1 className="mb-2 text-sm font-extrabold text-dim">
             {chapter ? `Chapter ${chapter.number} recap · ${chapter.title}` : warmup ? 'Warm-up' : 'Quick play'} · from <Link to={`/topic/${item.topicSlug}`} className="text-teal hover:underline">{item.topicTitle}</Link>
-          </p>
-          <QuestionRenderer
+          </h1>
+          <RoundQuestion
             key={`${item.question.id}-${step}-${seed}`}
+            topicId={item.topicId}
             scrambleSeed={seed}
             question={item.question}
             number={step + 1}
@@ -157,7 +163,7 @@ export function PlayPage() {
               reaction,
             }}
             onSubmit={(_, r) => {
-              setReaction(byteReaction(r.correct, r.correct ? combo + 1 : 0, `${item.question.id}-${seed}`))
+              setReaction(byteReaction(r.correct ? combo + 1 : 0))
               setResults((x) => [...x.slice(0, step), r.correct])
               recordAnswer(item.topicId, item.question.id, r.correct)
               markActive()

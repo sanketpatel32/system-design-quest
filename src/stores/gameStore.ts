@@ -1,7 +1,7 @@
 import { initialSrs, scheduleNext, type SrsRating } from '../lib/srs/scheduler'
 import { create } from 'zustand'
 import { topicsById } from '../content/catalog'
-import { badgeAfterStreak, badgesAfterTopicClear } from '../lib/progression/badges'
+import { badgeAfterMock, badgeAfterStreak, badgesAfterTopicClear } from '../lib/progression/badges'
 import { awardBossClearXp, awardTopicClearXp } from '../lib/progression/xp'
 import { computeUnlocksAfterClear, levelFromXp } from '../lib/progression/unlocks'
 import { INITIAL_HEARTS, computeQuizSummary } from '../lib/scoring/quiz'
@@ -15,6 +15,8 @@ import { recordAnswer, resetPractice } from '../lib/fun/practice'
 interface GameStore extends PersistedState {
   hydrated: boolean
   hydrate: () => Promise<void>
+  /** Only the open quiz shows its reward. This stays out of progress backups. */
+  lastQuizAward?: { topicId: number; xpGained: number; newBadges: string[] }
   recordQuizAnswer: (topicId: number, question: Question, answer: unknown) => void
   finishQuizIfReady: (topicId: number) => { cleared: boolean; xpGained: number; newBadges: string[] }
   startQuizAttempt: (topicId: number) => void
@@ -22,7 +24,7 @@ interface GameStore extends PersistedState {
   resetQuizAttempt: (topicId: number) => void
   getQuizAttempt: (topicId: number) => { hearts: number; answers: Record<string, unknown>; results: Record<string, boolean> }
   markBossSubmission: (bossId: number, score: number, breakdown: Record<string, number>) => void
-  saveBossDraft: (bossId: number, draft: PersistedState['bossProgress']['drafts'][number]) => void
+  saveBossDraft: (bossId: number, draft: Omit<PersistedState['bossProgress']['drafts'][number], 'updatedAt'>) => void
   recordActivity: () => void
   /** Quick play and review answers keep the streak alive too */
   markActive: () => void
@@ -51,7 +53,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   startQuizAttempt(topicId) {
     const key = attemptKey(topicId)
-    if (get().quizAttempts[key]) return
+    if (get().quizAttempts[key]) {
+      // Older sessions could stop after the last answer but before viewing the result.
+      get().finishQuizIfReady(topicId)
+      return
+    }
     set((s) => ({
       quizAttempts: {
         ...s.quizAttempts,
@@ -111,16 +117,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     })
     recordAnswer(topicId, question.id, grade.correct)
-    get().recordActivity()
-    void saveState(get())
+    // Save the pass with the final answer, even if the learner leaves the feedback open.
+    if (!get().finishQuizIfReady(topicId).cleared) get().markActive()
   },
 
   finishQuizIfReady(topicId) {
     const topic = topicsById.get(topicId)
-    if (!topic) return { cleared: false, xpGained: 0, newBadges: [] }
+    if (!topic || topic.kind === 'boss') return { cleared: false, xpGained: 0, newBadges: [] }
     const key = attemptKey(topicId)
     const attempt = get().quizAttempts[key]
-    if (!attempt) return { cleared: false, xpGained: 0, newBadges: [] }
+    if (!attempt || attempt.completed) return { cleared: false, xpGained: 0, newBadges: [] }
     const results = (attempt as { results?: Record<string, boolean> }).results ?? {}
     const summary = computeQuizSummary(topic.questions, results, attempt.hearts)
     if (!summary.passed) return { cleared: false, xpGained: 0, newBadges: [] }
@@ -148,6 +154,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set((s) => ({
       xp: s.xp + xpAward.xp,
+      lastQuizAward: xpAward.awarded ? { topicId, xpGained: xpAward.xp, newBadges } : undefined,
       badges: [...new Set([...s.badges, ...newBadges])],
       unlockedTopicIds: [...new Set([...s.unlockedTopicIds, ...unlocked])],
       topicProgress: {
@@ -165,16 +172,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
         [key]: { ...attempt, completed: true },
       },
     }))
-    get().recordActivity()
-    void saveState(get())
+    get().markActive()
     return { cleared: true, xpGained: xpAward.xp, newBadges }
   },
 
   markBossSubmission(bossId, score, breakdown) {
-    const prevBoss = get().bossProgress
-    const xpAward = awardBossClearXp(
-      prevBoss.submissions[bossId] ? get().topicProgress[bossId]?.firstClearXpAwarded ?? false : false,
-    )
+    const xpAward = awardBossClearXp(get().topicProgress[bossId]?.firstClearXpAwarded ?? false)
     const cleared = score >= 70
     const completed = new Set(
       Object.entries(get().topicProgress)
@@ -182,9 +185,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
         .map(([id]) => Number(id)),
     )
     if (cleared) completed.add(bossId)
-    const newBadges = badgesAfterTopicClear(bossId, completed, get().badges).filter(
+    const newBadges = cleared ? badgesAfterTopicClear(bossId, completed, get().badges).filter(
       (b) => !get().badges.includes(b),
-    )
+    ) : []
     const unlocked = cleared
       ? computeUnlocksAfterClear(bossId, get().unlockedTopicIds, completed)
       : get().unlockedTopicIds
@@ -205,7 +208,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       topicProgress: {
         ...s.topicProgress,
         [bossId]: {
-          completed: cleared,
+          completed: cleared || Boolean(s.topicProgress[bossId]?.completed),
           bestScorePercent: Math.max(s.topicProgress[bossId]?.bestScorePercent ?? 0, score),
           attempts: (s.topicProgress[bossId]?.attempts ?? 0) + 1,
           firstClearXpAwarded:
@@ -222,7 +225,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set((s) => ({
       bossProgress: {
         ...s.bossProgress,
-        drafts: { ...s.bossProgress.drafts, [bossId]: draft },
+        drafts: { ...s.bossProgress.drafts, [bossId]: { ...draft, updatedAt: new Date().toISOString() } },
       },
     }))
     void saveState(get())
@@ -268,10 +271,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   upsertInterview(session) {
+    const wasFinished = get().interviews.find(i => i.id === session.id)?.finished
+    const completed = session.finished && !wasFinished && (session.notes.trim() || session.draft?.nodes.length)
     set((s) => {
       const others = s.interviews.filter((i) => i.id !== session.id)
-      return { interviews: [...others, session] }
+      return {
+        interviews: [...others, session],
+        badges: completed ? badgeAfterMock(s.badges) : s.badges,
+      }
     })
+    if (completed) get().recordActivity()
     void saveState(get())
   },
 

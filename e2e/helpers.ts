@@ -42,4 +42,6 @@ export async function seed(page: Page, opts: { answeredTopic1?: boolean; extra?:
     { answeredTopic1: Boolean(opts.answeredTopic1), extra: opts.extra ?? {}, correctSrc: correctAnswer.toString() },
   )
   await page.reload()
+  // Hydration and the lazy map finish after the document load event.
+  await page.getByRole('heading', { level: 1, name: 'System Design Quest' }).waitFor()
 }

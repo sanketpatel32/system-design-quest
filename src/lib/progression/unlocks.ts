@@ -11,7 +11,7 @@ export type TopicStatus = 'available' | 'in_progress' | 'completed'
 /** Real prerequisites (or, for bosses, the lessons the brief builds on) that are not cleared yet. Advice, never a gate. */
 export function missingFundPrereqs(topicId: number, completed?: Set<number>): number[] {
   const t = topicsById.get(topicId)
-  const pre = t?.boss?.prerequisiteTopicIds ?? t?.prereqIds ?? []
+  const pre = t?.prereqIds ?? []
   return pre.filter((id) => !completed?.has(id))
 }
 
@@ -99,7 +99,7 @@ export function computeUnlocksAfterClear(
 }
 
 export function topicStatus(
-  topic: Topic,
+  topic: Pick<Topic, 'id'>,
   _unlocked: number[],
   completed: Set<number>,
   inProgress: boolean,

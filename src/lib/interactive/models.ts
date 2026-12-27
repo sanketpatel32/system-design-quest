@@ -45,6 +45,12 @@ export interface ModelRow {
   label: string
   value: string
   strong?: boolean
+  /** Plot one unrounded result against the slider. The reference shares its units. */
+  plot?: number
+  reference?: number
+  legend?: string
+  /** The slider or the chart already shows this row. */
+  repeated?: boolean
 }
 export interface ModelOutput {
   rows: ModelRow[]
@@ -53,8 +59,12 @@ export interface ModelOutput {
 }
 type Params = Record<string, number>
 
-export const fmt = (n: number, digits = 0) =>
-  n.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 })
+// Range plots evaluate a whole series. Share formatters across the samples.
+const formats = new Map<number, Intl.NumberFormat>()
+export function fmt(n: number, digits = 0) {
+  if (!formats.has(digits)) formats.set(digits, new Intl.NumberFormat('en-US', { maximumFractionDigits: digits }))
+  return formats.get(digits)!.format(n)
+}
 
 /** Format large rates with K/M so they read like the lessons (23K/s, 6.25M/s) */
 export function short(n: number) {
@@ -74,7 +84,7 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       return {
         rows: [
           { label: 'Average', value: `${short(avg)}/s` },
-          { label: `Peak at ${fmt(x, 1)}×`, value: `${short(peak)}/s`, strong: true },
+          { label: 'Requests at peak', value: `${short(peak)}/s`, strong: true, plot: peak, reference: p.capacity, legend: `Capacity ${short(p.capacity!)}/s` },
         ],
         verdict: peak <= p.capacity!
           ? { ok: true, text: `Fits the ${short(p.capacity!)}/s you provisioned` }
@@ -94,7 +104,7 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
         rows: [
           { label: 'Peak ÷ per-server capacity', value: `${base}` },
           { label: `With ${p.headroomPct}% headroom`, value: `${withHeadroom}` },
-          { label: `Plus ${p.spares} spare for failures`, value: `${total} servers`, strong: true },
+          { label: `Total with ${p.spares} spare`, value: `${total} servers`, strong: true, plot: total, reference: p.budget, legend: `Budget ${p.budget} servers` },
         ],
         verdict: total <= p.budget!
           ? { ok: true, text: `Within the budget of ${p.budget} servers` }
@@ -109,8 +119,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const ms = x * p.roundTrips!
       return {
         rows: [
-          { label: 'One round trip', value: `${fmt(x)} ms` },
-          { label: `${p.roundTrips} round trips before the first byte`, value: `${fmt(ms)} ms`, strong: true },
+          { label: 'One round trip', repeated: true, value: `${fmt(x)} ms` },
+          { label: `${p.roundTrips} round trips before the first byte`, value: `${fmt(ms)} ms`, strong: true, plot: ms, reference: p.budgetMs, legend: `Budget ${fmt(p.budgetMs!)} ms` },
         ],
         verdict: ms <= p.budgetMs!
           ? { ok: true, text: `Inside a ${fmt(p.budgetMs!)} ms budget` }
@@ -125,8 +135,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const worst = x + p.detectS!
       return {
         rows: [
-          { label: 'TTL', value: `${fmt(x)} s` },
-          { label: 'Detection + full TTL (worst case)', value: `${fmt(worst)} s`, strong: true },
+          { label: 'TTL', repeated: true, value: `${fmt(x)} s` },
+          { label: 'Detection + full TTL (worst case)', value: `${fmt(worst)} s`, strong: true, plot: worst, reference: p.budgetS, legend: `Target ${fmt(p.budgetS!)} s` },
         ],
         verdict: worst <= p.budgetS!
           ? { ok: true, text: `Failover completes within ${fmt(p.budgetS!)} s` }
@@ -138,15 +148,16 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
   'cache-hit': {
     params: ['reads', 'dbCapacity'],
     run: (x, p) => {
-      const db = p.reads! * (1 - x / 100)
+      // Subtract percentage points first. 20,000 × (1 - 0.85) would narrowly exceed 3,000.
+      const db = p.reads! * (100 - x) / 100
       return {
         rows: [
-          { label: 'Hit rate', value: `${fmt(x, 1)}%` },
-          { label: 'Reads reaching the database', value: `${fmt(Math.round(db))}/s`, strong: true },
+          { label: 'Hit rate', repeated: true, value: `${fmt(x, 1)}%` },
+          { label: 'Reads reaching the database', value: `${fmt(Math.round(db))}/s`, strong: true, plot: db, reference: p.dbCapacity, legend: `Database limit ${fmt(p.dbCapacity!)}/s` },
         ],
         verdict: db <= p.dbCapacity!
-          ? { ok: true, text: `The database (about ${fmt(p.dbCapacity!)}/s) keeps up` }
-          : { ok: false, text: `More than the database's ~${fmt(p.dbCapacity!)}/s` },
+          ? { ok: true, text: `Within capacity. ${fmt(p.dbCapacity! - db)} reads/s to spare.` }
+          : { ok: false, text: `${fmt(db - p.dbCapacity!)} reads/s over capacity. Raise the hit rate.` },
       }
     },
   },
@@ -154,15 +165,15 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
   'cdn-offload': {
     params: ['totalGbps', 'originGbps'],
     run: (x, p) => {
-      const origin = p.totalGbps! * (1 - x / 100)
+      const origin = p.totalGbps! * (100 - x) / 100
       return {
         rows: [
-          { label: 'Edge hit ratio', value: `${fmt(x, 1)}%` },
-          { label: 'Egress from your origin', value: `${fmt(origin, 1)} Gbps`, strong: true },
+          { label: 'Edge hit ratio', repeated: true, value: `${fmt(x, 1)}%` },
+          { label: 'Egress from your origin', value: `${fmt(origin, 1)} Gbps`, strong: true, plot: origin, reference: p.originGbps, legend: `Uplink ${fmt(p.originGbps!)} Gbps` },
         ],
         verdict: origin <= p.originGbps!
-          ? { ok: true, text: `Within the origin's ${fmt(p.originGbps!)} Gbps uplink` }
-          : { ok: false, text: `More than the origin's ${fmt(p.originGbps!)} Gbps uplink` },
+          ? { ok: true, text: `Within the origin’s ${fmt(p.originGbps!)} Gbps uplink` }
+          : { ok: false, text: `More than the origin’s ${fmt(p.originGbps!)} Gbps uplink` },
       }
     },
   },
@@ -175,7 +186,7 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
         rows: [
           { label: 'R + W', value: `${x} + ${p.w} = ${x + p.w!}` },
           { label: 'N', value: `${p.n}` },
-          { label: 'Replicas each read waits for', value: `${x}`, strong: true },
+          { label: 'Replicas each read waits for', value: `${x}`, strong: true, plot: x },
         ],
         verdict: ok
           ? { ok: true, text: 'Every read set overlaps every write set' }
@@ -188,8 +199,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
     params: [],
     run: (x) => ({
       rows: [
-        { label: 'Nodes before the new one joins', value: `${x}` },
-        { label: 'Hash ring: keys that move', value: `${fmt((1 / (x + 1)) * 100, 1)}%`, strong: true },
+        { label: 'Nodes before the new one joins', repeated: true, value: `${x}` },
+        { label: 'Hash ring: keys that move', value: `${fmt((1 / (x + 1)) * 100, 1)}%`, strong: true, plot: 100 / (x + 1) },
         { label: 'hash mod N: keys that move', value: `≈ ${fmt((x / (x + 1)) * 100, 1)}%` },
       ],
     }),
@@ -202,8 +213,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const downMin = (1 - a) * 365 * 24 * 60
       return {
         rows: [
-          { label: 'Replicas', value: `${x}` },
-          { label: 'Availability (independent failures)', value: `${fmt(a * 100, 4)}%`, strong: true },
+          { label: 'Replicas', repeated: true, value: `${x}` },
+          { label: 'Availability (independent failures)', value: `${fmt(a * 100, 4)}%`, strong: true, plot: a * 100, reference: p.targetPct, legend: `Target ${p.targetPct}%` },
           { label: 'Expected downtime per year', value: downMin >= 120 ? `${fmt(downMin / 60, 1)} h` : `${fmt(downMin, 1)} min` },
         ],
         verdict: a * 100 >= p.targetPct!
@@ -217,13 +228,13 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
     params: ['rate', 'seconds', 'burst'],
     run: (x, p) => ({
       rows: [
-        { label: 'Bucket capacity (burst)', value: `${x}` },
+        { label: 'Bucket capacity (burst)', repeated: true, value: `${x}` },
         { label: `Sustained rate`, value: `${p.rate}/s` },
-        { label: `Most requests in the first ${p.seconds} s`, value: `${x + p.rate! * p.seconds!}`, strong: true },
+        { label: `Most requests in the first ${p.seconds} s`, value: `${x + p.rate! * p.seconds!}`, strong: true, plot: x + p.rate! * p.seconds! },
       ],
       verdict: x >= p.burst!
-        ? { ok: true, text: `A burst of ${p.burst} at once gets through` }
-        : { ok: false, text: `A burst of ${p.burst} at once is partly rejected` },
+        ? { ok: true, text: `A full bucket can accept all ${p.burst} requests together.` }
+        : { ok: false, text: `Even a full bucket can only accept ${x} of ${p.burst} requests at once.` },
     }),
   },
   // Lesson 53: retries multiply across layers
@@ -233,8 +244,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const calls = Math.pow(p.attempts!, x)
       return {
         rows: [
-          { label: 'Layers that retry', value: `${x}` },
-          { label: `Worst-case calls to the bottom service`, value: `${fmt(calls)}`, strong: true },
+          { label: 'Layers that retry', repeated: true, value: `${x}` },
+          { label: `Worst-case calls to the bottom service`, value: `${fmt(calls)}`, strong: true, plot: calls, reference: p.limit, legend: `Limit ${p.limit} calls` },
         ],
         verdict: calls <= p.limit!
           ? { ok: true, text: `At most ${p.limit} calls per user request` }
@@ -247,8 +258,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
     params: [],
     run: (x) => ({
       rows: [
-        { label: 'Failures to survive', value: `${x}` },
-        { label: 'Nodes needed', value: `${2 * x + 1}`, strong: true },
+        { label: 'Failures to survive', repeated: true, value: `${x}` },
+        { label: 'Nodes needed', value: `${2 * x + 1}`, strong: true, plot: 2 * x + 1 },
         { label: 'Acks needed per write (majority)', value: `${x + 1}` },
       ],
     }),
@@ -260,8 +271,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const n = Math.pow(10, x)
       return {
         rows: [
-          { label: 'Cluster size', value: fmt(n) },
-          { label: 'Rounds until everyone knows (≈ log₂ N)', value: `${Math.ceil(Math.log2(n))}`, strong: true },
+          { label: 'Cluster size', repeated: true, value: fmt(n) },
+          { label: 'Rounds until everyone knows (≈ log₂ N)', value: `${Math.ceil(Math.log2(n))}`, strong: true, plot: Math.ceil(Math.log2(n)) },
         ],
       }
     },
@@ -274,13 +285,13 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const backlog = Math.max(0, (p.arrivalsPerMin! - drain) * p.minutes!)
       return {
         rows: [
-          { label: 'Workers', value: `${x}` },
+          { label: 'Workers', repeated: true, value: `${x}` },
           { label: 'Processed per minute', value: fmt(drain) },
-          { label: `Backlog after ${p.minutes} min`, value: `${fmt(backlog)} jobs`, strong: true },
+          { label: `Backlog after ${p.minutes} min`, value: `${fmt(backlog)} jobs`, strong: true, plot: backlog },
         ],
         verdict: backlog === 0
           ? { ok: true, text: 'Workers keep up with the spike' }
-          : { ok: false, text: 'Jobs pile up; latency grows every minute' },
+          : { ok: false, text: 'The queue grows every minute. New jobs wait longer.' },
       }
     },
   },
@@ -293,8 +304,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const levels = Math.max(1, Math.ceil(Math.log(rows) / Math.log(p.fanout!) - 1e-9))
       return {
         rows: [
-          { label: 'Rows', value: fmt(rows) },
-          { label: `Levels with fan-out ${p.fanout}`, value: `${levels}`, strong: true },
+          { label: 'Rows', repeated: true, value: fmt(rows) },
+          { label: `Levels with fan-out ${p.fanout}`, value: `${levels}`, strong: true, plot: levels },
           { label: 'Full scan instead', value: `${fmt(rows)} rows` },
         ],
       }
@@ -310,11 +321,12 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
         rows: [
           { label: `Waiting on ${p.roundTrips} round trips`, value: `${fmt(latency)} ms` },
           { label: `Sending ${fmt(x, 2)} MB at ${p.mbps} Mbit/s`, value: `${fmt(transfer)} ms` },
-          { label: 'Total', value: `${fmt(latency + transfer)} ms`, strong: true },
+          { label: 'Total', value: `${fmt(latency + transfer)} ms`, strong: true, plot: latency + transfer },
         ],
-        verdict: latency >= transfer
-          ? { ok: true, neutral: true, text: 'Latency-bound: fewer round trips help more than a faster link' }
-          : { ok: true, neutral: true, text: 'Bandwidth-bound: a faster link or a smaller payload helps more' },
+        verdict: { ok: true, neutral: true, text: Math.abs(latency - transfer) < 0.01
+          ? 'An even split. The round trips and the transfer take the same time.'
+          : latency > transfer ? 'Most of this wait comes from round trips. Look for requests you can overlap.' :
+            'Transferring the bytes takes longer. Try reducing the file size.' },
       }
     },
   },
@@ -327,9 +339,9 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const usable = x >= 31 ? total : total - 2
       return {
         rows: [
-          { label: 'Prefix', value: `/${x}` },
+          { label: 'Prefix', repeated: true, value: `/${x}` },
           { label: 'Addresses in the block', value: fmt(total) },
-          { label: 'Usable host addresses', value: fmt(usable), strong: true },
+          { label: 'Usable host addresses', value: fmt(usable), strong: true, plot: usable, reference: p.need, legend: `Need ${fmt(p.need!)} hosts` },
         ],
         verdict: usable >= p.need!
           ? { ok: true, text: `Room for the ${fmt(p.need!)} hosts you need` }
@@ -344,13 +356,13 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const busy = (p.qps! * x) / 1000
       return {
         rows: [
-          { label: 'Query time', value: `${fmt(x)} ms` },
-          { label: 'Connections busy on average', value: fmt(busy, 1), strong: true },
-          { label: 'Pool size', value: fmt(p.pool!) },
+          { label: 'Connection hold time', repeated: true, value: `${fmt(x)} ms` },
+          { label: 'Average connections needed', value: fmt(busy, 1), strong: true, plot: busy, reference: p.pool, legend: `Pool of ${fmt(p.pool!)}` },
+          { label: 'Pool size', repeated: true, value: fmt(p.pool!) },
         ],
         verdict: busy < p.pool!
-          ? { ok: true, text: 'The pool keeps up on average (bursts still queue briefly)' }
-          : { ok: false, text: 'Requests queue for a connection; latency climbs' },
+          ? { ok: true, text: 'Average demand fits. A burst can still cause a wait.' }
+          : { ok: false, text: busy === p.pool ? 'No spare slots at the average rate.' : 'Demand exceeds the pool. Requests have to wait or fail.' },
       }
     },
   },
@@ -362,8 +374,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const batched = 2 * p.rttMs!
       return {
         rows: [
-          { label: 'Rows on the page', value: fmt(x) },
-          { label: `N + 1 queries (${fmt(x + 1)} round trips)`, value: `${fmt(naive, 1)} ms`, strong: true },
+          { label: 'Rows on the page', repeated: true, value: fmt(x) },
+          { label: `N + 1 queries (${fmt(x + 1)} round trips)`, value: `${fmt(naive, 1)} ms`, strong: true, plot: naive, reference: 100, legend: `Budget 100 ms` },
           { label: 'Two queries (list, then all children at once)', value: `${fmt(batched, 1)} ms` },
         ],
         verdict: naive <= 100
@@ -380,8 +392,8 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const bdpKiB = (p.linkMbps! * 1e6 * (p.rttMs! / 1000)) / 8 / 1024
       return {
         rows: [
-          { label: 'Window', value: `${fmt(x)} KiB` },
-          { label: `Max throughput at ${p.rttMs} ms RTT`, value: `${fmt(Math.min(mbps, p.linkMbps!), 1)} Mbit/s`, strong: true },
+          { label: 'Window', repeated: true, value: `${fmt(x)} KiB` },
+          { label: `Max throughput at ${p.rttMs} ms RTT`, value: `${fmt(Math.min(mbps, p.linkMbps!), 1)} Mbit/s`, strong: true, plot: Math.min(mbps, p.linkMbps!), reference: p.linkMbps, legend: `Link ${fmt(p.linkMbps!)} Mbit/s` },
           { label: 'Window needed to fill the link (bandwidth × delay)', value: `${fmt(bdpKiB)} KiB` },
         ],
         verdict: mbps >= p.linkMbps!
@@ -397,13 +409,13 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const frame = 1000 / x
       return {
         rows: [
-          { label: 'Refresh rate', value: `${fmt(x)} Hz` },
-          { label: 'Time per frame', value: `${fmt(frame, 1)} ms`, strong: true },
-          { label: 'Your work per frame', value: `${fmt(p.workMs!, 1)} ms` },
+          { label: 'Refresh rate', repeated: true, value: `${fmt(x)} Hz` },
+          { label: 'Time per frame', value: `${fmt(frame, 1)} ms`, strong: true, plot: frame, reference: p.workMs, legend: `Work ${fmt(p.workMs!, 1)} ms` },
+          { label: 'Your work per frame', repeated: true, value: `${fmt(p.workMs!, 1)} ms` },
         ],
         verdict: p.workMs! <= frame
           ? { ok: true, text: 'Fits in the frame' }
-          : { ok: false, text: 'Overruns the frame: expect dropped frames' },
+          : { ok: false, text: 'The update takes longer than one frame.' },
       }
     },
   },
@@ -414,13 +426,14 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const busy = (p.rps! * x) / 1000
       return {
         rows: [
-          { label: 'Time a request holds its thread', value: `${fmt(x)} ms` },
-          { label: 'Threads busy on average', value: fmt(busy, 1), strong: true },
-          { label: 'Threads in the pool', value: fmt(p.threads!) },
+          { label: 'Time a request holds its thread', repeated: true, value: `${fmt(x)} ms` },
+          { label: 'Threads needed on average', value: fmt(busy, 1), strong: true, plot: busy, reference: p.threads, legend: `Pool of ${fmt(p.threads!)}` },
+          { label: 'Threads in the pool', repeated: true, value: fmt(p.threads!) },
         ],
         verdict: busy < p.threads!
           ? { ok: true, text: 'The pool keeps up on average' }
-          : { ok: false, text: 'Every thread is busy: new requests queue and latency climbs' },
+          : { ok: false, text: busy === p.threads ? 'At capacity. A small delay can start a queue.' :
+            'Demand exceeds the pool. Requests must wait or be turned away.' },
       }
     },
   },
@@ -433,9 +446,9 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       for (let n = 1; n <= x; n++) total += delay(n)
       return {
         rows: [
-          { label: 'Retries so far', value: `${x}` },
+          { label: 'Retries so far', repeated: true, value: `${x}` },
           { label: `Wait before retry ${x} (max, before jitter)`, value: `${fmt(delay(x))} ms`, strong: true },
-          { label: 'Total waiting across all retries', value: `${fmt(total)} ms` },
+          { label: 'Total waiting across all retries', value: `${fmt(total)} ms`, plot: total, reference: p.budgetMs ?? 10_000, legend: `Deadline ${fmt(p.budgetMs ?? 10_000)} ms` },
         ],
         verdict: total <= (p.budgetMs ?? 10_000)
           ? { ok: true, text: `Total wait fits the caller’s ${fmt((p.budgetMs ?? 10_000) / 1000, 1)} s deadline` }
@@ -448,40 +461,43 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
     params: ['switchUs', 'runnable'],
     run: (x, p) => {
       const overhead = (p.switchUs! / (x * 1000 + p.switchUs!)) * 100
-      const wait = (p.runnable! - 1) * x
+      // From the end of this slice to the next start, include switching out and back.
+      const wait = (p.runnable! - 1) * x + p.runnable! * p.switchUs! / 1000
       return {
         rows: [
-          { label: 'Time slice', value: `${fmt(x)} ms` },
-          { label: 'Context switches per second per core', value: fmt(1000 / x) },
-          { label: 'CPU time spent switching', value: `${fmt(overhead, 2)}%`, strong: true },
-          { label: `Longest wait to run again (${fmt(p.runnable!)} runnable threads)`, value: `${fmt(wait)} ms`, strong: true },
+          { label: 'Time slice', repeated: true, value: `${fmt(x, 2)} ms` },
+          { label: 'Switches per second on this CPU', value: fmt(1000 / (x + p.switchUs! / 1000)) },
+          { label: 'CPU time spent switching', value: `${fmt(overhead, 2)}%`, strong: true, plot: overhead, reference: 1, legend: `Limit 1%` },
+          { label: `Wait for the next turn (${fmt(p.runnable!)} ready threads)`, value: `${fmt(wait, 3)} ms`, strong: true },
         ],
         verdict: overhead <= 1 && wait <= 100
-          ? { ok: true, text: 'Low overhead and responsive' }
+          ? { ok: true, text: 'Both limits met' }
           : overhead > 1
-            ? { ok: false, text: 'Slices this short spend over 1% of the CPU just switching' }
-            : { ok: false, text: 'Slices this long make waiting threads stall for over 100 ms' },
+            ? { ok: false, text: 'Switching takes over 1% of CPU time. Try a longer slice.' }
+            : { ok: false, text: 'The next turn takes over 100 ms. Try a shorter slice.' },
       }
     },
   },
-  // Fundamentals · Security: a work factor of c means 2^c iterations, so each +1 doubles the cost for both the server and an attacker
+  // An existing sign-in service measured CPU time at cost 10. Estimate how many cores to reserve.
   'hash-cost': {
-    params: ['msAt10', 'attackerPerSecAt10'],
+    params: ['msAt10', 'logins', 'cores'],
     run: (x, p) => {
       const ms = p.msAt10! * Math.pow(2, x - 10)
-      const guesses = p.attackerPerSecAt10! / Math.pow(2, x - 10)
+      const demand = p.logins! * ms / 1000
+      const nextFits = 2 * demand <= p.cores!
       return {
         rows: [
-          { label: 'Work factor', value: `${x} (2^${x} iterations)` },
-          { label: 'One hash on your server', value: `${fmt(ms, ms < 10 ? 1 : 0)} ms`, strong: true },
-          { label: 'Logins one core can check per second', value: fmt(1000 / ms, 1) },
-          { label: 'Attacker guesses per second (their rig)', value: short(guesses), strong: true },
+          { label: 'Work factor', value: String(x), repeated: true },
+          { label: 'CPU time per check', value: `${fmt(ms, 1)} ms` },
+          { label: 'Peak sign-ins per second', value: fmt(p.logins!) },
+          { label: 'CPU needed at peak', value: `${fmt(demand, 2)} cores`, strong: true,
+            plot: demand, reference: p.cores, legend: `Budget · ${fmt(p.cores!)} cores` },
         ],
-        verdict: ms > 1000
-          ? { ok: false, text: 'Over a second per login: users wait and login floods can exhaust your CPU' }
-          : x < 10
-            ? { ok: false, text: 'Below the minimum work factor of 10 that OWASP gives for bcrypt' }
-            : { ok: true, text: 'Slow for attackers, still affordable per login' },
+        verdict: demand > p.cores!
+          ? { ok: false, text: `${fmt(demand - p.cores!, 2)} cores over budget. Sign-ins could queue at peak.` }
+          : nextFits
+            ? { ok: false, neutral: true, text: 'Within budget. Try the next cost setting.' }
+            : { ok: true, text: 'Highest cost that fits this CPU budget. Check response times under load too.' },
       }
     },
   },
@@ -496,12 +512,12 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
         rows: [
           { label: 'Traffic on the new version', value: `${fmt(x)}% = ${short(canary)} requests/min` },
           { label: 'Failed requests per minute if the build is bad', value: fmt(failPerMin, 1) },
-          { label: 'Minutes until the alarm fires', value: fmt(minutes, 1), strong: true },
-          { label: 'Failed requests before the alarm', value: fmt(p.alarmFailures!), strong: true },
+          { label: 'Expected minutes to the alarm', value: fmt(minutes, 1), strong: true, plot: minutes, reference: 10, legend: `Target 10 min` },
+          { label: 'Failed requests to trigger the alarm', value: fmt(p.alarmFailures!), strong: true },
         ],
         verdict: minutes <= 10
-          ? { ok: true, text: 'A bad build is caught within 10 minutes' }
-          : { ok: false, text: 'Too little traffic to detect a bad build within 10 minutes' },
+          ? { ok: true, text: 'The expected warning time is within ten minutes.' }
+          : { ok: false, text: 'At this rate the warning takes longer than ten minutes on average.' },
       }
     },
   },
@@ -513,13 +529,13 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const oneFr = free / p.frTotal!
       return {
         rows: [
-          { label: 'Container width', value: `${fmt(x)} px` },
-          { label: 'Left for fr tracks (width - fixed - gaps)', value: `${fmt(Math.max(free, 0))} px` },
-          { label: 'One fr', value: `${fmt(Math.max(oneFr, 0), 1)} px`, strong: true },
+          { label: 'Container width', repeated: true, value: `${fmt(x)} px` },
+          { label: 'Left for B and C', value: `${fmt(Math.max(free, 0))} px` },
+          { label: '1fr', value: `${fmt(Math.max(oneFr, 0), 1)} px`, strong: true, plot: Math.max(oneFr, 0), reference: 120, legend: 'Minimum 120 px' },
         ],
         verdict: oneFr >= 120
-          ? { ok: true, text: 'Each fr column is at least 120 px wide' }
-          : { ok: false, text: 'fr columns are narrower than 120 px: switch to a single-column layout here' },
+          ? { ok: true, text: 'The middle column has at least 120 px.' }
+          : { ok: false, text: 'The middle column is under 120 px. Try widening the container.' },
       }
     },
   },
@@ -530,13 +546,13 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const heap = p.baseMb! + p.leakMb! * x
       return {
         rows: [
-          { label: 'Route changes in this session', value: fmt(x) },
+          { label: 'Route changes in this session', repeated: true, value: fmt(x) },
           { label: 'Leaked so far', value: `${fmt(p.leakMb! * x, 1)} MB` },
-          { label: 'Heap in use', value: `${fmt(heap, 1)} MB`, strong: true },
+          { label: 'Heap in use', value: `${fmt(heap, 1)} MB`, strong: true, plot: heap, reference: p.budgetMb, legend: `Budget ${p.budgetMb} MB` },
         ],
         verdict: heap <= p.budgetMb!
           ? { ok: true, text: `Within the ${p.budgetMb} MB budget` }
-          : { ok: false, text: `Over the ${p.budgetMb} MB budget: on low-memory devices the tab may be discarded` },
+          : { ok: false, text: `${fmt(heap - p.budgetMb!, 1)} MB over this example’s budget. Check what keeps each closed view in memory.` },
       }
     },
   },
@@ -548,14 +564,14 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const produced = skipped + p.pageSize!
       return {
         rows: [
-          { label: 'Page', value: fmt(x) },
+          { label: 'Page', repeated: true, value: fmt(x) },
           { label: 'Rows skipped (OFFSET)', value: fmt(skipped) },
-          { label: 'Rows produced to return one page', value: fmt(produced), strong: true },
+          { label: 'Rows produced to return one page', value: fmt(produced), strong: true, plot: produced, reference: 1000, legend: 'Target 1,000 rows' },
           { label: 'Rows read by a keyset cursor', value: `about ${fmt(p.pageSize!)}` },
         ],
         verdict: produced <= 1000
-          ? { ok: true, text: `Shallow page: ${fmt(produced / p.pageSize!)}× a cursor's rows, but a small absolute cost (${fmt(produced)} rows)` }
-          : { ok: false, text: `Offset does ${fmt(produced / p.pageSize!)}× the work of a cursor here` },
+          ? { ok: true, text: `The offset query handles ${fmt(produced)} rows, within the 1,000-row target.` }
+          : { ok: false, text: `Past 1,000 rows. The offset query handles ${fmt(produced / p.pageSize!)} times as many rows as the cursor here.` },
       }
     },
   },
@@ -566,9 +582,9 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const worst = x * p.calls!
       return {
         rows: [
-          { label: 'Timeout per call', value: `${fmt(x)} ms` },
-          { label: `Worst case for ${p.calls} calls in a row`, value: `${fmt(worst)} ms`, strong: true },
-          { label: 'Request deadline', value: `${fmt(p.deadlineMs!)} ms` },
+          { label: 'Timeout per call', repeated: true, value: `${fmt(x)} ms` },
+          { label: `Worst case for ${p.calls} calls in a row`, value: `${fmt(worst)} ms`, strong: true, plot: worst, reference: p.deadlineMs, legend: `Deadline ${fmt(p.deadlineMs!)} ms` },
+          { label: 'Request deadline', repeated: true, value: `${fmt(p.deadlineMs!)} ms` },
         ],
         verdict: worst <= p.deadlineMs!
           ? { ok: true, text: 'Even if every call times out, the chain ends within the deadline' }
@@ -595,19 +611,20 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
         { what: 'a year of data', n: Math.max(1, Math.ceil(tbYear / p.diskTbPerNode!)) },
         { what: 'the hot set in cache', n: nodes },
       ]
-      const top = need.reduce((a, b) => (b.n > a.n ? b : a))
+      const largest = Math.max(...need.map(item => item.n))
+      const leaders = need.filter(item => item.n === largest).map(item => item.what)
       const nodeWord = (n: number) => `${n} node${n === 1 ? '' : 's'}`
       return {
         rows: [
-          { label: 'Peak reads', value: `${short(peakReads)}/s · ${nodeWord(need[0]!.n)} uncached`, strong: true },
+          { label: 'Peak reads', value: `${short(peakReads)}/s · ${nodeWord(need[0]!.n)} uncached`, strong: true, plot: peakReads },
           { label: 'Peak writes', value: `${short(peakWrites)}/s · ${nodeWord(need[1]!.n)}` },
           { label: 'New data per day', value: `${fmt(gbPerDay, 1)} GB` },
           { label: 'New data per year', value: `${fmt(tbYear, 1)} TB · ${nodeWord(need[2]!.n)}` },
           { label: `Hot set (last ${p.hotDays} days)`, value: `${fmt(hotGb)} GB · ${nodes} cache node${nodes === 1 ? '' : 's'}`, strong: true },
         ],
-        verdict: top.n > 10
-          ? { ok: false, text: `${top.what[0]!.toUpperCase()}${top.what.slice(1)} need ${top.n} machines: partition it, or shorten the hot window` }
-          : { ok: true, neutral: true, text: `Most machines go to ${top.what} (${nodeWord(top.n)}); a small cluster covers it` },
+        verdict: { ok: true, neutral: true, text: largest === 1
+          ? 'Each resource fits on one node when tested separately. Try doubling the audience.'
+          : `The largest estimate is ${nodeWord(largest)} for ${new Intl.ListFormat('en-GB').format(leaders)}. Check how much spare capacity you need.` },
       }
     },
   },
@@ -618,19 +635,23 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const extra = Math.max(0, x - p.capacity!)
       const queue = extra * p.seconds!
       const waitS = queue / p.capacity!
-      const useful = waitS <= p.timeoutS! ? Math.min(x, p.capacity!) : 0
+      // Steady arrivals, FIFO, no abandonment on timeout. At t we finish the work that
+      // arrived at capacity × t / arrivals. A new arrival joins the back of the queue.
+      const finishingAge = x > p.capacity! ? queue / x : 0
+      const useful = finishingAge <= p.timeoutS! ? Math.min(x, p.capacity!) : 0
       return {
         rows: [
           { label: `Queue after ${p.seconds} s, no shedding`, value: fmt(queue) },
-          { label: `Wait for a new request after ${p.seconds} s, no shedding`, value: `${fmt(waitS, 1)} s`, strong: true },
+          { label: `Wait for a new request after ${p.seconds} s, no shedding`, value: `${fmt(waitS, 1)} s`, strong: true, plot: waitS, reference: p.timeoutS, legend: `Timeout ${p.timeoutS} s` },
           { label: `Useful answers/s after ${p.seconds} s, no shedding`, value: `${fmt(useful)}/s` },
           { label: 'Useful answers/s, shedding the excess', value: `${fmt(Math.min(x, p.capacity!))}/s`, strong: true },
         ],
         verdict: extra === 0
-          ? { ok: true, text: 'Under capacity: nothing queues, nothing needs shedding' }
+          ? { ok: true, text: x === p.capacity ? 'At capacity with no room for a burst.' : 'The server keeps up without turning requests away.' }
           : waitS <= p.timeoutS!
-            ? { ok: false, text: `The queue grows by ${fmt(extra)} every second; without shedding, waits pass the ${p.timeoutS} s timeout after about ${fmt((p.timeoutS! * p.capacity!) / extra)} s` }
-            : { ok: false, text: `Requests wait longer than the ${p.timeoutS} s timeout, so the server works on answers nobody reads` },
+            ? { ok: false, text: `The queue grows by ${fmt(extra)} each second. New arrivals wait past the ${p.timeoutS} s timeout after about ${fmt((p.timeoutS! * p.capacity!) / extra)} s.` }
+            : { ok: false, text: useful ? 'New arrivals face a timeout. Earlier work is still finishing in time.' :
+              'New arrivals wait too long. Even the requests finishing now have missed their deadlines.' },
       }
     },
   },
@@ -644,13 +665,13 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const virt = windowRows * p.nodesPerRow!
       return {
         rows: [
-          { label: 'Elements, render every row', value: fmt(all), strong: true },
+          { label: 'All rows · elements', value: fmt(all), strong: true, plot: all, reference: p.domBudget, legend: `Example budget ${fmt(p.domBudget!)}` },
           { label: `Rows on screen + ${p.overscan} above and below`, value: fmt(windowRows) },
-          { label: 'Elements, virtualized', value: fmt(virt), strong: true },
+          { label: 'Window only · elements', value: fmt(virt), strong: true },
         ],
         verdict: all <= p.domBudget!
-          ? { ok: true, text: `Rendering every row stays within about ${fmt(p.domBudget!)} elements` }
-          : { ok: false, text: `Rendering every row creates ${fmt(all)} elements, past the ${fmt(p.domBudget!)} that Lighthouse flags as excessive; virtualizing keeps ${fmt(virt)}` },
+          ? { ok: true, text: `All the rows fit the example budget of ${fmt(p.domBudget!)} elements.` }
+          : { ok: false, text: `Rendering all rows uses ${fmt(all - p.domBudget!)} extra elements over budget. The window needs ${fmt(virt)}.` },
       }
     },
   },
@@ -661,32 +682,34 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       const interleaved = x * p.layoutMs!
       return {
         rows: [
-          { label: 'Forced layouts, read-write-read-write', value: fmt(x) },
-          { label: 'Layout time, interleaved', value: `${fmt(interleaved, 2)} ms`, strong: true },
-          { label: 'Forced layouts, all reads then all writes', value: '1' },
-          { label: 'Layout time, batched', value: `${fmt(p.layoutMs!, 2)} ms`, strong: true },
+          { label: 'Layout passes · write and measure each card', value: fmt(x) },
+          { label: 'Alternating writes and reads', value: `${fmt(interleaved, 2)} ms`, strong: true, plot: interleaved, reference: p.frameMs, legend: `Frame ${fmt(p.frameMs!, 1)} ms` },
+          { label: 'Layout passes · update all widths together', value: '1' },
+          { label: 'One layout in this model', value: `${fmt(p.layoutMs!, 2)} ms`, strong: true },
         ],
         verdict: interleaved <= p.frameMs!
-          ? { ok: true, text: `Interleaved still fits a ${fmt(p.frameMs!, 1)} ms frame, but the cost grows with every item` }
-          : { ok: false, text: `Interleaving blows the ${fmt(p.frameMs!, 1)} ms frame budget; batching reads before writes needs one layout` },
+          ? { ok: true, text: `The layouts alone fit in ${fmt(p.frameMs!, 1)} ms. Leave room for drawing and other work.` }
+          : { ok: false, text: `These layouts exceed the ${fmt(p.frameMs!, 1)} ms frame budget. Try grouping the width changes before measuring.` },
       }
     },
   },
   // Long tasks and input delay: x = length of one main-thread task in ms
   'long-task': {
-    params: ['chunkMs', 'goodInpMs'],
+    params: ['chunkMs', 'goodInpMs', 'handlerPaintMs'],
     run: (x, p) => {
       const chunks = Math.ceil(x / p.chunkMs!)
+      const rest = p.handlerPaintMs!
+      const total = x + rest
       return {
         rows: [
-          { label: 'Worst wait for a tap, one task', value: `${fmt(x)} ms`, strong: true },
-          { label: `Split into ${p.chunkMs} ms pieces`, value: `${fmt(chunks)} pieces` },
-          { label: 'Worst wait for a tap, split', value: `${fmt(Math.min(x, p.chunkMs!))} ms`, strong: true },
-          { label: 'Worst wait for a tap, in a worker', value: 'about 0 ms', strong: true },
+          { label: 'Tap to paint · single task', value: `${fmt(total)} ms`, strong: true, plot: total, reference: p.goodInpMs, legend: `Target ${p.goodInpMs} ms` },
+          { label: `Pieces of up to ${p.chunkMs} ms`, value: fmt(chunks) },
+          { label: 'Tap to paint · yield after one piece', value: `${fmt(Math.min(x, p.chunkMs!) + rest)} ms`, strong: true },
+          { label: 'Tap to paint · filter in a worker', value: `${fmt(rest)} ms`, strong: true },
         ],
-        verdict: x <= p.goodInpMs!
-          ? { ok: true, text: `Input delay alone stays under the ${p.goodInpMs} ms "good" INP threshold; handler and paint time add to it` }
-          : { ok: false, text: `A tap at the start waits ${fmt(x)} ms before any handler runs, past the ${p.goodInpMs} ms "good" INP threshold on its own` },
+        verdict: total <= p.goodInpMs!
+          ? { ok: true, text: `This tap fits the target including ${rest} ms for the handler and paint.` }
+          : { ok: false, text: `The handler and paint add ${rest} ms to the wait. One continuous task puts this tap ${fmt(total - p.goodInpMs!)} ms over target.` },
       }
     },
   },
@@ -702,13 +725,15 @@ export const MODELS: Record<ModelId, { params: string[]; run: (x: number, p: Par
       return {
         rows: [
           { label: `Run time on ${fmt(x)} core${x === 1 ? '' : 's'}`, value: `${fmt(time, 1)} s`, strong: true },
-          { label: 'Speedup over one core', value: `${fmt(speedup, 1)}×`, strong: true },
-          { label: 'Ceiling with unlimited cores', value: `${fmt(ceiling, 1)}×` },
-          { label: 'Work each core earns (speedup ÷ cores)', value: `${fmt(efficiency)}%` },
+          { label: 'Speedup over one core', value: `${fmt(speedup, 1)}×`, strong: true, plot: speedup, reference: ceiling, legend: `Limit ${fmt(ceiling, 1)}×` },
+          { label: 'Ceiling with unlimited cores', repeated: true, value: `${fmt(ceiling, 1)}×` },
+          { label: 'Parallel efficiency (speedup ÷ cores)', value: `${fmt(efficiency, 1)}%` },
         ],
-        verdict: efficiency >= 50
-          ? { ok: true, text: `Each core still earns at least half its share; the ${fmt(p.serialS!)} s serial part is ${fmt((p.serialS! / time) * 100)}% of the run` }
-          : { ok: false, text: `Most of each added core sits idle: the ${fmt(p.serialS!)} s serial part is ${fmt((p.serialS! / time) * 100)}% of the run, so shrink it rather than add cores` },
+        verdict: time > 20
+          ? { ok: false, text: 'Over 20 seconds. Try another core.' }
+          : efficiency < 50
+            ? { ok: false, text: 'On time but below 50% efficiency. Try fewer cores.' }
+            : { ok: true, text: 'Both targets met. Can you finish in time with fewer cores?' },
       }
     },
   },

@@ -2,7 +2,7 @@ import { allTopics, topicsById } from '../../content/catalog'
 import { chapterPosition, nextInCourse } from '../../content/chapters'
 import { LESSON_N } from '../../content/numbering'
 import { sectionOfTopic, sectionTopics, type SectionId } from '../../content/sections'
-import type { Topic } from '../../content/types'
+import type { TopicSummary } from '../../content/types'
 import type { PersistedState } from '../storage/schema'
 import { isDue } from '../srs/scheduler'
 import type { LastTopic } from './practice'
@@ -12,7 +12,7 @@ type Progress = Pick<PersistedState, 'topicProgress' | 'lessonProgress' | 'quizA
 const answered = (s: Progress, id: number) => Object.keys(s.quizAttempts[`topic-${id}`]?.results ?? {}).length
 
 /** Home and Review both count cards only after reading a lesson or trying its quiz. */
-export function studiedTopics(s: Progress): Topic[] {
+export function studiedTopics(s: Progress): TopicSummary[] {
   return allTopics.filter((t) => s.topicProgress[t.id]?.completed || s.lessonProgress[t.id]?.viewed || answered(s, t.id) > 0)
 }
 
@@ -28,12 +28,12 @@ export function dueCardCount(s: Progress & Pick<PersistedState, 'srs'>, now = ne
 }
 
 /** Suggested order: the numbered System Design lessons, otherwise the section's own order */
-export function suggestedOrder(section: SectionId): Topic[] {
+export function suggestedOrder(section: SectionId): TopicSummary[] {
   if (section !== 'system-design') return sectionTopics(section)
-  return [...LESSON_N.keys()].map((id) => topicsById.get(id)).filter((t): t is Topic => Boolean(t))
+  return [...LESSON_N.keys()].map((id) => topicsById.get(id)).filter((t): t is TopicSummary => Boolean(t))
 }
 
-export type ContinueTarget = { topic: Topic; to: string; cta: string; detail: string; resumed: boolean }
+export type ContinueTarget = { topic: TopicSummary; to: string; cta: string; detail: string; resumed: boolean }
 
 /**
  * What Continue on home should open: the topic the learner was last in (if not cleared yet),
@@ -50,25 +50,22 @@ export function continueTarget(s: Progress, last: LastTopic | null, section: Sec
 }
 
 /** Keep the resume destination, next question and card count identical on Home and the map. */
-export function lessonTarget(s: Progress, topic: Topic): ContinueTarget {
+export function lessonTarget(s: Progress, topic: TopicSummary): ContinueTarget {
   const results = s.quizAttempts[`topic-${topic.id}`]?.results ?? {}
   const next = topic.questions.findIndex((q) => !(q.id in results))
   const lp = s.lessonProgress[topic.id]
-  const cardCount = topic.cards.length + (topic.interactive ? 1 : 0)
+  const cardCount = topic.cardCount + (topic.hasPractice ? 1 : 0)
   if (topic.kind === 'boss') {
-    if (lp?.viewed) return { topic, to: `/boss/${topic.slug}`, cta: 'Enter boss fight', detail: 'Lesson read · the boss fight is next', resumed: true }
+    if (lp?.viewed) return { topic, to: `/boss/${topic.slug}`, cta: 'Enter boss fight', detail: 'Ready to build your design', resumed: true }
   } else {
     const to = `/quiz/${topic.slug}`
     if (next < 0) return { topic, to, cta: 'See results', detail: 'Quiz finished · review your answers or try again', resumed: true }
     if (answered(s, topic.id)) return { topic, to, cta: 'Continue quiz', detail: `Resume at question ${next + 1} of ${topic.questions.length}`, resumed: true }
-    if (lp?.viewed) return { topic, to, cta: 'Take the quiz', detail: 'Lesson read · the quiz is next', resumed: true }
+    if (lp?.viewed) return { topic, to, cta: 'Take the quiz', detail: `${topic.questions.length} questions to test your understanding`, resumed: true }
   }
   const to = `/topic/${topic.slug}`
-  if (lp && lp.card > 0) return { topic, to, cta: 'Continue lesson', detail: `Resume at card ${lp.card + 1} of ${cardCount}`, resumed: true }
+  if (lp) return { topic, to, cta: 'Continue lesson', detail: `Resume at card ${lp.card + 1} of ${cardCount}`, resumed: true }
   const position = chapterPosition(topic)
-  if (position) return { topic, to, cta: 'Start lesson', detail: `${position} · ${cardCount} cards, then ${topic.questions.length} questions`, resumed: false }
-  const sec = sectionOfTopic(topic.id)
-  const pos = suggestedOrder(sec).findIndex((t) => t.id === topic.id)
-  const activity = topic.kind === 'boss' ? 'a boss fight' : `${topic.questions.length} questions`
-  return { topic, to, cta: 'Start lesson', detail: `${cardCount} cards, then ${activity}${pos >= 0 ? ` · lesson ${pos + 1}` : ''}`, resumed: false }
+  const problem = topic.problem.title
+  return { topic, to, cta: 'Start lesson', detail: position ? `${position} · ${problem}` : problem, resumed: false }
 }

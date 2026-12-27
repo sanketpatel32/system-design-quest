@@ -48,14 +48,30 @@ export function gradeSpotBottleneck(
   }
 }
 
+/** Keep grading and the worked correction on the same valid sequence. */
+export function closestSequence(q: DragOrderQuestion, order: string[]) {
+  const distance = (ref: string[]) => ref.filter((id, i) => order[i] !== id).length
+  let sequence = q.correctOrder
+  let misplaced = distance(sequence)
+  for (const alternative of q.alternativeOrders ?? []) {
+    const changes = distance(alternative)
+    if (changes < misplaced) {
+      sequence = alternative
+      misplaced = changes
+    }
+  }
+  return { sequence, misplaced }
+}
+
 export function gradeDragOrder(q: DragOrderQuestion, order: string[]): GradeResult {
-  const matches = (ref: string[]) => order.length === ref.length && order.every((id, i) => id === ref[i])
-  const correct = matches(q.correctOrder) || (q.alternativeOrders ?? []).some(matches)
+  const { misplaced } = closestSequence(q, order)
+  const correct = order.length === q.correctOrder.length && misplaced === 0
   return {
     correct,
     feedback: correct
-      ? q.alternativeOrders?.length ? 'Right order (more than one order is valid here).' : 'Right order.'
-      : `${order.filter((id, i) => id !== q.correctOrder[i]).length} of ${q.correctOrder.length} steps are out of place.`,
+      ? q.alternativeOrders?.length ? 'That order works. More than one sequence is possible.' : 'Right order.'
+      : order.length !== q.correctOrder.length ? 'Use each step once.' :
+        `${misplaced} of ${q.correctOrder.length} steps are out of place.`,
   }
 }
 
@@ -67,14 +83,14 @@ export function gradeEstimationQuestion(
   if (n === null) {
     return {
       correct: false,
-      feedback: 'Enter a positive number with appropriate units in mind.',
+      feedback: `Enter a number in ${q.unit}.`,
     }
   }
   const correct = gradeEstimation(n, q.target, q.tolerance)
   return {
     correct,
     feedback: correct
-      ? `${describeTolerance(q.tolerance)} of the target (${q.target} ${q.unit}).`
+      ? q.tolerance === 0 ? `Exactly right. ${q.target} ${q.unit}.` : `${describeTolerance(q.tolerance)} of the target (${q.target} ${q.unit}).`
       : `The target is ${q.target} ${q.unit}.`,
   }
 }
@@ -113,11 +129,12 @@ export function gradeTradeoff(
   const missing = (q.correctRationaleIds ?? []).filter((id) => !selectedRationaleIds.includes(id))
   const approachName = q.approaches.find((a) => a.id === q.correctApproachId)?.label ?? ''
   const parts: string[] = []
-  if (!approachOk) parts.push(`The approach that fits these constraints is “${approachName}”.`)
+  if (!approachOk) parts.push(`Try “${approachName}”.`)
+  else if (!rationaleOk) parts.push('Your approach fits. Check the reasons.')
   for (const id of conflicts) {
-    parts.push(`“${label(id)}” does not hold: ${q.rationaleConflicts?.[id] ?? 'it contradicts the stated constraints.'}`)
+    parts.push(`“${label(id)}” does not hold here. ${q.rationaleConflicts?.[id] ?? 'Check it against the constraints.'}`)
   }
-  if (missing.length && q.rationaleOptions?.length) parts.push(`Also true: ${missing.map((id) => `“${label(id)}”`).join(', ')}.`)
+  if (missing.length && q.rationaleOptions?.length) parts.push(`Include ${missing.map((id) => `“${label(id)}”`).join(' and ')}.`)
   return {
     correct,
     feedback: correct

@@ -7,62 +7,76 @@
   "title": "Covering Indexes and Index-Only Scans",
   "kind": "lesson",
   "objectives": [
-   "Explain how a covering index lets a query skip the table",
-   "Choose between key columns and INCLUDE columns",
-   "Judge when an index-only scan is worth a wider index"
+   "Check whether one index holds the values a query needs",
+   "Separate search keys from display fields",
+   "Explain table visits inside a PostgreSQL index-only scan"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
-  "prereqIds": [264],
+  "prereqIds": [
+   264
+  ],
   "cards": [
    {
     "id": "t720-c1",
     "kind": "text",
-    "title": "An index that answers the query by itself",
-    "body": "An ordinary index is a map to rows: the query finds entry pointers in the index, then visits the table to fetch the columns it actually needs. A covering index stores every column the query touches, so the answer comes from index pages alone. In PostgreSQL that enables an index-only scan; in InnoDB a covering secondary index avoids the second hop through the clustered index.",
-    "teaches": ["covering-index"]
+    "title": "The index has the date. Where is the price?",
+    "body": "An index on (customer_id, created_at) lets the database find a customer’s newest receipts. If the page also shows a total, that value has to come from somewhere. A covering index holds the columns the query needs.",
+    "teaches": [
+     "covering-index"
+    ]
    },
    {
     "id": "t720-c2",
     "kind": "diagram",
-    "title": "What an index-only scan skips",
-    "body": "The same lookup with and without the columns it needs inside the index.",
-    "teaches": ["index-only-scan"],
+    "title": "Can you skip all five visits?",
+    "body": "PostgreSQL stores table rows in a heap. Imagine five matching rows on different pages. An index-only scan can skip a heap visit when the index supplies the values and the page is marked all-visible.",
+    "teaches": [
+     "index-only-scan"
+    ],
     "steps": [
-     "Index on orders(customer_id, created_at)",
-     "Query: the five most recent created_at values for one customer",
-     "With the index alone: find five entries, then fetch five heap pages for the columns",
-     "With both columns inside the index: five entries, zero heap pages",
-     "The saving is largest when heap fetches would be random I/O"
-    ]
+     "First turn off the total. The index now holds all requested fields.",
+     "Look at the pages marked New. The database still needs to check which row versions your transaction can see.",
+     "Mark the settled pages visible. Then switch the total back on and try INCLUDE."
+    ],
+    "demo": "heap-visits"
    },
    {
     "id": "t720-c3",
     "kind": "text",
-    "title": "Misconception: a covering index is a different kind of index",
-    "body": "There is no covering index type. Any B-tree covers a query when its entries hold every column that query reads, and the same index covers one query while missing another. Covering describes a relationship between an index and a query, which is why the planner decides per query whether the index alone is enough.",
-    "teaches": ["covering-index"]
+    "title": "Misconception · Covering is an index type",
+    "body": "The same B-tree can cover a query for receipt dates and miss a query for delivery addresses. Check the fields in the filters and sort order too. A column can be necessary even if it never appears on screen.",
+    "teaches": [
+     "covering-index"
+    ]
    },
    {
     "id": "t720-c4",
     "kind": "text",
-    "title": "Key columns versus INCLUDE columns",
-    "body": "PostgreSQL splits an index into key columns, which it searches and orders by, and INCLUDE columns, which ride along in leaf entries for the query to read but are never compared. INCLUDE keeps the searchable key small while still covering the query. A unique index with INCLUDE enforces uniqueness on its key columns only.",
-    "teaches": ["include-columns"]
+    "title": "Search keys and extra payload",
+    "body": "In (customer_id, created_at) INCLUDE (total), the first two columns determine key order. The total comes along in the leaf so the result can display it. An included field cannot guide a range search or extend a uniqueness rule.",
+    "teaches": [
+     "include-columns"
+    ]
    },
    {
     "id": "t720-c5",
     "kind": "text",
-    "title": "Why the heap is still fetched sometimes",
-    "body": "PostgreSQL index entries do not say whether a row version is visible to your transaction; that check needs the heap. An index-only scan consults the visibility map, one bit per heap page marking it all-visible, and only skips pages whose bit is set. Recently written pages have it clear, so a table under heavy churn fetches the heap anyway until vacuum catches up.",
-    "teaches": ["heap-fetch", "index-only-scan"]
+    "title": "Why an index-only scan visits the heap",
+    "body": "The visibility map records which pages contain only versions visible to everyone. A recent write can clear the mark. PostgreSQL must then check the row in the heap, even when it can get the values from the index. Look for Heap Fetches in the measured plan.",
+    "teaches": [
+     "heap-fetch",
+     "index-only-scan"
+    ]
    },
    {
     "id": "t720-c6",
     "kind": "text",
-    "title": "Trap: covering a column that changes constantly",
-    "body": "Each column inside an index is maintained on every write. Cover a status field that changes 300 times a second and each change rewrites an index entry, blocks heap-only tuple updates, and fattens the index. Cover the columns the hot query actually returns; leave the rest in the heap where an update costs less.",
-    "teaches": ["index-cost"]
+    "title": "Trap: including a field that changes constantly",
+    "body": "Updating an included status means maintaining the index too. It can prevent a heap-only update that would otherwise save index work. Compare the time saved on reads with the added cost of writes.",
+    "teaches": [
+     "index-cost"
+    ]
    }
   ],
   "questions": [
@@ -70,121 +84,210 @@
     "id": "t720-a1",
     "concept": "covering-index",
     "type": "multiple_choice",
-    "prompt": "orders has a B-tree on (customer_id) only. Which change makes SELECT created_at FROM orders WHERE customer_id = 42 ORDER BY created_at DESC a candidate for an index-only scan?",
+    "prompt": "An order history filters by customer and returns dates newest first. A B-tree currently holds just customer_id. Which change supplies both the lookup and the ordering?",
     "choices": [
-     {"id": "a", "label": "Rebuild the index on (customer_id, created_at)"},
-     {"id": "b", "label": "Add INCLUDE (total) to the existing index"},
-     {"id": "c", "label": "Recreate the index as a unique index"},
-     {"id": "d", "label": "Raise shared_buffers so heap pages stay cached"}
+     {
+      "id": "a",
+      "label": "Index (customer_id, created_at)"
+     },
+     {
+      "id": "b",
+      "label": "Keep customer_id and INCLUDE (total)"
+     },
+     {
+      "id": "c",
+      "label": "Add an index on the order number"
+     },
+     {
+      "id": "d",
+      "label": "Give the table more cache space"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The index must carry created_at, the column the query returns and sorts by, for the scan to skip the heap. Including total covers a column this query does not read, uniqueness changes lookup semantics rather than stored columns, and a warm buffer pool speeds heap fetches without removing them."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "Add created_at as the second key. The database can read the customer’s dates in reverse order. A warm heap can make a visit cheap but cannot provide ordering to the index."
    },
    {
     "id": "t720-a2",
     "concept": "heap-fetch",
     "type": "multiple_choice",
-    "prompt": "EXPLAIN shows an index-only scan yet reports many heap fetches right after a bulk update. Why?",
+    "prompt": "A measured PostgreSQL plan shows Index Only Scan with many Heap Fetches after a bulk edit. What explains the visits?",
     "choices": [
-     {"id": "a", "label": "Freshly written pages are not yet marked all-visible in the visibility map"},
-     {"id": "b", "label": "Index entries written before the update point at old row versions"},
-     {"id": "c", "label": "The query returns a column the index does not hold"},
-     {"id": "d", "label": "Heap fetches happen when statistics are older than the data"}
+     {
+      "id": "a",
+      "label": "Recent changes cleared visibility marks"
+     },
+     {
+      "id": "b",
+      "label": "The query added a field absent from the index"
+     },
+     {
+      "id": "c",
+      "label": "A checkpoint sorted the pages by key"
+     },
+     {
+      "id": "d",
+      "label": "Older statistics disabled page caching"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The visibility map is what lets the scan trust index entries without checking row versions, and recent writes clear the all-visible bit until vacuum sets it again. Old row versions are a MVCC detail the index handles, and a missing column or stale statistics would change the plan choice rather than add heap fetches mid-scan."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The scan still has to check visibility on recently modified pages. The visibility map helps it avoid that check only where the page is marked all-visible."
    },
    {
     "id": "t720-a3",
     "concept": "index-only-scan",
     "type": "estimation",
-    "prompt": "An index-only scan plans to read 200 index leaf entries for a query. Only 40% of the table’s heap pages are marked all-visible, and each entry maps to a distinct heap page. How many heap fetches does the scan skip?",
+    "prompt": "A scan has 200 candidate entries on 200 distinct heap pages. Of those pages, 40% are all-visible. How many heap checks can the scan skip?",
     "unit": "heap fetches skipped",
     "target": 80,
     "assumptions": [
-     "200 index entries, each on a different heap page",
-     "40% of heap pages are all-visible"
+     "Each candidate points to a separate heap page",
+     "40% of these pages have their all-visible bit set"
     ],
     "formula": "entries × share of pages marked all-visible",
     "workedAnswer": "200 × 0.40 = 80 heap fetches skipped.",
-    "explanation": "Sanity check: the other 60% still cost one heap fetch each, 120 fetches, which is why a freshly churned table gains less from index-only scans than a settled one. 200 would mean every page was all-visible and 120 confuses the share fetched with the share skipped.",
+    "explanation": "Sanity check. The remaining 60% account for 120 checks. Together the skipped and required checks should add to 200.",
     "tolerance": 0,
-    "trapAnswers": [200, 120]
+    "trapAnswers": [
+     200,
+     120
+    ]
    },
    {
     "id": "t720-a4",
     "concept": "include-columns",
     "type": "multiple_choice",
-    "prompt": "Why place a returned-only column in INCLUDE rather than in the index key?",
+    "prompt": "A report displays a total but only searches by customer and date. What does INCLUDE (total) buy?",
     "choices": [
-     {"id": "a", "label": "The searchable part stays narrow while the column still rides along for reads"},
-     {"id": "b", "label": "Included columns are compressed so the index stays smaller"},
-     {"id": "c", "label": "Key columns cannot store text or binary values"},
-     {"id": "d", "label": "Included columns take part in the index’s uniqueness check"}
+     {
+      "id": "a",
+      "label": "The leaf carries it without changing key order"
+     },
+     {
+      "id": "b",
+      "label": "The total becomes a separate searchable key"
+     },
+     {
+      "id": "c",
+      "label": "The index stops tracking changes to the total"
+     },
+     {
+      "id": "d",
+      "label": "The total joins the uniqueness check"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "INCLUDE carries data in leaf entries without widening the ordered key, so comparisons stay on fewer columns while the query still reads the value. Included columns are stored plainly, text works in key columns, and uniqueness applies to the key columns only."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "An included value travels with the leaf entry. The search order and uniqueness test still depend on the key columns. The total still takes space and must stay current."
    },
    {
     "id": "t720-a5",
     "concept": "index-cost",
     "type": "tradeoff",
-    "prompt": "A hot query filters on customer_id and returns created_at and status. The status column changes about 300 times per second.",
+    "prompt": "A query reads the latest order dates and statuses for a customer. Testing found that the narrow index meets the read target. Including status made writes miss their target. Which shape should stay?",
     "constraints": [
-     "The query selects customer_id, created_at and status",
-     "status changes roughly 300 times per second",
-     "The lookup runs thousands of times per minute"
+     "Status changes 300 times per second",
+     "The existing reads meet their target",
+     "Write latency must stay within the current limit"
     ],
     "approaches": [
-     {"id": "p1", "label": "Index (customer_id, created_at); read status from the heap", "description": "Narrow index"},
-     {"id": "p2", "label": "Index (customer_id, created_at) INCLUDE (status)", "description": "Covered read"},
-     {"id": "p3", "label": "Two indexes: (customer_id, created_at) and (status)", "description": "Split indexes"}
+     {
+      "id": "p1",
+      "label": "Index customer and date",
+      "description": "Fetch status from the table"
+     },
+     {
+      "id": "p2",
+      "label": "Include status",
+      "description": "Store it on each date index entry"
+     },
+     {
+      "id": "p3",
+      "label": "Also index status separately",
+      "description": "Maintain two search paths"
+     }
     ],
     "correctApproachId": "p1",
     "rationaleOptions": [
-     {"id": "r1", "label": "status updates stay heap-only, so no index entry is rewritten"},
-     {"id": "r2", "label": "A few heap fetches per lookup cost less than rewriting a wider entry 300 times a second"},
-     {"id": "r3", "label": "A covered read is faster, so covering is the right choice here"},
-     {"id": "r4", "label": "A second index on status lets the planner combine both indexes"}
+     {
+      "id": "r1",
+      "label": "Changing status alone can remain eligible for a heap-only update"
+     },
+     {
+      "id": "r2",
+      "label": "The existing lookup meets its measured read target"
+     },
+     {
+      "id": "r3",
+      "label": "A wider index would remove the write overhead"
+     },
+     {
+      "id": "r4",
+      "label": "A separate status index supplies the missing value in the date scan"
+     }
     ],
-    "correctRationaleIds": ["r1", "r2"],
-    "distractorRationaleIds": ["r3", "r4"],
+    "correctRationaleIds": [
+     "r1",
+     "r2"
+    ],
+    "distractorRationaleIds": [
+     "r3",
+     "r4"
+    ],
     "rationaleConflicts": {
-     "r3": "It counts the read saving but not the write cost: each status change would rewrite a wider index entry and rule out heap-only updates.",
-     "r4": "A (status) index does not help a filter on customer_id; bitmap combination is rare and still reads the heap for created_at."
+     "r3": "A status edit would also change the wider index. The test already showed the effect on write latency.",
+     "r4": "That index orders other entries by status. It cannot add a status field to the current date index scan."
     },
-    "explanation": "Covering pays when heap fetches dominate; here a handful of fetches per lookup is cheap while 300 index rewrites a second is not. Keeping status out of the index also keeps its updates eligible for heap-only-tuple updates, which generate no index maintenance at all."
+    "explanation": "The measured narrow index meets the read requirement. Keeping status out avoids rewriting this index solely for a status edit and leaves eligible updates a chance to stay on the same heap page."
    },
    {
     "id": "t720-a6",
     "concept": "heap-fetch",
     "type": "multiple_choice",
-    "prompt": "Which change raises the share of pages an index-only scan can skip on a busy table?",
+    "prompt": "A burst of updates ends and older transactions finish. What maintenance can help PostgreSQL mark settled pages all-visible again?",
     "choices": [
-     {"id": "a", "label": "Let vacuum run often enough to mark settled pages all-visible"},
-     {"id": "b", "label": "Rebuild the index with a lower fill factor"},
-     {"id": "c", "label": "Run ANALYZE so row estimates reflect the churn"},
-     {"id": "d", "label": "Wait for the next checkpoint to flush dirty pages"}
+     {
+      "id": "a",
+      "label": "Allow vacuum to process the changed pages"
+     },
+     {
+      "id": "b",
+      "label": "Reduce the index fill factor and rebuild"
+     },
+     {
+      "id": "c",
+      "label": "Run ANALYZE to refresh value statistics"
+     },
+     {
+      "id": "d",
+      "label": "Flush dirty buffers at the next checkpoint"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "Vacuum is what sets the all-visible bit on pages whose rows every transaction can see, so timely vacuuming is what turns nominal index-only scans into real ones. Fill factor, statistics and checkpoints affect space, estimates and durability, not per-page visibility marking."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "Vacuum checks row versions and can set the map bits for eligible pages. Updating statistics helps estimates. A checkpoint concerns written data, not the visibility decision."
    }
   ],
   "flashcards": [
    {
     "id": "t720-f1",
-    "front": "Covering index?",
-    "back": "An index whose entries hold every column a query reads, so the table is never visited."
+    "front": "When does an index cover a query?",
+    "back": "When it carries the values that query needs. The database may still have to check row visibility."
    },
    {
     "id": "t720-f2",
-    "front": "Key columns versus INCLUDE?",
-    "back": "Keys are searched and ordered; INCLUDE columns are stored for reading only."
+    "front": "What does INCLUDE add to a PostgreSQL B-tree?",
+    "back": "An extra value in leaf entries without another search or sort key."
    },
    {
     "id": "t720-f3",
-    "front": "Why does an index-only scan still fetch heap pages?",
-    "back": "Pages not marked all-visible in the visibility map need a real row-visibility check."
+    "front": "Why might Heap Fetches be positive after an index-only scan?",
+    "back": "Some pages lacked an all-visible mark, so the engine checked row versions in the table."
    }
   ],
   "sources": [
@@ -199,168 +302,272 @@
    {
     "title": "MySQL 8.4: Clustered and Secondary Indexes",
     "url": "https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html"
+   },
+   {
+    "title": "PostgreSQL heap-only updates",
+    "url": "https://www.postgresql.org/docs/current/storage-hot.html"
    }
   ],
   "deep": {
-   "teaches": ["covering-index", "index-only-scan", "include-columns", "heap-fetch", "index-cost"],
+   "teaches": [
+    "covering-index",
+    "index-only-scan",
+    "include-columns",
+    "heap-fetch",
+    "index-cost"
+   ],
    "mechanism": {
-    "title": "How a covering index turns two reads into one",
+    "title": "Trace an index-only scan",
     "steps": [
-     "A B-tree leaf entry stores the key columns plus the row’s heap address. To answer a query the engine walks the tree to matching entries, then visits the heap for each row to fetch the remaining columns and check visibility. That second hop, one heap page per row, is often where the I/O goes.",
-     "If the index also stores the other columns the query needs, the heap hop is optional. PostgreSQL calls the resulting plan an index-only scan. In InnoDB the clustered index is the row itself, so every secondary lookup already pays a second B-tree descent; covering the query inside the secondary index removes it.",
-     "PostgreSQL cannot skip the heap unconditionally, because index entries lack visibility information. The visibility map holds one all-visible bit per heap page, set by vacuum when no transaction could still need to check. Index-only scans consult it per page, so the benefit scales with how settled the table is.",
-     "Covering has real costs. Every extra column is written into every index entry, so the index is wider, needs more pages and is slower to maintain. Updates that change an indexed column, including INCLUDE columns, cannot use heap-only-tuple updates and must write fresh index entries.",
-     "INCLUDE exists to bound that cost. Key columns take part in ordering and comparisons; INCLUDE columns are payload. Putting returned-only columns in INCLUDE keeps the searched key narrow, so the tree stays shallow while the query still never visits the heap.",
-     "The planner compares costs per query. An index-only scan wins when the alternative is many scattered heap fetches; it buys little when rows come from a few sequential pages or when the visibility map is mostly unset, so a freshly loaded table may not use it until after vacuum."
+     "Start with the index entry for one receipt. A B-tree leaf can give PostgreSQL the customer, date and a location in the heap. Finding a leaf entry and finding a row version that belongs in the current result are separate questions. The transaction might need a version different from the newest one.",
+     "List the columns needed to produce the result, including fields used by filters. If the page displays a total and the only available index has customer and date, a visit to the table supplies the missing amount. An index that carries all those fields can make an index-only scan possible.",
+     "PostgreSQL consults a compact visibility map for the matching heap page. An all-visible mark lets it use the index values without fetching that row. Without the mark it must check the heap. Several rows can share a page, and a page visit may find it already in memory.",
+     "Compare two versions of the same report. The first returns five dates. The second also shows a total. If the first is much faster and the second spends time fetching scattered table pages, test an included total. Check actual heap fetches and buffer use in both plans before crediting the change.",
+     "Changing an included value means updating that index entry. In PostgreSQL it can also block heap-only updates, an optimisation that avoids adding ordinary index entries when a new version fits the same page and indexed values stay unchanged. Include the change rate in the comparison.",
+     "The best candidate is often a small stable field on a frequent query. A large note that rarely appears on screen can make each entry wider and leave less memory for other pages. Compare the busiest write period with a quieter period after vacuum to see how much visibility affects the saving."
     ]
    },
    "useWhen": [
-    "A small set of hot queries reads the same few columns at high rate, such as lookups by customer returning id, state and timestamp.",
-    "Heap fetches for the query would be random page reads rather than cached or sequential access."
+    "A frequent compact report spends much of its time fetching scattered table pages.",
+    "A small display value rarely changes and the relevant pages usually stay all-visible."
    ],
    "avoidWhen": [
-    "The candidate column is wide or updated frequently, since index maintenance and lost heap-only updates can cost more than the saved fetches.",
-    "The table churns constantly, because a mostly-unset visibility map means the scan reads the heap anyway."
+    "The candidate column changes constantly or contains long values.",
+    "The existing heap visits are already cheap or the visibility map seldom covers these pages."
    ],
    "tradeoffs": {
-    "columns": ["Index shape", "Read path", "Write and space cost"],
+    "columns": [
+     "Index shape",
+     "Read path",
+     "Write and space cost"
+    ],
     "rows": [
-     ["Key columns only", "Index probe plus heap fetch per row", "Smallest index; cheapest to maintain"],
-     ["Extra columns in the key", "Index-only reads", "Wider comparisons, deeper tree, slower writes"],
-     ["Columns in INCLUDE", "Index-only reads", "Still maintained on update, but the key stays narrow"]
+     [
+      "Narrow key",
+      "Fetch missing values from the heap",
+      "Smaller entries"
+     ],
+     [
+      "Additional key",
+      "Supports ordering and can cover a query",
+      "More comparison fields"
+     ],
+     [
+      "Included column",
+      "Can supply a result without adding a sort key",
+      "Wider leaves and extra maintenance"
+     ]
     ]
    },
    "numbers": {
-    "title": "What heap fetches cost on a hot lookup",
+    "title": "Separate visits from storage reads",
     "assumptions": [
-     "40,000 lookups per minute through the index",
-     "1.2 heap pages fetched per lookup on average",
-     "0.1 ms per random read on solid-state storage"
+     "40,000 lookups per minute",
+     "An average of 1.2 heap checks per lookup before the change",
+     "After covering the query, 75% of candidate checks can use the map"
     ],
     "steps": [
-     "Heap fetches per minute: 40,000 × 1.2 = 48,000, about 800 per second.",
-     "I/O time: 800 × 0.1 ms = 80 ms of storage time per second, roughly 8% of one drive.",
-     "An index-only scan removes those fetches, spending the savings on a wider index instead.",
-     "On spinning disks at about 5 ms per random read the same fetches would cost 4 seconds of I/O per second, more than one drive can do; the covering index matters far more there."
+     "The baseline performs 40,000 × 1.2 = 48,000 heap checks per minute.",
+     "The index-only plan skips 48,000 × 0.75 = 36,000 checks.",
+     "That leaves 12,000 per minute, or 200 checks per second, against the previous 800."
     ],
-    "result": "At SSD latency the fetches are a modest tax; at hard-disk latency they are a bottleneck, which is why covering pays most on spinning storage or cache-cold data."
+    "result": "The difference is 600 heap checks per second. Measure actual storage reads separately because some pages will already be in memory."
    },
    "india": {
-    "title": "Index-only scans in the PostgreSQL and MySQL manuals",
-    "label": "Official documentation",
-    "body": "The PostgreSQL chapter on index-only scans explains that the optimisation is only possible when the visibility map marks a heap page all-visible, and that INCLUDE columns extend an index without widening its key. The MySQL manual’s index-types section describes how InnoDB’s clustered index stores whole rows, so a covering secondary index avoids the clustered lookup entirely."
+    "title": "The morning report changes at noon",
+    "label": "Illustrative plan comparison",
+    "body": "A receipts report runs just after an overnight cleanup and makes very few heap visits. At noon a bulk correction touches many of the same orders. The plan still says Index Only Scan, yet heap fetches rise sharply. The team compares the same query before and after the next vacuum and checks whether the updated pages have settled."
    },
    "pitfalls": [
     {
-     "trap": "“Let us add every column to the index so all queries go index-only.”",
-     "say": "“Each column is maintained on each write and widens the tree; I would cover the two hot queries, not the whole row.”"
+     "trap": "“Cover the whole row.”",
+     "say": "Measure the common result and leave large, seldom-read fields out."
     },
     {
-     "trap": "“Index-only scans mean vacuum does not matter any more.”",
-     "say": "“They depend on it: only vacuum sets the all-visible bits that let the scan skip the heap.”"
+     "trap": "“Index-only means the table is untouched.”",
+     "say": "Read the measured Heap Fetches count and check recent changes to those pages."
     }
    ],
    "takeaways": [
-    "Covering is a property of an index paired with a query, not an index type.",
-    "Index-only scans in PostgreSQL lean on the visibility map, so vacuum keeps them honest.",
-    "INCLUDE stores payload columns without widening the searched key.",
-    "Every covered column is a write cost paid on each update; cover hot reads, not whole rows."
+    "Coverage depends on the query.",
+    "INCLUDE adds payload without changing key order.",
+    "Visibility decides which table checks PostgreSQL can skip.",
+    "Measure writes alongside the read saving."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which query can answer from the index alone?",
-   "prompt": "orders has an index on (customer_id, created_at). Which query can PostgreSQL run as an index-only scan, given a settled table?",
+   "title": "What can this index cover?",
+   "prompt": "An orders table has ID, customer, date, status and total fields. Its only secondary index is on (customer_id, created_at). Which PostgreSQL query could use an index-only scan?",
    "choices": [
     {
      "id": "a",
      "label": "SELECT created_at FROM orders WHERE customer_id = 7",
-     "feedback": "Right: the filter and the returned column both live in the index."
+     "feedback": "The customer filter and returned date are both in the index. Visibility still decides whether any heap checks are needed."
     },
     {
      "id": "b",
      "label": "SELECT * FROM orders WHERE customer_id = 7",
-     "feedback": "Star selects every column; the index only holds two, so the heap is needed."
+     "feedback": "The full row includes other fields, such as the total, that this index lacks."
     },
     {
      "id": "c",
      "label": "SELECT created_at FROM orders WHERE status = 'paid'",
-     "feedback": "status is not in the index, so the filter cannot be evaluated there."
+     "feedback": "The date is present, but the status filter needs data outside the index."
     }
    ],
    "correctId": "a",
-   "reveal": "A covering index answers only the queries whose filters and returned columns it stores; widen the query or narrow the index and the heap comes back."
+   "reveal": "Check all required columns first. Then check whether the visibility map can spare the scan a visit to the heap."
   },
   "seeAlso": [
-   {"topicId": 23, "why": "B-tree and LSM layout decides what an index entry can carry"},
-   {"topicId": 264, "why": "Composite B-tree indexes are the baseline that INCLUDE extends"},
-   {"topicId": 625, "why": "Each covering column adds bytes to every entry when you estimate index size"}
-  ]
+   {
+    "topicId": 23,
+    "why": "Follow the search path to the leaf that holds the payload."
+   },
+   {
+    "topicId": 264,
+    "why": "Choose the order of the search keys."
+   },
+   {
+    "topicId": 625,
+    "why": "Estimate how many extra pages the included values occupy."
+   }
+  ],
+  "problem": {
+   "view": "trace",
+   "title": "The index still sends us to the table",
+   "prompt": "A receipt page needs five dates and totals. The index holds customer IDs and dates. All five table pages are marked visible. Skip the five table visits.",
+   "caption": "PostgreSQL · simplified lookup",
+   "labels": [
+    "Index",
+    "Requested",
+    "Table visits"
+   ],
+   "before": [
+    "ID and date",
+    "Date and total",
+    "5"
+   ],
+   "actions": [
+    {
+     "label": "Cache the five table pages",
+     "values": [
+      "ID and date",
+      "Date and total",
+      "5 cached"
+     ],
+     "feedback": "The visits may be cheap, but the totals still come from the table."
+    },
+    {
+     "label": "Put total in a separate index",
+     "values": [
+      "Two indexes",
+      "Date and total",
+      "5"
+     ],
+     "feedback": "The ordered scan still lacks the total. A separate total index does not put the value into these five entries."
+    },
+    {
+     "label": "Include total in the date index",
+     "values": [
+      "ID, date and total",
+      "Date and total",
+      "0"
+     ],
+     "feedback": "The scan now has all the requested values. The visibility map lets it skip the table for these settled pages.",
+     "solved": true
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Compare read paths",
+    "details": [
+     "Keep the current index",
+     "Build another index on total",
+     "Add INCLUDE (total)"
+    ]
+   }
+  }
  },
  {
   "id": 721,
   "slug": "deadlocks-detection-and-ordering",
   "region": "f4-databases",
   "order": 32,
-  "title": "Deadlocks: Detection, Ordering and Recovery",
+  "title": "Detecting and Preventing Deadlocks",
   "kind": "lesson",
   "objectives": [
-   "Explain how the database detects a deadlock and picks a victim",
-   "Order lock acquisition so cycles cannot form",
-   "Retry aborted transactions instead of treating deadlocks as fatal"
+   "Tell a cycle from an ordinary wait",
+   "Replay a pair of requests with a shared lock order",
+   "Handle an aborted transaction without duplicating work"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
-  "prereqIds": [268],
+  "prereqIds": [
+   268
+  ],
   "cards": [
    {
     "id": "t721-c1",
     "kind": "text",
-    "title": "A cycle of waiting, not a slow query",
-    "body": "A deadlock is a cycle: transaction A holds a lock that B needs while B holds one that A needs. Neither can proceed, so no amount of waiting resolves it, and unlike a slow query nothing is making progress underneath. Someone outside the cycle has to break it, which is why engines ship a detector rather than a timeout guess.",
-    "teaches": ["deadlock-detection"]
+    "title": "Who could still finish?",
+    "body": "A needs a row that B holds. If B can commit, A is simply waiting. If B also needs a row that A holds, each transaction depends on the other. A deadlock requires intervention to break that cycle.",
+    "teaches": [
+     "deadlock-detection"
+    ]
    },
    {
     "id": "t721-c2",
     "kind": "diagram",
-    "title": "How PostgreSQL finds the cycle",
-    "body": "Detection runs only after a wait has lasted a little while.",
-    "teaches": ["deadlock-timeout"],
+    "title": "Follow the wait in PostgreSQL",
+    "body": "A short wait often resolves on its own. PostgreSQL delays a relatively expensive check for a cycle until a lock wait reaches deadlock_timeout, one second by default.",
+    "teaches": [
+     "deadlock-timeout"
+    ],
     "steps": [
-     "A lock request waits longer than deadlock_timeout, one second by default",
-     "The waiting backend builds a wait-for graph of who holds what it needs",
-     "Following the edges it finds a cycle: A waits on B, B waits on A",
-     "One transaction in the cycle is chosen as the victim and aborted",
-     "Its locks release, the survivors proceed, the victim sees a deadlock error"
+     "A holds 7 and asks for 9. B holds 9 and asks for 7.",
+     "An arrow from A to B means A needs B to release a lock.",
+     "Following the next arrow leads straight back to A.",
+     "The database can abort one participant. Its locks are released and the other can continue."
     ]
    },
    {
     "id": "t721-c3",
     "kind": "text",
-    "title": "A fixed order prevents the cycle",
-    "body": "A cycle needs transactions to take the same locks in different orders. If every transaction that touches accounts 7 and 9 locks the lower id first, then whoever holds 7 simply makes the other wait; no cycle can exist. Lock ordering converts deadlocks into queueing: work serialises for a moment, but nothing has to be aborted and retried.",
-    "teaches": ["lock-ordering"]
+    "title": "Worked example · Change who asks first",
+    "body": "Step through both requests. When the arrows form a cycle, make both checkouts start with 7. What does B hold while it waits?",
+    "teaches": [
+     "lock-ordering"
+    ],
+    "demo": "lock-order",
+    "note": "Either order works for these two exclusive locks if both paths use it. Real transactions can also take locks indirectly through constraints and other tables."
    },
    {
     "id": "t721-c4",
     "kind": "text",
-    "title": "Misconception: a deadlock error means something is badly broken",
-    "body": "A deadlock error is the detector doing its job, not corruption or a crash. The victim transaction rolls back cleanly and can be retried unchanged. Applications that update the same hot rows from many connections will see occasional deadlocks at any scale; the healthy response is a small bounded retry, not an incident page each time.",
-    "teaches": ["deadlock-retry"]
+    "title": "A deadlock error is a recovery signal",
+    "body": "The database has chosen a transaction to abort. Start a fresh attempt, re-read the values and limit the number of retries. Check that an external effect, such as a notification, cannot run twice.",
+    "teaches": [
+     "deadlock-retry"
+    ]
    },
    {
     "id": "t721-c5",
     "kind": "text",
-    "title": "Watching waits while they happen",
-    "body": "pg_locks lists which locks are granted and which are awaited, and pg_stat_activity’s wait_event columns name what each session is blocked on, so joining the two shows the exact lock queue. InnoDB exposes the last detected deadlock in its monitor output and current waits in the performance schema. When a deploy stalls, these views tell you who is waiting on whom before the detector fires.",
-    "teaches": ["observing-locks"]
+    "title": "Which session is in the way?",
+    "body": "In PostgreSQL, pg_locks shows granted and requested locks. pg_stat_activity gives session activity and waits. Use pg_blocking_pids to identify blockers. The cycle itself may already be gone by the time you investigate, so keep the error details too.",
+    "teaches": [
+     "observing-locks"
+    ]
    },
    {
     "id": "t721-c6",
     "kind": "text",
-    "title": "Trap: locking rows in request order",
-    "body": "An endpoint that locks rows in the order they appear in the request, such as a basket’s items or a batch of ids, deadlocks whenever two requests list the same rows in different orders. Sort the ids before locking, or lock parents before children, and the common cycles disappear before they can form.",
-    "teaches": ["lock-ordering"]
+    "title": "Trap: sorting the list on only one path",
+    "body": "Checkout sorts product IDs but the stock adjustment tool still follows the input file. A pair of overlapping changes can acquire the same rows in opposite orders. Document the rule where both paths request their locks.",
+    "teaches": [
+     "lock-ordering"
+    ]
    }
   ],
   "questions": [
@@ -368,118 +575,221 @@
     "id": "t721-a1",
     "concept": "deadlock-detection",
     "type": "multiple_choice",
-    "prompt": "Two transactions hang for about a second, then one fails with a deadlock error while the other completes. What happened?",
+    "prompt": "Two transactions pause. One receives a deadlock error and the other finishes. What did the database establish?",
     "choices": [
-     {"id": "a", "label": "The detector found a cycle in the wait-for graph and aborted one transaction"},
-     {"id": "b", "label": "A timeout cancelled whichever transaction had been running longest"},
-     {"id": "c", "label": "The lock manager merged the two transactions so both could finish"},
-     {"id": "d", "label": "The two transactions were restarted in a different order"}
+     {
+      "id": "a",
+      "label": "A cycle required aborting a participant"
+     },
+     {
+      "id": "b",
+      "label": "The oldest transaction exceeded its lifetime"
+     },
+     {
+      "id": "c",
+      "label": "Both transactions could be merged safely"
+     },
+     {
+      "id": "d",
+      "label": "A statement had used too much memory"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "After deadlock_timeout the waiter checks the wait-for graph; finding a cycle, the engine aborts one member so the rest can finish. A plain timeout kills by elapsed time without finding a cycle, and the engine neither merges nor restarts transactions on its own."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The detector found a cycle of blocked transactions. Aborting one broke the cycle. A simple timeout would only establish that a request waited longer than its limit."
    },
    {
     "id": "t721-a2",
     "concept": "lock-ordering",
     "type": "multiple_choice",
-    "prompt": "Why does locking rows in ascending id order stop deadlocks between transactions that touch the same rows?",
+    "prompt": "Two tasks must take the same exclusive row locks before they commit. Why can requesting the smaller ID first on both paths prevent a cycle?",
     "choices": [
-     {"id": "a", "label": "Both sides request the same locks in the same order, so a cycle cannot form"},
-     {"id": "b", "label": "Lower ids sit earlier in memory, so their locks are cheaper to grant"},
-     {"id": "c", "label": "Ascending order lets the lock manager skip its conflict checks"},
-     {"id": "d", "label": "It makes the transactions commit in id order"}
+     {
+      "id": "a",
+      "label": "The waiter cannot hold the later lock first"
+     },
+     {
+      "id": "b",
+      "label": "Lower IDs need less time to lock"
+     },
+     {
+      "id": "c",
+      "label": "The database skips its conflict checks"
+     },
+     {
+      "id": "d",
+      "label": "The ID order determines commit timestamps"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "A deadlock needs a cycle of waits, and a cycle needs different orders. When every transaction takes locks in one global order, waits form a line rather than a circle. The choice of order is arbitrary; what matters is that it is shared."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The waiter cannot acquire the second lock before the first one becomes available. The holder can finish and release both. The choice of ascending or descending order matters less than following it consistently."
    },
    {
     "id": "t721-a3",
     "concept": "deadlock-detection",
     "type": "drag_order",
-    "prompt": "Order what happens when two PostgreSQL transactions deadlock.",
+    "prompt": "Trace a PostgreSQL deadlock from the first successful locks to recovery.",
     "items": [
-     {"id": "s1", "label": "Each transaction takes its first lock without conflict"},
-     {"id": "s2", "label": "A second lock request conflicts and the backend starts waiting"},
-     {"id": "s3", "label": "The wait passes deadlock_timeout, so the waiter checks the wait-for graph"},
-     {"id": "s4", "label": "A cycle is confirmed and one transaction is aborted and rolled back"}
+     {
+      "id": "s1",
+      "label": "Each transaction acquires a different row"
+     },
+     {
+      "id": "s2",
+      "label": "Each asks for the row the other holds"
+     },
+     {
+      "id": "s3",
+      "label": "A wait reaches the delay for checking lock dependencies"
+     },
+     {
+      "id": "s4",
+      "label": "The detector confirms a cycle and aborts a participant"
+     }
     ],
-    "correctOrder": ["s1", "s2", "s3", "s4"],
-    "explanation": "Locks only conflict once both sides hold something, so the deadlock exists only after the second request starts waiting. Detection is lazy: nothing checks the graph until a wait outlives deadlock_timeout, which is why deadlocks surface as a pause then one error, not instantly."
+    "correctOrder": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "explanation": "The first wait alone may be normal. The second dependency closes a cycle. After a wait triggers the check, the detector can break that cycle by aborting one transaction."
    },
    {
     "id": "t721-a4",
     "concept": "deadlock-retry",
     "type": "multiple_choice",
-    "prompt": "A transfer service sees a deadlock error a few times a day at peak. What is the right response?",
+    "prompt": "A safe-to-repeat database transaction is aborted after a deadlock. What should its caller do?",
     "choices": [
-     {"id": "a", "label": "Catch the error and retry the transaction a bounded number of times"},
-     {"id": "b", "label": "Raise deadlock_timeout so transactions wait longer before checking"},
-     {"id": "c", "label": "Lock the whole accounts table at the start of each transfer"},
-     {"id": "d", "label": "Page an operator for each deadlock error"}
+     {
+      "id": "a",
+      "label": "Retry the transaction within a limit"
+     },
+     {
+      "id": "b",
+      "label": "Rerun just the last update indefinitely"
+     },
+     {
+      "id": "c",
+      "label": "Lock the entire table for future requests"
+     },
+     {
+      "id": "d",
+      "label": "Raise the delay before checking for cycles"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The victim’s work is cleanly rolled back, so retrying the transaction is the designed-for response, bounded so a persistent conflict does not loop. A longer deadlock_timeout just delays detection, a table lock serialises all transfers, and a few deadlocks a day at peak is expected contention rather than an incident."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "Re-run the full transaction with a small retry budget and delay. Track repeated conflicts. A growing rate is a reason to inspect the order of the locks and how long they are held."
    },
    {
     "id": "t721-a5",
     "concept": "observing-locks",
     "type": "multiple_choice",
-    "prompt": "Which pair of PostgreSQL views shows who holds a lock and who is waiting for it?",
+    "prompt": "Which PostgreSQL views show lock requests and session activity for an ongoing wait?",
     "choices": [
-     {"id": "a", "label": "pg_locks joined to pg_stat_activity"},
-     {"id": "b", "label": "pg_stat_statements and pg_stat_user_tables"},
-     {"id": "c", "label": "pg_stat_replication and the WAL receiver view"},
-     {"id": "d", "label": "EXPLAIN output and the visibility map"}
+     {
+      "id": "a",
+      "label": "pg_locks and pg_stat_activity"
+     },
+     {
+      "id": "b",
+      "label": "pg_stat_statements and pg_stat_user_tables"
+     },
+     {
+      "id": "c",
+      "label": "pg_stat_replication and the WAL receiver view"
+     },
+     {
+      "id": "d",
+      "label": "EXPLAIN output and the visibility map"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "pg_locks lists granted and awaited locks while pg_stat_activity’s wait_event columns name each session’s blocker, and joining them shows the wait queue. Statement statistics, replication views, plans and the visibility map answer different questions."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "Inspect the lock modes and the activity of the sessions. The pg_blocking_pids function helps establish the actual blockers, including earlier waiters. A wait event alone does not identify the blocking session."
    },
    {
     "id": "t721-a6",
     "concept": "lock-ordering",
     "type": "tradeoff",
-    "prompt": "A nightly job reprices every line of every open order while support tools update single lines all day.",
+    "prompt": "A nightly job reprices orders while the support tool edits several lines of one order at a time. How can they limit waits and avoid taking line locks in opposite orders?",
     "constraints": [
-     "The job touches thousands of rows",
-     "Interactive updates hit the same rows",
-     "The job runs for about an hour"
+     "Orders can be repriced independently",
+     "Both tools update overlapping line items",
+     "Support needs short waits"
     ],
     "approaches": [
-     {"id": "p1", "label": "One big transaction processing orders in id order", "description": "Ordered, long"},
-     {"id": "p2", "label": "Small transactions, one per order, each in id order", "description": "Ordered, short"},
-     {"id": "p3", "label": "Small transactions in arrival order, retrying on deadlock", "description": "Unordered"}
+     {
+      "id": "p1",
+      "label": "One transaction for the entire night",
+      "description": "Sort the IDs but keep locks across all orders"
+     },
+     {
+      "id": "p2",
+      "label": "One transaction per order",
+      "description": "Use a shared line ID order in both tools"
+     },
+     {
+      "id": "p3",
+      "label": "Process lines in arrival order",
+      "description": "Retry collisions as they occur"
+     }
     ],
     "correctApproachId": "p2",
     "rationaleOptions": [
-     {"id": "r1", "label": "A shared locking order means the job and tools can wait but not cycle"},
-     {"id": "r2", "label": "Short transactions shrink the window in which a conflict can form"},
-     {"id": "r3", "label": "Lock order is irrelevant once deadlock detection exists"},
-     {"id": "r4", "label": "One big transaction holds fewer locks overall"}
+     {
+      "id": "r1",
+      "label": "The two tools agree on which line to lock first"
+     },
+     {
+      "id": "r2",
+      "label": "An order can release its locks before the next is repriced"
+     },
+     {
+      "id": "r3",
+      "label": "Detection makes the order of locks irrelevant"
+     },
+     {
+      "id": "r4",
+      "label": "A single nightly transaction keeps fewer locks at peak"
+     }
     ],
-    "correctRationaleIds": ["r1", "r2"],
-    "distractorRationaleIds": ["r3", "r4"],
+    "correctRationaleIds": [
+     "r1",
+     "r2"
+    ],
+    "distractorRationaleIds": [
+     "r3",
+     "r4"
+    ],
     "rationaleConflicts": {
-     "r3": "Detection finds cycles but still aborts and reruns work; ordering prevents the aborts, not just the hang.",
-     "r4": "A transaction keeps the locks it takes until commit, so one long transaction accumulates an hour of locks."
+     "r3": "Breaking a cycle includes an aborted transaction and potentially a retry. Preventing the cycle avoids that work.",
+     "r4": "A long transaction can retain locks from earlier orders until the final commit."
     },
-    "explanation": "Ordering by id prevents the cycle, and short per-order transactions bound both the lock window and the blast radius if one batch still deadlocks. One ordered mega-transaction avoids cycles too but holds its locks for the whole run, and unordered-with-retries accepts avoidable aborts all night."
+    "explanation": "Commit independently by order when the business rule allows it. Both tools should request the lines in the same stable order. That shortens waits and avoids this source of cycles."
    }
   ],
   "flashcards": [
    {
     "id": "t721-f1",
-    "front": "How does PostgreSQL detect a deadlock?",
-    "back": "After a wait exceeds deadlock_timeout it walks the wait-for graph for a cycle."
+    "front": "What is the difference between waiting and deadlock?",
+    "back": "In a deadlock the dependencies form a cycle. No participant in that cycle can finish on its own."
    },
    {
     "id": "t721-f2",
-    "front": "How does lock ordering prevent deadlocks?",
-    "back": "One shared order for taking locks means waits form a line, never a cycle."
+    "front": "Why does a shared lock order help?",
+    "back": "A waiting transaction cannot already hold a later lock that the first one needs."
    },
    {
     "id": "t721-f3",
-    "front": "What should an application do with a deadlock error?",
-    "back": "Retry the rolled-back transaction a small, bounded number of times."
+    "front": "What must a retry include after a deadlock?",
+    "back": "Start a fresh transaction, repeat the reads and decisions, and limit attempts."
    }
   ],
   "sources": [
@@ -494,168 +804,277 @@
    {
     "title": "MySQL 8.4: Deadlocks in InnoDB",
     "url": "https://dev.mysql.com/doc/refman/8.4/en/innodb-deadlocks.html"
+   },
+   {
+    "title": "PostgreSQL deadlock detection delay",
+    "url": "https://www.postgresql.org/docs/current/runtime-config-locks.html"
+   },
+   {
+    "title": "PostgreSQL session and blocker information",
+    "url": "https://www.postgresql.org/docs/current/functions-info.html"
    }
   ],
   "deep": {
-   "teaches": ["deadlock-detection", "deadlock-timeout", "lock-ordering", "deadlock-retry", "observing-locks"],
+   "teaches": [
+    "deadlock-detection",
+    "deadlock-timeout",
+    "lock-ordering",
+    "deadlock-retry",
+    "observing-locks"
+   ],
    "mechanism": {
-    "title": "How a lock wait becomes a deadlock error",
+    "title": "Find the cycle before choosing a remedy",
     "steps": [
-     "Row and table locks form a wait-for graph: an edge from each waiting transaction to each holder it needs. Most of the time the graph is a forest of short chains, and waits resolve when the holder commits.",
-     "Detection is deliberately lazy in PostgreSQL. A backend that has waited longer than deadlock_timeout, one second by default, walks the graph looking for a cycle through itself. Sleeping on every lock request would waste work; a one-second delay trades a brief hang for near-zero steady-state cost.",
-     "When a cycle exists, the engine picks a victim and aborts it. PostgreSQL rolls back the transaction running the check or another member of the cycle; InnoDB chooses the transaction that has modified the fewest rows, which is cheapest to undo. The victim gets a deadlock error while the rest of the cycle proceeds.",
-     "Cycles need cycles in ordering: A takes lock 1 then 2, B takes 2 then 1. A shared acquisition order, such as sorting ids or always locking parents before children, makes the wait-for graph acyclic by construction, so deadlock rates fall to near zero rather than being managed.",
-     "InnoDB adds a twist: next-key and gap locks mean inserts can deadlock on ranges of index records, not only on rows that exist. Keeping transactions short and indexing the columns used for locking reduces both the range each lock covers and the window a conflict needs.",
-     "Deadlock retries belong in the application: the victim saw none of its changes commit, so re-running the same transaction is safe. Bound the retries and add a small jittered delay so two victims do not collide again in lockstep."
+     "Sketch each active transaction with a line to whatever it is waiting for. In a typical queue the chain ends at a transaction still making progress. The current holder may simply need time to commit. A cycle brings you back to a participant that is already waiting.",
+     "Timing matters. Two requests can ask for rows in opposite orders without deadlocking if one manages to finish first. Even two simultaneous transfers that share a single account may simply wait in line. You need the right combination of held resources and unresolved requests for a cycle.",
+     "PostgreSQL gives short waits a chance to resolve before it checks for a deadlock. The deadlock_timeout setting controls that delay. A lock timeout has a different purpose. It limits how long a statement may wait for a lock, regardless of whether that wait belongs to a cycle.",
+     "Keep a record of the failed operation and the competing path, without retaining sensitive customer information. Inspect which rows each transaction needed and the sequence of requests. A foreign key check or trigger can add a dependency that is easy to overlook if you read only the visible statements.",
+     "Use a consistent acquisition order across related paths and request an appropriate lock mode upfront. Upgrading a weaker lock later can introduce a separate conflict. Keep the transaction short and avoid external calls while locks are held. Reproduce the original overlap using two test sessions.",
+     "Treat the error as a transaction failure. Roll back the failed work as appropriate for the driver, start with current data and keep the operation’s identity on retries. If the transaction also initiated an external effect, reconcile that outcome separately. A database rollback cannot unsend an email."
     ]
    },
    "useWhen": [
-    "Transactions update several rows or tables that other transactions also touch, such as transfers between accounts.",
-    "Deadlock errors appear in logs and you need to decide between fixing the order, shortening the transaction or just retrying."
+    "Several workflows update overlapping sets of rows in a different order.",
+    "Conflict reports rose after a release added a second write path."
    ],
    "avoidWhen": [
-    "Avoid reaching for table-level locks to prevent deadlocks; serialising the whole table costs far more than the occasional abort.",
-    "Avoid raising deadlock_timeout to hide deadlocks; it delays detection without removing the cycle."
+    "A session waits for a long report that can still finish. Look for a long-held lock before assuming a deadlock.",
+    "An immediate retry would repeat an external effect without knowing the earlier outcome."
    ],
    "tradeoffs": {
-    "columns": ["Strategy", "What it fixes", "What it costs"],
+    "columns": [
+     "Strategy",
+     "What it fixes",
+     "What it costs"
+    ],
     "rows": [
-     ["Shared lock order", "Cycles cannot form between ordered transactions", "Every code path must agree on the order"],
-     ["Shorter transactions", "Smaller conflict window, less lock time", "More commits, more WAL and round trips"],
-     ["Bounded retries", "Survives unavoidable deadlocks", "Extra latency and a chance of repeated aborts"]
+     [
+      "Shared lock order",
+      "Prevents the demonstrated cycle",
+      "All relevant writers must use it"
+     ],
+     [
+      "Short transactions",
+      "Reduces overlap",
+      "Some jobs need several commits"
+     ],
+     [
+      "Bounded retries",
+      "Recovers from a detected abort",
+      "Additional work and delay"
+     ]
     ]
    },
    "numbers": {
-    "title": "How often unordered transfers collide",
+    "title": "Count the work lost on a retry",
     "assumptions": [
-     "400 two-account transfers per second between accounts drawn from 1,000",
-     "Each transfer holds its row locks for about 5 ms",
-     "Illustrative figures; real contention depends on the account distribution"
+     "A batch changes 500 orders",
+     "A deadlock aborts the transaction during order 401",
+     "Orders can be committed independently and the job tracks progress"
     ],
     "steps": [
-     "Locks held at a typical instant: 400 × 0.005 ≈ 2 transfers in flight.",
-     "Two in-flight transfers share an account with probability about 4 in 1,000: two accounts each over 1,000 accounts.",
-     "When a colliding pair takes its locks in opposite orders it deadlocks; in the same order it merely waits 5 ms.",
-     "Unordered, roughly half the colliding pairs become abort-and-retry work; ordered, that share falls to zero."
+     "A single transaction loses all 400 completed order edits when it rolls back.",
+     "With groups of 50, the first eight groups have already committed.",
+     "Only the ninth group needs another attempt. At most 50 orders are in that group."
     ],
-    "result": "Even rare collisions are worth ordering for: half of them turn into retries at zero benefit, and ordering converts them all into short waits."
+    "result": "Smaller groups reduce how much work one abort can undo. They change the publication boundary, so verify that partial progress is allowed."
    },
    "india": {
-    "title": "Deadlock guidance in the PostgreSQL and InnoDB manuals",
-    "label": "Official documentation",
-    "body": "PostgreSQL’s explicit-locking chapter defines the wait-for cycle, names deadlock_timeout and the one-second default, and recommends consistent lock ordering. MySQL’s Deadlocks in InnoDB page walks through a two-transaction example, explains that the engine rolls back the transaction modifying fewer rows, and lists the standard defences: same order of operations, small transactions and retrying on the error."
+    "title": "The nightly job read the file backwards",
+    "label": "Illustrative stock import",
+    "body": "A stock import follows an input file listing product 9 before product 7. Checkout sorts its basket and asks for 7 first. Each path succeeds on its own. Running them together reproduces the cycle. The team changes the import to use the same order and repeats the overlap. One transaction now waits briefly while the other finishes."
    },
    "pitfalls": [
     {
-     "trap": "“Deadlocks are unavoidable, we just retry everything forever.”",
-     "say": "“Retry, but bound it, and I would fix the lock order so most cycles never form.”"
+     "trap": "“Retry until the database gives in.”",
+     "say": "Limit retries and collect evidence about recurring cycles."
     },
     {
-     "trap": "“Bump deadlock_timeout and the deadlocks go away.”",
-     "say": "“That only slows detection; the transactions still wait for ever until someone checks the graph.”"
+     "trap": "“A bigger detection delay fixes it.”",
+     "say": "A delay only changes when the database looks. Remove the conflicting acquisition order."
     }
    ],
    "takeaways": [
-    "A deadlock is a wait-for cycle; detection aborts one transaction so the rest proceed.",
-    "A shared lock order prevents cycles instead of surviving them.",
-    "Short transactions shrink both the conflict window and the retry cost.",
-    "pg_locks and pg_stat_activity show the queue before the detector fires."
+    "A deadlock requires a cycle of dependencies.",
+    "Acquire related locks in a shared order.",
+    "Keep the unit of rollback small where the rules allow.",
+    "Retry the decision within a budget."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which pair of lock sequences deadlocks?",
-   "prompt": "Two transactions each update accounts 7 and 9. Which pair of lock sequences can deadlock?",
+   "title": "Which pair can get stuck?",
+   "prompt": "A and B both need exclusive access to rows 7 and 9. Each transaction keeps the first lock until it has both. Which order can produce a cycle?",
    "choices": [
     {
      "id": "a",
-     "label": "A locks 7 then 9; B locks 7 then 9",
-     "feedback": "Same order: B just waits for A’s lock on 7. No cycle."
+     "label": "A and B both start with 7",
+     "feedback": "Whoever gets 7 first can still acquire 9. The other transaction has nothing to hold it up."
     },
     {
      "id": "b",
-     "label": "A locks 7 then 9; B locks 9 then 7",
-     "feedback": "Right: A can hold 7 wanting 9 while B holds 9 wanting 7, a cycle."
+     "label": "A starts with 7 and B starts with 9",
+     "feedback": "If both get their first lock before asking for the second, each waits for the other."
     },
     {
      "id": "c",
-     "label": "A locks 9 then 7; B locks 9 then 7",
-     "feedback": "The order is unusual but shared, so waits form a line, not a cycle."
+     "label": "A and B both start with 9",
+     "feedback": "Descending order works here too. Only one transaction gets past the first lock request."
     }
    ],
    "correctId": "b",
-   "reveal": "Cycles need opposite orders. Any single ordering, even a strange one like 9 before 7, removes deadlocks between transactions that follow it."
+   "reveal": "For this pair of locks, agreement on order matters more than the direction. Conflicting order makes a cycle possible when the requests overlap."
   },
   "seeAlso": [
-   {"topicId": 72, "why": "Optimistic versus pessimistic concurrency at the design level"},
-   {"topicId": 268, "why": "Row locks and MVCC are the machinery deadlocks build on"},
-   {"topicId": 286, "why": "Database locks are mutual exclusion; the OS lesson carries the theory"}
-  ]
+   {
+    "topicId": 72,
+    "why": "Choose between waiting and detecting a conflict at save time."
+   },
+   {
+    "topicId": 268,
+    "why": "Find out what a row lock actually blocks."
+   },
+   {
+    "topicId": 286,
+    "why": "Apply the same ordering rule to shared memory."
+   }
+  ],
+  "problem": {
+   "view": "trace",
+   "title": "Two baskets lock each other out",
+   "prompt": "A basket lists products 7 and 9. Another lists 9 and 7. Each checkout locks its first item. Change the rule so both can finish.",
+   "caption": "Stock rows needed",
+   "labels": [
+    "Basket A",
+    "Basket B",
+    "Progress"
+   ],
+   "before": [
+    "Holds 7, needs 9",
+    "Holds 9, needs 7",
+    "Stopped"
+   ],
+   "actions": [
+    {
+     "label": "Increase the lock wait",
+     "values": [
+      "Waits for 9",
+      "Waits for 7",
+      "Still stuck"
+     ],
+     "feedback": "Neither basket can release its first row until it gets the second. Waiting longer leaves that dependency intact."
+    },
+    {
+     "label": "Trust the order in each basket",
+     "values": [
+      "7 then 9",
+      "9 then 7",
+      "Cycle possible"
+     ],
+     "feedback": "Each basket is consistent with itself. The two paths still disagree about the first row."
+    },
+    {
+     "label": "Lock by ascending product ID",
+     "values": [
+      "7 then 9",
+      "Waits for 7",
+      "One at a time"
+     ],
+     "feedback": "B waits before it can hold row 9. A can finish, release its locks and let B continue.",
+     "solved": true
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Replay the same arrivals",
+    "details": [
+     "Allow a longer wait",
+     "Follow the request list",
+     "Sort both ID lists first"
+    ]
+   }
+  }
  },
  {
   "id": 722,
   "slug": "planner-statistics-and-plan-regressions",
   "region": "f4-databases",
   "order": 33,
-  "title": "Planner Statistics and Plan Regressions",
+  "title": "When Query Plans Change",
   "kind": "lesson",
   "objectives": [
-   "Explain what ANALYZE collects and where the planner reads it",
-   "Diagnose a plan regression caused by stale or coarse statistics",
-   "Choose between refreshing, raising the target and extended statistics"
+   "Find the first row estimate that changed",
+   "Distinguish an old sample from a missing relationship",
+   "Choose the smallest statistics change to test"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
-  "prereqIds": [265],
+  "prereqIds": [
+   265
+  ],
   "cards": [
    {
     "id": "t722-c1",
     "kind": "text",
-    "title": "What ANALYZE stores about each column",
-    "body": "ANALYZE samples a slice of each table and writes per-column facts into pg_stats: the most common values with their frequencies, a histogram over the rest, a distinct-count estimate and the null fraction. The planner never sees the table itself; every row estimate behind every plan comes from that stored snapshot.",
-    "teaches": ["statistics"]
+    "title": "How does the planner know what’s common?",
+    "body": "PostgreSQL’s ANALYZE samples a large table and collects summaries. In pg_stats you can find frequent values and their shares, a histogram describing other values, an estimate of how many distinct values exist and the fraction of missing values.",
+    "teaches": [
+     "statistics"
+    ]
    },
    {
     "id": "t722-c2",
     "kind": "diagram",
-    "title": "From a histogram to a row estimate",
-    "body": "Two filters priced from stored statistics on a 5,000,000-row table.",
-    "teaches": ["row-estimates"],
+    "title": "Worked example · Count before you read",
+    "body": "A dashboard needs active accounts created after a certain date. Estimate how much work follows if status and date are independent.",
+    "teaches": [
+     "row-estimates"
+    ],
     "steps": [
-     "Filter on status = 'active': the most-common-values list says 72%",
-     "Filter on created_at beyond a cutoff: histogram buckets say 8%",
-     "Independence assumed: 0.72 × 0.08 ≈ 5.8% of the table",
-     "On 5,000,000 rows the planner expects about 290,000",
-     "Each join method and index choice is priced against that 290,000"
+     "There are five million accounts. The most common values list puts active at 72%.",
+     "The date histogram suggests 8% of accounts are recent.",
+     "Multiply the fractions. 0.72 × 0.08 = 0.0576, or 5.76%.",
+     "The estimate is 5,000,000 × 0.0576 = 288,000 accounts.",
+     "If almost all new accounts are active, the real count can be higher."
     ]
    },
    {
     "id": "t722-c3",
     "kind": "text",
-    "title": "Misconception: statistics describe the table as it is now",
-    "body": "Statistics are a photograph, not a live feed. Between ANALYZE runs the table can double, shift distribution or drain, and the planner keeps costing plans against the old picture. Autovacuum re-analyses changed tables on a schedule, so a bulk load minutes ago can leave estimates describing a table that no longer exists.",
-    "teaches": ["stale-stats"]
+    "title": "Misconception · The sample is up to date",
+    "body": "A bulk import changes the mix of orders in minutes. The last column sample might still describe yesterday. Automatic analysis catches up after enough changes, but the report can run before that happens. Check the last analysis time.",
+    "teaches": [
+     "stale-stats"
+    ]
    },
    {
     "id": "t722-c4",
     "kind": "text",
-    "title": "The plan that flips when statistics refresh",
-    "body": "A regression needs no code change. ANALYZE runs, a row estimate crosses a cost threshold, say the assumed probe count inside a nested loop, and the planner switches to a plan shape that is worse for the real data. The query regressed because the model of the data moved, which is why diffing estimated against actual rows explains most overnight flips.",
-    "teaches": ["plan-regression"]
+    "title": "Why did the plan change overnight?",
+    "body": "The application stayed the same. A fresh sample changed the expected number of matches. A different join now looks cheaper. A switch to a slower plan is a plan regression. Compare both plans using the same input before attributing the change to the refresh.",
+    "teaches": [
+     "plan-regression"
+    ]
    },
    {
     "id": "t722-c5",
     "kind": "text",
-    "title": "Correlated filters multiply the wrong guess",
-    "body": "Estimates treat columns as independent: city = 'Bengaluru' AND state = 'Karnataka' multiplies two selectivities, so a city that sits inside its own state is under-counted by orders of magnitude. Extended statistics, created explicitly over a column group, let ANALYZE record the dependency so the estimate stops multiplying independent guesses.",
-    "teaches": ["extended-statistics"]
+    "title": "Does the state filter remove anyone?",
+    "body": "Among these records, the city Mysuru determines the state Karnataka. Treating the two filters as independent throws away real matches in the estimate. Change the state’s share and see what happens.",
+    "teaches": [
+     "extended-statistics"
+    ],
+    "demo": "column-pair",
+    "note": "In PostgreSQL you can define extended statistics on a group of columns, then run ANALYZE to collect them. A dependency can improve estimates for suitable equality conditions."
    },
    {
     "id": "t722-c6",
     "kind": "text",
-    "title": "Trap: raising the statistics target on every column",
-    "body": "A bigger target buys finer histograms and longer most-common-value lists, but ANALYZE pays for it in sampling time and stored statistics on every column. Raise the target only on the column whose skew fools the estimates; the rest keep the default and stay cheap to refresh.",
-    "teaches": ["statistics-target"]
+    "title": "Trap: paying for detail everywhere",
+    "body": "A column with an uneven distribution may need a longer list of frequent values or finer histogram boundaries. Try increasing its statistics target and measure again. Raising it across the whole database adds collection and storage costs to unrelated work.",
+    "teaches": [
+     "statistics-target"
+    ]
    }
   ],
   "questions": [
@@ -663,49 +1082,94 @@
     "id": "t722-a1",
     "concept": "stale-stats",
     "type": "multiple_choice",
-    "prompt": "A nightly bulk load doubled a table. The next morning a hot query switched to a plan that drags through a nested loop. EXPLAIN’s row estimates are far below the counts ANALYZE would report today. What is the most likely trigger?",
+    "prompt": "An import added millions of pending orders after the last analysis. The plan still expects a tiny pending list. What would you check first?",
     "choices": [
-     {"id": "a", "label": "The planner is still costing the table as it was before the load"},
-     {"id": "b", "label": "The load dropped the index the old plan relied on"},
-     {"id": "c", "label": "A cold buffer pool slowed the first runs of the day"},
-     {"id": "d", "label": "The new rows land outside the index’s sort order"}
+     {
+      "id": "a",
+      "label": "The sample still reflects yesterday’s status mix"
+     },
+     {
+      "id": "b",
+      "label": "The query lost an index during a recent rename"
+     },
+     {
+      "id": "c",
+      "label": "A cold cache changed the number of matches"
+     },
+     {
+      "id": "d",
+      "label": "The new rows are too large for the status field"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "Row estimates come from statistics taken before the load, so the planner priced the small table it remembered rather than the doubled table it has. Re-analysing refreshes the picture; nothing here dropped an index or changed ordering."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The saved frequency may describe the old mix. Check the analysis time, refresh the statistics where appropriate and see whether the estimate moves towards the measured count."
    },
    {
     "id": "t722-a2",
     "concept": "statistics",
     "type": "multiple_choice",
-    "prompt": "Which set of facts about a column does ANALYZE leave for the planner?",
+    "prompt": "Which information might you see for a column in PostgreSQL’s pg_stats view?",
     "choices": [
-     {"id": "a", "label": "Most common values, a histogram for the rest, distinct and null counts"},
-     {"id": "b", "label": "A sorted copy of every value the column has ever held"},
-     {"id": "c", "label": "The observed cost of the last hundred queries that filtered on it"},
-     {"id": "d", "label": "Row counts per hour so trends can be extrapolated"}
+     {
+      "id": "a",
+      "label": "Common values, frequencies and histogram bounds"
+     },
+     {
+      "id": "b",
+      "label": "A sorted copy of the original rows"
+     },
+     {
+      "id": "c",
+      "label": "The runtimes of the last hundred queries"
+     },
+     {
+      "id": "d",
+      "label": "Hourly traffic forecasts for that table"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "pg_stats stores a summary, not the data: frequent values with frequencies, histogram bounds over the remainder, plus distinct-count and null estimates. It holds no query history, no trend and certainly no full copy of the column."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The planner can use counts, frequencies and histogram bounds to estimate row counts. Execution histories and monitoring trends answer different questions."
    },
    {
     "id": "t722-a3",
     "concept": "plan-regression",
     "type": "drag_order",
-    "prompt": "Order how a routine statistics refresh produces a plan regression.",
+    "prompt": "A fresh sample changes a plan and the same dashboard becomes slower. Trace one possible sequence.",
     "items": [
-     {"id": "s1", "label": "A query runs under a plan chosen from hours-old statistics"},
-     {"id": "s2", "label": "Autovacuum analyses the table and writes fresh pg_stats rows"},
-     {"id": "s3", "label": "The new estimate pushes a costed alternative past the current plan"},
-     {"id": "s4", "label": "The planner switches plan shape and the query gets slower"}
+     {
+      "id": "s1",
+      "label": "The dashboard uses a plan based on the previous sample"
+     },
+     {
+      "id": "s2",
+      "label": "Automatic analysis collects new column statistics"
+     },
+     {
+      "id": "s3",
+      "label": "The next planning pass estimates a different route is cheaper"
+     },
+     {
+      "id": "s4",
+      "label": "The new route takes longer on the same report"
+     }
     ],
-    "correctOrder": ["s1", "s2", "s3", "s4"],
-    "explanation": "The engine answers the question the statistics ask, so a refresh can move an estimate across a cost threshold and flip the winner. The regression lives in the changed model of the data, not in a planner fault."
+    "correctOrder": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "explanation": "New information can change estimated costs enough to favour a different plan. Compare measured work before and after. A change of plan by itself is not a regression."
    },
    {
     "id": "t722-a4",
     "concept": "statistics",
     "type": "estimation",
-    "prompt": "pg_stats says 'archived' is a most common value covering 72% of a 3,000,000-row table. How many rows does the planner estimate for status = 'archived'?",
+    "prompt": "A table has three million rows. Its statistics estimate that 72% are archived. How many rows should the planner expect for that status?",
     "unit": "rows",
     "target": 2160000,
     "assumptions": [
@@ -714,70 +1178,117 @@
     ],
     "formula": "table rows × stored frequency of the value",
     "workedAnswer": "3,000,000 × 0.72 = 2,160,000 rows.",
-    "explanation": "Sanity check: the estimate is a direct lookup, not a guess; frequent values come straight from the stored frequency. 840,000 is the 28% remainder and 720,000 treats the frequency as a count.",
+    "explanation": "Sanity check. The share is just under three quarters. Three quarters of three million is 2.25 million, so the estimate should be a little smaller.",
     "tolerance": 0,
-    "trapAnswers": [840000, 720000]
+    "trapAnswers": [
+     840000,
+     720000
+    ]
    },
    {
     "id": "t722-a5",
     "concept": "extended-statistics",
     "type": "multiple_choice",
-    "prompt": "A filter on city and state is estimated a hundred times too low because the two columns are correlated. What gives the planner the missing fact?",
+    "prompt": "The city and state percentages look accurate separately, but the combined estimate is 100 times too low. What change would you test?",
     "choices": [
-     {"id": "a", "label": "Extended statistics created over the two columns together"},
-     {"id": "b", "label": "A higher statistics target on each column separately"},
-     {"id": "c", "label": "A composite index over the same two columns"},
-     {"id": "d", "label": "Running ANALYZE twice so sampling converges"}
+     {
+      "id": "a",
+      "label": "Collect extended statistics on the column pair"
+     },
+     {
+      "id": "b",
+      "label": "Increase the target for each column separately"
+     },
+     {
+      "id": "c",
+      "label": "Add a second index on the city alone"
+     },
+     {
+      "id": "d",
+      "label": "Repeat the existing single-column analysis"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "Single-column statistics cannot see dependence, so the two selectivities get multiplied as if the columns were unrelated. A column-group statistics object records the dependency directly; a bigger target keeps the same independence assumption and an index changes access paths, not the estimate."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "Collect a relationship between the two columns. Better single-column samples still leave the planner without that relationship. A composite index can change how to find rows without explaining how often this combination occurs."
    },
    {
     "id": "t722-a6",
     "concept": "plan-regression",
     "type": "tradeoff",
-    "prompt": "A dashboard query flipped to a slow plan the morning after ANALYZE refreshed a fast-growing table.",
+    "prompt": "A dashboard switched to a slow plan after analysis. Repeated samples give unstable counts for one unevenly distributed status. What experiment targets that evidence?",
     "constraints": [
-     "The query was fast for months on the old statistics",
-     "The table grows about 20% a day",
-     "One skewed status column drives the estimate"
+     "Daily growth of about 20%",
+     "One status value drives the row error",
+     "Regular analysis must continue"
     ],
     "approaches": [
-     {"id": "p1", "label": "Raise the statistics target on the skewed column and re-analyse", "description": "Better estimates"},
-     {"id": "p2", "label": "Pin the old plan with a hint so the planner stops re-deciding", "description": "Frozen plan"},
-     {"id": "p3", "label": "Disable ANALYZE on the table so the statistics stay put", "description": "Frozen statistics"}
+     {
+      "id": "p1",
+      "label": "Collect more detail for status",
+      "description": "Raise its statistics target and analyse again"
+     },
+     {
+      "id": "p2",
+      "label": "Keep the old plan",
+      "description": "Fix the query to the previous access path"
+     },
+     {
+      "id": "p3",
+      "label": "Stop analysing the table",
+      "description": "Keep the latest estimates in place"
+     }
     ],
     "correctApproachId": "p1",
     "rationaleOptions": [
-     {"id": "r1", "label": "The regression came from a coarse estimate, so better input fixes the cost comparison"},
-     {"id": "r2", "label": "A finer target on the skewed column keeps future refreshes from re-crossing the threshold"},
-     {"id": "r3", "label": "The old plan was fastest before, so freezing it is the durable answer"},
-     {"id": "r4", "label": "Frozen statistics keep the good plan without paying for re-analysis"}
+     {
+      "id": "r1",
+      "label": "A longer value list may capture the skew more accurately"
+     },
+     {
+      "id": "r2",
+      "label": "The extra detail is targeted while regular refreshes continue"
+     },
+     {
+      "id": "r3",
+      "label": "A good plan today will stay fast as the table grows"
+     },
+     {
+      "id": "r4",
+      "label": "Frozen statistics preserve the old fast choice"
+     }
     ],
-    "correctRationaleIds": ["r1", "r2"],
-    "distractorRationaleIds": ["r3", "r4"],
+    "correctRationaleIds": [
+     "r1",
+     "r2"
+    ],
+    "distractorRationaleIds": [
+     "r3",
+     "r4"
+    ],
     "rationaleConflicts": {
-     "r3": "The old plan was right for the old distribution; on a table growing 20% a day, the pin rots while the claim that it stays fastest goes unchecked.",
-     "r4": "Stale statistics are what caused the flip risk in the first place; freezing them keeps one plan by blinding the cost model to the growing table."
+     "r3": "The number and proportion of matching rows can change. A fixed plan cannot adapt to that shift.",
+     "r4": "The current sample already gave a poor result. Freezing it leaves those estimates in place."
     },
-    "explanation": "The flip happened because a coarse estimate moved past a threshold, so improving the estimate on the column that misleads is the durable fix. Pinning or freezing each buys tonight at the cost of a plan the data will outgrow."
+    "explanation": "Try collecting more detail for the problematic column, then compare estimates, plans and measured work. Keep the change only if it helps representative inputs. A frozen plan can become unsuitable as the table grows."
    }
   ],
   "flashcards": [
    {
     "id": "t722-f1",
-    "front": "What does ANALYZE record in pg_stats?",
-    "back": "Most common values with frequencies, histogram bounds, distinct-count and null estimates per column."
+    "front": "How does ANALYZE summarise a column?",
+    "back": "It samples data to estimate common values, their frequencies, a distribution for the rest, distinct counts and nulls."
    },
    {
     "id": "t722-f2",
-    "front": "Why can a fresh ANALYZE make a query slower?",
-    "back": "New estimates can push a costed alternative past the current plan, flipping the winner."
+    "front": "How can a refresh change the query plan?",
+    "back": "A different row estimate changes the costs assigned to the candidate plans."
    },
    {
     "id": "t722-f3",
-    "front": "When do single-column statistics mislead?",
-    "back": "On correlated columns: independent selectivities multiply into a badly wrong estimate."
+    "front": "Why could a second filter be redundant?",
+    "back": "A value in the first column may determine the second. Treating the filters as independent can underestimate the result."
    }
   ],
   "sources": [
@@ -792,169 +1303,261 @@
    {
     "title": "PostgreSQL: ANALYZE",
     "url": "https://www.postgresql.org/docs/current/sql-analyze.html"
+   },
+   {
+    "title": "PostgreSQL combined column statistics",
+    "url": "https://www.postgresql.org/docs/current/sql-createstatistics.html"
    }
   ],
   "deep": {
-   "teaches": ["statistics", "row-estimates", "stale-stats", "plan-regression", "extended-statistics", "statistics-target"],
+   "teaches": [
+    "statistics",
+    "row-estimates",
+    "stale-stats",
+    "plan-regression",
+    "extended-statistics",
+    "statistics-target"
+   ],
    "mechanism": {
-    "title": "How a sampled snapshot prices every plan",
+    "title": "Distinguish three kinds of bad estimate",
     "steps": [
-     "ANALYZE reads a random sample of heap pages and summarises each column: up to a statistics-target number of most common values with frequencies, the same number of histogram bounds over the rest, a distinct-count estimate and the null fraction. Everything lands in pg_statistic, surfaced through pg_stats.",
-     "Every plan begins life as a row estimate. A predicate matching a most common value reads its frequency directly; a range predicate interpolates between histogram bounds; several predicates multiply their selectivities as though the columns were independent.",
-     "Those estimates feed the cost model. Whether an index probe beats a scan, a nested loop beats a hash join, or a sort fits in memory all hang on the same predicted row counts, so one wrong estimate bends every comparison downstream of it.",
-     "Statistics go stale the moment data changes, because nothing updates them between ANALYZE runs. Autovacuum re-analyses tables once enough rows have changed, but a bulk load can leave the planner costing a table a quarter of the size it has become.",
-     "A regression is often a refresh landing badly rather than staleness itself: the new estimate crosses a cost threshold and the planner switches to a plan shape that fits the real data worse. The engine answered a different question because its input changed.",
-     "Where single-column statistics cannot see dependence, extended statistics record it. A statistics object over a column group makes ANALYZE track combined dependencies and distinct counts, so correlated predicates stop being priced as independent multiplications."
+     "Save the plan, the values supplied to the query, the table size and the elapsed time. Compare the slow and fast runs on similar inputs. A report for an entire state and a report for one small city may have the same SQL but deserve different work.",
+     "Start with the nearest scan where actual and expected rows disagree. The planner can estimate the frequency of a common value from a list and the fraction of values in a range from a histogram. Both are summaries. A sample that misses a rare but important group can make a repeated lookup seem cheaper than it is.",
+     "First check freshness. A recent change to a large fraction of the rows can make a previously accurate distribution irrelevant. Compare when the load finished with the last analysis. PostgreSQL can adjust table size estimates as a relation grows without knowing how the frequencies of individual values have changed.",
+     "Next check detail. If a fresh sample still estimates a single value badly, look at the column’s statistics target and distribution. Try collecting more detail for just that column, run analysis again and record how much the estimate and execution change. A bigger target also adds work at analysis time.",
+     "Finally test dependence. Compare the observed share matching each condition with the share matching both. If city determines state for your dataset, a dependency statistic may help. For a few unusually common combinations, a multicolumn list of frequent values can be more informative. Collect the new statistics after defining them.",
+     "A more accurate estimate does not guarantee a faster plan. The slow part could be a sort spilling to storage, a lock wait or a missing index. Compare the next plan and the time spent in its expensive nodes. Check several representative values and keep the old measurements for comparison."
     ]
    },
    "useWhen": [
-    "A query changed plan with no code or schema change; compare estimated with actual rows before touching indexes or settings.",
-    "A skewed or correlated column produces estimates orders of magnitude off, and a targeted statistics change can fix the input instead of forcing the output."
+    "A load changed the distribution before a report ran.",
+    "A frequent combination of filters is estimated poorly even after a fresh sample."
    ],
    "avoidWhen": [
-    "Avoid raising default_statistics_target globally to fix one bad estimate; every column then pays the sampling and storage cost.",
-    "Avoid ritual ANALYZE runs without first checking whether the estimates are stale, since a fresh sample changes plans again and can repeat the regression."
+    "A slow request spends most of its time waiting for a lock.",
+    "The estimates already match the data closely. Check actual I/O and the work each row requires."
    ],
    "tradeoffs": {
-    "columns": ["Lever", "What it fixes", "What it costs"],
+    "columns": [
+     "Lever",
+     "What it fixes",
+     "What it costs"
+    ],
     "rows": [
-     ["Run ANALYZE", "Stale estimates after loads or churn", "Sampling time now, and the plan may still flip to a new shape"],
-     ["Raise the column’s target", "Skew a default histogram cannot see", "Slower analysis and larger stored statistics on that column"],
-     ["Create extended statistics", "Correlated predicates priced as independent", "Another object to maintain; it helps only the listed columns"]
+     [
+      "Refresh statistics",
+      "An old sample",
+      "Analysis time and a possible plan change"
+     ],
+     [
+      "Raise one target",
+      "A coarse single-column distribution",
+      "More statistics to collect and store"
+     ],
+     [
+      "Extended statistics",
+      "A relationship between filters",
+      "Another object to collect and maintain"
+     ]
     ]
    },
    "numbers": {
-    "title": "When a stale estimate buys a nested loop",
+    "title": "When a small guess creates a long loop",
     "assumptions": [
-     "Stale statistics estimate a filter at 40 rows",
-     "The real match is 900,000 rows",
-     "Each inner index probe costs about 0.05 ms",
-     "The rejected scan-and-hash would take about 10 s"
+     "The filter predicts 40 rows and actually passes 900,000",
+     "Each inner probe takes 0.05 ms in this serial model",
+     "A measured alternative takes 10 seconds"
     ],
     "steps": [
-     "Planned cost: 40 probes × 0.05 ms ≈ 2 ms, so the nested loop looks free next to a 10 s hash build.",
-     "Real work: 900,000 probes × 0.05 ms ≈ 45 s of index lookups for a single query.",
-     "Estimate error: 900,000 ÷ 40 = 22,500×, enough to invert the whole cost comparison.",
-     "After ANALYZE the estimate lands near the truth and the hash join wins its cost comparison again."
+     "The planned loop suggests 40 × 0.05 = 2 ms of probes.",
+     "The actual loop takes 900,000 × 0.05 = 45,000 ms, or 45 seconds.",
+     "The count was low by 900,000 ÷ 40 = 22,500 times.",
+     "With these timings the alternative would save about 35 seconds. Test whether better statistics change the choice."
     ],
-    "result": "A large estimate error does not just misprice a plan; it picks a different algorithm, so the miss multiplies by row count rather than adding a few per cent."
+    "result": "The error affects how often the inner lookup runs. Investigate the outer filter first."
    },
    "india": {
-    "title": "Statistics arithmetic in the PostgreSQL manual",
-    "label": "Official documentation",
-    "body": "The manual’s planner-statistics chapter walks through the same most-common-value and histogram arithmetic used here, and the statistics-details appendix shows the pg_stats rows behind it. It documents default_statistics_target, which can be raised per column, and the CREATE STATISTICS reference describes the dependencies and distinct counts ANALYZE collects over correlated column groups, all official documented behaviour rather than folklore."
+    "title": "How one city disappeared from the estimate",
+    "label": "Illustrative address search",
+    "body": "An address directory contains 100,000 entries. One thousand list Mysuru and ten thousand list Karnataka. Multiplying the separate fractions predicts only 100 rows for both. All 1,000 Mysuru addresses are actually in Karnataka. The team tests dependency statistics and checks the measured count again before adding another index to the table."
    },
    "pitfalls": [
     {
-     "trap": "“The plan changed on its own, so the planner is buggy.”",
-     "say": "“Plans follow the statistics; I would diff the estimates first, not blame the engine.”"
+     "trap": "“The plan changed, so analysis broke it.”",
+     "say": "Compare the old and new estimates with actual rows for the same values."
     },
     {
-     "trap": "“Set the statistics target high on every column for safety.”",
-     "say": "“Each raise slows ANALYZE on every column; I would target only the skewed columns that mislead the estimates.”"
+     "trap": "“Collect more detail on all columns.”",
+     "say": "Check whether the error belongs to one column or to a relationship between columns."
     }
    ],
    "takeaways": [
-    "The planner costs plans against a stored snapshot of the data, not the live table.",
-    "A plan regression after a statistics refresh is usually an estimate crossing a cost threshold, not a planner fault.",
-    "Raise statistics targets only on columns whose distribution actually misleads the estimates.",
-    "Correlated filters need extended statistics; single-column histograms multiply the wrong guess."
+    "A sample can be old, too coarse or missing a relationship.",
+    "Check row counts before changing access methods.",
+    "Collect extended statistics for the combination you can demonstrate.",
+    "Recheck time and rows after a change."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which plan does the stale estimate buy?",
-   "prompt": "pg_stats still says the status filter keeps 60 rows, but the table now keeps 3,000,000. The planner compares a nested loop with index probes against a hash join. Which does it cost lower?",
+   "title": "Which join looks cheaper?",
+   "prompt": "The planner expects 60 matches. A nested loop costs one unit per match. A hash join costs 500 units in this model. In reality three million rows match. Which plan looks cheaper before execution?",
    "choices": [
     {
      "id": "a",
-     "label": "The nested loop, trusting the 60-row estimate",
-     "feedback": "Right: the cost model sees 60 cheap probes and picks the nested loop; the real 3,000,000 rows never enter the maths."
+     "label": "The nested loop, at 60 units",
+     "feedback": "The estimate puts the loop below 500. The actual cost only becomes clear during execution."
     },
     {
      "id": "b",
-     "label": "The hash join, since the scan reveals the truth",
-     "feedback": "Plans are chosen before execution; the scan’s real row count stays invisible until the query runs."
+     "label": "The hash join, at 500 units",
+     "feedback": "That would win with the true row count. The planner currently expects only 60 probes."
     },
     {
      "id": "c",
-     "label": "Neither, because it re-samples the table first",
-     "feedback": "The planner never samples at query time; ANALYZE alone refreshes the picture it optimises against."
+     "label": "Neither until all rows are counted",
+     "feedback": "A planner can use sampled statistics to compare costs before it reads all the qualifying rows."
     }
    ],
    "correctId": "a",
-   "reveal": "The planner optimises against statistics rather than data, so a stale estimate buys a plan for a table that no longer exists."
+   "reveal": "The estimate makes the wrong join look attractive. Compare measured and estimated rows at the filter feeding the loop before changing the join itself."
   },
   "seeAlso": [
-   {"topicId": 23, "why": "Index layout decides which plans the cost model has to choose between"},
-   {"topicId": 265, "why": "The cost model this topic feeds gets its mechanics in the planner lesson"},
-   {"topicId": 624, "why": "Statement statistics are where a plan regression first shows up as a slow query"}
-  ]
+   {
+    "topicId": 23,
+    "why": "See the index paths that compete in the cost comparison."
+   },
+   {
+    "topicId": 265,
+    "why": "Follow row estimates through a plan."
+   },
+   {
+    "topicId": 624,
+    "why": "Find queries whose time changed across a release."
+   }
+  ],
+  "problem": {
+   "view": "bars",
+   "title": "The planner expects ten orders and gets a thousand",
+   "prompt": "The report filters by city and state. All 1,000 Mysuru orders are in Karnataka, yet the planner expects ten matches. Give it better evidence.",
+   "caption": "Rows matching both filters",
+   "labels": [
+    "Predicted",
+    "Actual"
+   ],
+   "before": [
+    "10",
+    "1,000"
+   ],
+   "actions": [
+    {
+     "label": "Count each column more precisely",
+     "values": [
+      "10",
+      "1,000"
+     ],
+     "feedback": "The separate percentages were already accurate. They do not say that these two values travel together."
+    },
+    {
+     "label": "Add memory for the join",
+     "values": [
+      "10",
+      "1,000"
+     ],
+     "feedback": "Memory can change the cost of a join. It tells the planner nothing about which cities are in Karnataka."
+    },
+    {
+     "label": "Collect statistics on the pair",
+     "values": [
+      "1,000",
+      "1,000"
+     ],
+     "feedback": "In this sample the city determines the state. Once the planner accounts for the relationship, it can stop applying a second independent discount.",
+     "solved": true
+    }
+   ]
+  }
  },
  {
   "id": 723,
   "slug": "vacuum-autovacuum-and-table-bloat",
   "region": "f4-databases",
   "order": 34,
-  "title": "Vacuum, Autovacuum and Table Bloat",
+  "title": "Vacuum and Old Row Versions",
   "kind": "lesson",
   "objectives": [
-   "Explain why MVCC leaves dead row versions behind",
-   "Tune autovacuum so cleanup keeps pace with churn",
-   "Tell reusable space from real bloat and know when a rewrite pays"
+   "Tell an old version from a removable one",
+   "Distinguish free space inside a file from free disk",
+   "Check whether a busy table needs earlier cleanup"
   ],
   "difficulty": 3,
   "durationMinutes": 14,
-  "prereqIds": [268],
+  "prereqIds": [
+   268
+  ],
   "cards": [
    {
     "id": "t723-c1",
     "kind": "text",
-    "title": "Dead versions are the price of snapshots",
-    "body": "PostgreSQL never overwrites a row in place. UPDATE inserts a new tuple version and marks the old one dead at commit; DELETE only marks. Each dead version keeps its heap slot because some open snapshot may still need to see it, and the space stays occupied until vacuum decides no snapshot can.",
-    "teaches": ["dead-tuples"]
+    "title": "Can we throw the old row away?",
+    "body": "A report started before a price change. PostgreSQL keeps the previous row version so that report can still see the value in its snapshot. A newer reader might already see the new price. The old slot becomes reusable only after it is safe to reclaim.",
+    "teaches": [
+     "dead-tuples"
+    ]
    },
    {
     "id": "t723-c2",
     "kind": "diagram",
-    "title": "What one vacuum pass reclaims",
-    "body": "The work a single autovacuum worker does on a busy table.",
-    "teaches": ["vacuum-mechanics"],
+    "title": "Worked example · Make room for two new rows",
+    "body": "An older report still needs one previous version. Run vacuum, then finish the report and run it again. Can you add both new rows without making the file bigger?",
+    "teaches": [
+     "vacuum-mechanics"
+    ],
     "steps": [
-     "Scan heap pages for versions no open snapshot can still see",
-     "Remove the dead tuples and mark the space reusable in the free space map",
-     "Set all-visible bits in the visibility map where every row is settled",
-     "Freeze rows whose transaction ids are ageing towards wraparound",
-     "Vacuum the indexes that point at the reclaimed heap space"
-    ]
+     "Find versions that no protected snapshot needs.",
+     "Reclaim eligible space and clean up obsolete index references as needed.",
+     "Record reusable space so future inserts can find it.",
+     "Mark settled pages all-visible where possible. Vacuum also freezes sufficiently old transaction IDs on surviving versions."
+    ],
+    "demo": "vacuum"
    },
    {
     "id": "t723-c3",
     "kind": "text",
-    "title": "Misconception: VACUUM returns disk space to the filesystem",
-    "body": "A plain vacuum marks space inside the table file as reusable; the file itself stays as large as its biggest moment. Only a full rewrite such as VACUUM FULL shrinks the file, and it takes an exclusive lock for the whole pass. Most tables never need the rewrite: reused space is free space for the next rows.",
-    "teaches": ["table-bloat"]
+    "title": "Misconception · A clean table must have a smaller file",
+    "body": "Plain VACUUM mainly makes space reusable inside the table. It can sometimes release completely empty pages at the end. VACUUM FULL rewrites the table to compact it and needs extra space and an exclusive lock. Check whether you actually need the disk back.",
+    "teaches": [
+     "table-bloat"
+    ]
    },
    {
     "id": "t723-c4",
     "kind": "text",
-    "title": "The oldest snapshot sets the cleanup horizon",
-    "body": "Vacuum may only remove versions that no running transaction can still see, so the oldest open snapshot in the cluster is the horizon everything waits on. A six-hour report, a session idle in transaction, or a lagging replication slot each pin every dead version younger than themselves, so vacuum scans but cannot reclaim past them.",
-    "teaches": ["cleanup-blockers"]
+    "title": "Cleanup has to wait for some readers",
+    "body": "An old snapshot may still need rows newer sessions no longer see. Check long-running transactions and any replication slots that retain an old cleanup horizon. Running a worker more frequently cannot remove a version that is still protected.",
+    "teaches": [
+     "cleanup-blockers"
+    ]
    },
    {
     "id": "t723-c5",
     "kind": "text",
-    "title": "Autovacuum is a throttle, not a janitor on call",
-    "body": "A table earns a pass when dead tuples exceed scale-factor times row count plus a small threshold, and each worker pauses under a cost limit so cleanup never starves foreground work. With the default 0.2 scale factor a 50,000-row table triggers at about 10,000 dead tuples while a 400-million-row table waits for 80 million; proportional triggers arrive late exactly where they hurt most.",
-    "teaches": ["autovacuum-tuning"]
+    "title": "A small percentage of a huge table",
+    "body": "Imagine a cleanup trigger of 50 changed row versions plus 20% of the row count. A small table with 50,000 rows reaches about 10,050. On 400 million rows the same formula gives more than 80 million. Inspect the settings for the actual table and version.",
+    "teaches": [
+     "autovacuum-tuning"
+    ],
+    "note": "This is one simplified trigger. Caps, insert activity, freezing requirements and available workers can also affect when a pass starts."
    },
    {
     "id": "t723-c6",
     "kind": "text",
-    "title": "Trap: disabling autovacuum to speed up a load",
-    "body": "Turning autovacuum off trades background churn for a debt that compounds: dead tuples pile up, statistics go stale, and transaction ids keep ageing towards the wraparound freeze that forces aggressive single-user recovery. Tune per-table settings or schedule the load around vacuum; switching it off borrows speed against the table’s health.",
-    "teaches": ["xid-wraparound", "autovacuum-tuning"]
+    "title": "Trap: switching off routine cleanup",
+    "body": "Vacuum helps prevent transaction ID wraparound as well as reclaiming old versions. Monitor the age of unfrozen IDs, the number of obsolete versions and time since the last pass. If the job falls behind, check what prevents progress before changing the schedule.",
+    "teaches": [
+     "xid-wraparound",
+     "autovacuum-tuning"
+    ]
    }
   ],
   "questions": [
@@ -962,63 +1565,122 @@
     "id": "t723-a1",
     "concept": "dead-tuples",
     "type": "multiple_choice",
-    "prompt": "An UPDATE commits on a PostgreSQL row. What has physically happened to the previous version of that row?",
+    "prompt": "A PostgreSQL UPDATE commits while an older report still needs the original row. What happens to that version?",
     "choices": [
-     {"id": "a", "label": "It was marked dead but keeps its heap slot until vacuum removes it"},
-     {"id": "b", "label": "It was overwritten in place once the commit record flushed"},
-     {"id": "c", "label": "It was moved into a rollback segment for undo"},
-     {"id": "d", "label": "It was frozen so no transaction could read it again"}
+     {
+      "id": "a",
+      "label": "It remains available to the older snapshot"
+     },
+     {
+      "id": "b",
+      "label": "The new values replace it for the running report"
+     },
+     {
+      "id": "c",
+      "label": "It moves to a separate undo database"
+     },
+     {
+      "id": "d",
+      "label": "It becomes a permanent copy in the index"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "MVCC writes a new version and marks the old one dead rather than erasing it, because older snapshots may still need it. In-place overwrite would break those readers; freezing marks transaction ids on live rows rather than disposing of dead ones."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The update creates a new version. Older snapshots can still need the previous one. Cleanup must wait until it is safe, and later page pruning or vacuum can reclaim the space."
    },
    {
     "id": "t723-a2",
     "concept": "cleanup-blockers",
     "type": "multiple_choice",
-    "prompt": "Autovacuum visits a table hourly yet its dead-tuple count keeps climbing. pg_stat_activity shows one reporting transaction open since yesterday. Why can vacuum not reclaim?",
+    "prompt": "An old reporting snapshot predates a burst of edits. Vacuum runs, yet many old versions remain. Which explanation fits?",
     "choices": [
-     {"id": "a", "label": "That snapshot can still see the old versions, so they stay alive"},
-     {"id": "b", "label": "Vacuum skips any table while a read is in flight"},
-     {"id": "c", "label": "Dead tuples survive until the writing transaction itself commits"},
-     {"id": "d", "label": "The table’s indexes block vacuum until they are rebuilt"}
+     {
+      "id": "a",
+      "label": "Cleanup must preserve what the report can still see"
+     },
+     {
+      "id": "b",
+      "label": "Vacuum cannot visit a table while a report reads it"
+     },
+     {
+      "id": "c",
+      "label": "Updating a row disables cleanup on that page"
+     },
+     {
+      "id": "d",
+      "label": "The indexes must be rebuilt before each cleanup"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The oldest open snapshot is the cleanup horizon: versions that transaction might still see must be kept no matter how often vacuum scans. Ordinary reads do not block vacuum; only snapshots older than the dead versions do, and the writers have already committed."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "A reader can still require versions that look obsolete to newer sessions. Check the actual retained snapshot and the progress of cleanup. Ordinary reading need not stop vacuum from visiting the table."
    },
    {
     "id": "t723-a3",
     "concept": "autovacuum-tuning",
     "type": "multiple_choice",
-    "prompt": "A 400-million-row table churns constantly but autovacuum visits it rarely under default settings. What is the structural reason?",
+    "prompt": "Consider only a proportional vacuum trigger of 20% of 400 million rows, with no smaller cap. Why can many changes accumulate before it fires?",
     "choices": [
-     {"id": "a", "label": "The proportional threshold needs about 80 million dead tuples before a pass"},
-     {"id": "b", "label": "Autovacuum ignores tables above a fixed maximum size"},
-     {"id": "c", "label": "The worker’s cost limit forbids touching large tables"},
-     {"id": "d", "label": "Each index on the table vetoes a vacuum pass"}
+     {
+      "id": "a",
+      "label": "It takes about 80 million changes to reach that share"
+     },
+     {
+      "id": "b",
+      "label": "A worker cannot scan more than a million rows"
+     },
+     {
+      "id": "c",
+      "label": "The trigger falls to zero once the table gets large"
+     },
+     {
+      "id": "d",
+      "label": "Each new index cancels a scheduled pass"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The trigger is scale factor times rows plus a small threshold: 0.2 × 400 million means roughly 80 million dead tuples accumulate before the first pass. There is no size cap on which tables qualify; the defaults simply scale the wait with the table."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The percentage corresponds to about 80 million row versions. Inspect whether another trigger applies and whether an earlier threshold would help this particular workload."
    },
    {
     "id": "t723-a4",
     "concept": "vacuum-mechanics",
     "type": "drag_order",
-    "prompt": "Order what one autovacuum pass does on a churned table.",
+    "prompt": "A report holds an older snapshot. Trace a row version from the update to reuse of its space.",
     "items": [
-     {"id": "s1", "label": "The table crosses its dead-tuple threshold and a worker claims it"},
-     {"id": "s2", "label": "The worker removes versions no open snapshot can still see"},
-     {"id": "s3", "label": "Settled pages are marked all-visible in the visibility map"},
-     {"id": "s4", "label": "Ageing transaction ids on surviving rows are frozen against wraparound"}
+     {
+      "id": "s1",
+      "label": "A report reads the original version"
+     },
+     {
+      "id": "s2",
+      "label": "An update commits a replacement while the report is open"
+     },
+     {
+      "id": "s3",
+      "label": "The report releases the last snapshot that needs the old row"
+     },
+     {
+      "id": "s4",
+      "label": "Cleanup reclaims the old slot for another row"
+     }
     ],
-    "correctOrder": ["s1", "s2", "s3", "s4"],
-    "explanation": "A pass exists because the proportional threshold tripped, and reclamation is bounded by the oldest open snapshot. Marking pages all-visible and freezing old transaction ids ride along on the same scan."
+    "correctOrder": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "explanation": "The new version can commit while the report still reads the older version. Once nothing needs the old value, cleanup can make that slot available to a later insert."
    },
    {
     "id": "t723-a5",
     "concept": "dead-tuples",
     "type": "estimation",
-    "prompt": "A 200,000-row table rewrites its full row set once a day, and each dead version occupies about a live row’s space. Vacuum lags for three days. Roughly how many dead tuples pile up?",
+    "prompt": "A table replaces 200,000 rows a day. Assume all earlier versions become obsolete and none are reclaimed for three days. How many obsolete versions accumulate?",
     "unit": "dead tuples",
     "target": 600000,
     "assumptions": [
@@ -1027,56 +1689,89 @@
     ],
     "formula": "rows rewritten per day × days without reclamation",
     "workedAnswer": "200,000 × 3 = 600,000 dead tuples.",
-    "explanation": "Sanity check: the table then carries three times its live size in dead space, which is why lagging vacuum shows up as growth rather than error. 200,000 counts one day only and 800,000 adds a fourth phantom day.",
+    "explanation": "Sanity check. Three complete rounds of replacements leave three old versions per live row. The current 200,000 rows are counted separately.",
     "tolerance": 0,
-    "trapAnswers": [200000, 800000]
+    "trapAnswers": [
+     200000,
+     800000
+    ]
    },
    {
     "id": "t723-a6",
     "concept": "table-bloat",
     "type": "tradeoff",
-    "prompt": "A 60 GB orders table is about 40% dead space after years of churn. A 30-minute weekend window is available.",
+    "prompt": "A shop must return disk space after a one-time purge. Its 60 GB table has about 24 GB of scattered free space and will not soon regrow. A tested rewrite fits the maintenance window. What meets the goal?",
     "constraints": [
-     "Roughly 24 GB of the file is reusable dead space",
-     "Plain autovacuum now keeps pace with daily churn",
-     "The window allows one exclusive-lock operation"
+     "Free space is scattered throughout the file",
+     "A rehearsal confirmed enough temporary space and exclusive access",
+     "Routine vacuum already keeps pace with new changes"
     ],
     "approaches": [
-     {"id": "p1", "label": "One VACUUM FULL in the window, then tuned autovacuum to hold the line", "description": "Rewrite once"},
-     {"id": "p2", "label": "Leave it: plain vacuum reuse means the file stops growing", "description": "Reuse only"},
-     {"id": "p3", "label": "Dump, drop and reload the table every month", "description": "Monthly rebuild"}
+     {
+      "id": "p1",
+      "label": "Compact once during maintenance",
+      "description": "Schedule the tested VACUUM FULL and check the new size"
+     },
+     {
+      "id": "p2",
+      "label": "Leave the table in place",
+      "description": "Rely on normal reuse of free pages"
+     },
+     {
+      "id": "p3",
+      "label": "Replace the database every month",
+      "description": "Keep repeating a full export and reload"
+     }
     ],
     "correctApproachId": "p1",
     "rationaleOptions": [
-     {"id": "r1", "label": "Plain vacuum reuses space inside the file but never shrinks it"},
-     {"id": "r2", "label": "One rewrite returns the 24 GB, and tuned autovacuum stops it growing back"},
-     {"id": "r3", "label": "Reuse alone eventually drains the dead space out of the file"},
-     {"id": "r4", "label": "A recurring dump-and-reload is cheaper than a single rewrite"}
+     {
+      "id": "r1",
+      "label": "Reusing gaps inside the file does not meet the disk-return goal"
+     },
+     {
+      "id": "r2",
+      "label": "A compact copy can release scattered free space after the switch"
+     },
+     {
+      "id": "r3",
+      "label": "Reusing gaps automatically shrinks the file"
+     },
+     {
+      "id": "r4",
+      "label": "A repeated full reload is needed after a single purge"
+     }
     ],
-    "correctRationaleIds": ["r1", "r2"],
-    "distractorRationaleIds": ["r3", "r4"],
+    "correctRationaleIds": [
+     "r1",
+     "r2"
+    ],
+    "distractorRationaleIds": [
+     "r3",
+     "r4"
+    ],
     "rationaleConflicts": {
-     "r3": "Reuse caps growth but leaves the file at its high-water mark; the 24 GB stays allocated for ever.",
-     "r4": "A monthly rebuild repeats the migration cost and downtime window without gaining anything over one well-timed rewrite."
+     "r3": "Internal gaps can serve new writes. Returning unused end pages is a different operation.",
+     "r4": "Routine cleanup already keeps pace. Repeating downtime for a past event adds cost without a new requirement."
     },
-    "explanation": "Since autovacuum already keeps pace, the dead space is a fixed historical debt that only a rewrite repays. One VACUUM FULL inside the window returns the space, and tuned settings keep churn from rebuilding it."
+    "explanation": "A controlled compaction can move live rows together and release the old file. Confirm temporary space, lock time and recovery arrangements first. Continue routine cleanup afterwards and measure how much space actually returns."
    }
   ],
   "flashcards": [
    {
     "id": "t723-f1",
-    "front": "What is a dead tuple?",
-    "back": "An old row version no snapshot can still see; vacuum makes its space reusable."
+    "front": "When is an old row version safe to reclaim?",
+    "back": "Once no relevant snapshot or other retention mechanism needs it."
    },
    {
     "id": "t723-f2",
-    "front": "Does a plain vacuum shrink the table file?",
-    "back": "No; it marks space reusable inside the file. Only a rewrite such as VACUUM FULL returns space."
+    "front": "Can a plain vacuum leave the file size unchanged?",
+    "back": "Yes. New rows can reuse the internal gaps. Empty pages at the end can sometimes be returned."
    },
    {
     "id": "t723-f3",
-    "front": "What blocks vacuum on a busy table?",
-    "back": "The oldest open snapshot: long transactions, idle-in-transaction sessions and lagging slots."
+    "front": "Why might repeated cleanup make little progress?",
+    "back": "An old snapshot or a replication slot can protect versions that still need to be kept."
    }
   ],
   "sources": [
@@ -1091,161 +1786,267 @@
    {
     "title": "PostgreSQL: Progress Reporting for VACUUM",
     "url": "https://www.postgresql.org/docs/current/progress-reporting.html"
+   },
+   {
+    "title": "PostgreSQL vacuum thresholds and limits",
+    "url": "https://www.postgresql.org/docs/current/runtime-config-vacuum.html"
    }
   ],
   "deep": {
-   "teaches": ["dead-tuples", "vacuum-mechanics", "table-bloat", "cleanup-blockers", "autovacuum-tuning", "xid-wraparound"],
+   "teaches": [
+    "dead-tuples",
+    "vacuum-mechanics",
+    "table-bloat",
+    "cleanup-blockers",
+    "autovacuum-tuning",
+    "xid-wraparound"
+   ],
    "mechanism": {
-    "title": "How updates become bloat and vacuum turns it back",
+    "title": "Follow a row through its second life",
     "steps": [
-     "PostgreSQL never overwrites a row in place. UPDATE inserts a new tuple version and marks the old one’s xmax; DELETE only marks. Each dead version keeps occupying its heap slot because an older snapshot may still need it.",
-     "Heap-only-tuple updates soften the cost: when no indexed column changes and the same page has room, the new version chains inside the page and no index entry is written. Updates touching indexed columns miss that shortcut and leave an entry in every index.",
-     "Vacuum is the garbage collector. A pass scans heap pages, removes versions no running snapshot can see, marks their space reusable in the free space map, updates the visibility map and freezes rows whose transaction ids age towards the roughly two-billion wraparound limit.",
-     "The cleanup horizon is the oldest open snapshot in the cluster. A six-hour report, a session idle in transaction or a lagging replication slot each pin every version younger than themselves, so vacuum scans yet cannot reclaim past them.",
-     "Autovacuum is deliberately throttled: workers pause under a cost limit, and a table only earns a pass once dead tuples exceed scale-factor times rows plus a threshold, 0.2 and 50 by default. Small hot tables trigger constantly; a 400-million-row table waits for about 80 million dead tuples.",
-     "Reclaimed space becomes reusable inside the same file, not free disk. A table that once held a week’s churn keeps that size, so genuine bloat, meaning heap and indexes padded with dead or empty space, needs a rewrite such as VACUUM FULL or a repack tool to shrink."
+     "An update creates a new version of a PostgreSQL row. The old version may remain visible to transactions that started their reads earlier. A delete also has to respect those readers. Track the age of the view someone is still using before deciding how much space can become available.",
+     "Some updates can stay on the same page without adding entries to ordinary indexes. The changed columns and space available on that page affect whether this optimisation applies. Even a heap-only update leaves an earlier version for as long as the database needs it.",
+     "Vacuum can reclaim eligible versions and make free space easier for later inserts to find. It can also maintain the visibility map that an index-only scan consults. Freezing sufficiently old transaction identifiers is another job. It keeps very old surviving rows readable as transaction identifiers cycle.",
+     "Check what is holding back removal. A session may be idle while retaining a snapshot, or a standby may require old versions. Look for an actual old visibility horizon and check replication requirements before acting. A connection that happens to have existed for hours is not by itself proof of a problem.",
+     "Look at how quickly the table creates outdated versions. A proportional trigger can allow a large count on a big table. Evaluate a table-specific threshold and how long the workers take to finish. An earlier start cannot solve a workload that creates obsolete versions faster than the available workers can process them.",
+     "Decide what free space means for the next workload. If rows will arrive tomorrow and fit in the gaps, a stable file size can be a good outcome. If a one-time purge permanently reduced the table and the filesystem needs the space, compare a planned rewrite with the disruption and temporary space it requires."
     ]
    },
    "useWhen": [
-    "Update-heavy tables such as counters, sessions and queue-like rows, where dead versions accumulate faster than default thresholds trip.",
-    "Index-only scans matter, since vacuum is what marks settled pages all-visible and lets the heap skip actually happen."
+    "A queue changes state frequently and cleanup lags behind the rate of updates.",
+    "An index-only scan is revisiting many table pages after a large batch of changes."
    ],
    "avoidWhen": [
-    "Avoid scheduled VACUUM FULL as routine maintenance; the exclusive lock and full rewrite exist for reclaiming real bloat.",
-    "Avoid disabling autovacuum to speed up loads or imports; tune per-table settings or schedule around it instead."
+    "The table will refill shortly and new rows can reuse the available space.",
+    "A rewrite would interrupt users and the service has no tested maintenance window or spare disk."
    ],
    "tradeoffs": {
-    "columns": ["Setting", "Effect", "Trade-off"],
+    "columns": [
+     "Setting",
+     "Effect",
+     "Trade-off"
+    ],
     "rows": [
-     ["Lower scale factor on a hot table", "A pass trips before dead tuples pile up", "More frequent passes and more background I/O"],
-     ["Higher cost limit per worker", "Each pass finishes sooner", "Cleanup competes harder with foreground queries"],
-     ["VACUUM FULL or repack", "Physically returns space to the filesystem", "A rewrite of the table, and an exclusive lock for the plain form"]
+     [
+      "Smaller per-table scale factor",
+      "Earlier eligibility for cleanup",
+      "Potentially more frequent work"
+     ],
+     [
+      "More work per worker cycle",
+      "Less time spent pausing",
+      "More competition with foreground traffic"
+     ],
+     [
+      "VACUUM FULL",
+      "Compacts the table into a new file",
+      "Extra space and an exclusive lock"
+     ]
     ]
    },
    "numbers": {
-    "title": "How long a big table waits for vacuum",
+    "title": "Check the trigger against the rate of change",
     "assumptions": [
-     "The table holds 10 million live rows",
-     "Churn creates 3,000 dead tuples a minute",
-     "The trigger is scale factor 0.2 plus a 50-tuple threshold"
+     "Ten million live rows",
+     "3,000 obsolete versions a minute",
+     "Example threshold of 50 plus 20% of live rows",
+     "Ignore other triggers, caps and worker delay"
     ],
     "steps": [
-     "Trigger point: 10,000,000 × 0.2 + 50 ≈ 2,000,050 dead tuples.",
-     "Time to trip at that churn: 2,000,050 ÷ 3,000 ≈ 667 minutes, about 11 hours between passes.",
-     "Between passes the table carries up to roughly a fifth extra dead weight, so scans and the indexes point at it.",
-     "A batch job deleting 1,000,000 rows crosses the threshold in one run and forces a pass immediately on top."
+     "The threshold is 50 + 10,000,000 × 0.2 = 2,000,050 versions.",
+     "At 3,000 per minute, reaching it takes about 667 minutes, or just over eleven hours.",
+     "A one-off delete of one million rows from a clean start is still below that threshold."
     ],
-    "result": "On large tables the proportional trigger means cleanup arrives late by design; per-table scale factors bring the dead share back under control."
+    "result": "Eligibility for a pass and the time the worker actually begins are separate. Compare the estimate with observed cleanup times."
    },
    "india": {
-    "title": "Vacuum behaviour in the PostgreSQL manual",
-    "label": "Official documentation",
-    "body": "The routine-vacuuming chapter states the trigger formula plainly, autovacuum_vacuum_scale_factor times the table’s row count plus a small threshold, and documents freezing, which prevents transaction-id wraparound around two billion transactions and would otherwise force aggressive shutdown behaviour. It also describes the cost-delay throttling that keeps autovacuum workers from starving foreground queries."
+    "title": "The missing disk-space saving",
+    "label": "Illustrative catalogue maintenance",
+    "body": "A shop removes a season’s discontinued products and runs ordinary vacuum. The file stays almost the same size, but the next catalogue import adds thousands of rows without making it grow. The team checks the reusable space inside the table and postpones a rewrite. Compaction would have interrupted sales to release space the next import could already use."
    },
    "pitfalls": [
     {
-     "trap": "“Autovacuum slows the load test down, so let us switch it off.”",
-     "say": "“Off is how wraparound risk and runaway bloat start; I would tune the scale factor or per-table settings instead.”"
+     "trap": "“The table is bigger, so disable the worker.”",
+     "say": "Check snapshots, trigger settings and whether the worker can keep up."
     },
     {
-     "trap": "“The table file keeps growing, so vacuum must be broken.”",
-     "say": "“Plain vacuum reuses space inside the file; only a rewrite gives space back, and reuse is usually enough.”"
+     "trap": "“The filesystem count didn’t fall.”",
+     "say": "Measure internal reuse before scheduling a rewrite."
     }
    ],
    "takeaways": [
-    "MVCC turns updates and deletes into dead versions; vacuum is the collector that makes their space reusable.",
-    "Plain vacuum never shrinks the file; bloat is only returned by a rewrite.",
-    "The oldest open snapshot pins every dead version it might still see; long transactions and lagging slots are the usual suspects.",
-    "Autovacuum’s proportional trigger arrives late on big tables; tune the scale factor per table."
+    "A version can be old and still needed.",
+    "Routine vacuum mainly makes internal space reusable.",
+    "Check both cleanup eligibility and worker capacity.",
+    "Plan a rewrite only when its space saving warrants the lock and disk cost."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which table trips autovacuum first?",
-   "prompt": "Two tables share the default 0.2 scale factor. Table A holds 50,000 rows with 30% daily churn; table B holds 200,000,000 rows with 0.05% daily churn. Which trips its dead-tuple threshold first?",
+   "title": "Which table reaches its trigger first?",
+   "prompt": "Use a simple threshold of 20% of row count. Table A replaces 30% of rows a day. Table B replaces 0.05% a day. Both start clean and change at steady rates. Ignore other triggers.",
    "choices": [
     {
      "id": "a",
-     "label": "Table A, whose trigger is only about 10,000 dead tuples",
-     "feedback": "Right: A’s trigger is small, so a single morning of churn crosses it."
+     "label": "Table A reaches it within a day",
+     "feedback": "At 30% daily churn, A reaches 20% in about two thirds of a day."
     },
     {
      "id": "b",
-     "label": "Table B, since more rows means more dead tuples to collect",
-     "feedback": "B’s churn is real but its trigger is about 40 million dead tuples; it waits hundreds of days between passes."
+     "label": "Table B reaches it first because it is larger",
+     "feedback": "The trigger scales with size here. At 0.05% change a day, B would take about 400 days in this simplified model."
     },
     {
      "id": "c",
-     "label": "They trip together, because the scale factor is the same",
-     "feedback": "Same ratio, very different absolute trigger: B must pile up 40 million dead tuples before one pass."
+     "label": "Both reach it at the same time",
+     "feedback": "The target percentage matches, but the rates of change differ."
     }
    ],
    "correctId": "a",
-   "reveal": "The default threshold is proportional, so small hot tables get constant attention while huge tables can go weeks between vacuums on unchanged settings."
+   "reveal": "Compare the rate of change with the trigger for the same table. Real scheduling also depends on other reasons for vacuuming and how much work a worker can do."
   },
   "seeAlso": [
-   {"topicId": 23, "why": "B-tree layout decides what dead entries and heap-only updates cost"},
-   {"topicId": 268, "why": "MVCC snapshot mechanics are what produce the dead versions vacuum reclaims"},
-   {"topicId": 554, "why": "Partitioning bounds how much table each vacuum pass has to walk"}
-  ]
+   {
+    "topicId": 23,
+    "why": "See how the index layout affects writes."
+   },
+   {
+    "topicId": 268,
+    "why": "Check which versions a reader can still see."
+   },
+   {
+    "topicId": 554,
+    "why": "Manage whole groups of old rows by date."
+   }
+  ],
+  "problem": {
+   "view": "table",
+   "title": "Vacuum ran. The file is still 60 GB.",
+   "prompt": "The orders file has 24 GB of reusable space after cleanup. Another 12 GB of orders will arrive tomorrow. Fit them without an outage or extra disk.",
+   "caption": "After tomorrow’s import",
+   "labels": [
+    "File size",
+    "Space for reuse",
+    "Service"
+   ],
+   "before": [
+    "60 GB",
+    "24 GB",
+    "Online"
+   ],
+   "actions": [
+    {
+     "label": "Rewrite the whole table first",
+     "values": [
+      "48 GB",
+      "Little left",
+      "Exclusive lock"
+     ],
+     "feedback": "Compacting the file can return space to the operating system. The exclusive lock interrupts service and the rewrite itself needs spare space."
+    },
+    {
+     "label": "Add another 12 GB to the file",
+     "values": [
+      "72 GB",
+      "24 GB",
+      "Online"
+     ],
+     "feedback": "There is already room inside the file. Extending it without using the free slots spends more disk than you need."
+    },
+    {
+     "label": "Let new orders reuse the free slots",
+     "values": [
+      "60 GB",
+      "12 GB",
+      "Online"
+     ],
+     "feedback": "In this example the rows fit the existing gaps. Plain vacuum made those gaps reusable even though the file size stayed the same.",
+     "solved": true
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Test the allocation policy",
+    "details": [
+     "Compact live rows into a new file",
+     "Append to new pages only",
+     "Reuse suitable space inside the file"
+    ]
+   }
+  }
  },
  {
   "id": 724,
   "slug": "forcing-the-planner-hints-and-pins",
   "region": "f4-databases",
   "order": 35,
-  "title": "Forcing the Planner: Hints, Pins and Rot",
+  "title": "When a Forced Query Plan Stops Helping",
   "kind": "lesson",
   "objectives": [
-   "Explain what a query hint overrides and what it cannot fix",
-   "Weigh a pinned plan against repairing estimates or indexes",
-   "Judge when forcing a plan is the lesser evil"
+   "Explain how a hint changes a plan choice",
+   "Test an old override against today’s data",
+   "Define when to remove a temporary fix"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
-  "prereqIds": [265],
+  "prereqIds": [
+   265
+  ],
   "cards": [
    {
     "id": "t724-c1",
     "kind": "text",
-    "title": "A cost model, not a rule engine",
-    "body": "The planner enumerates candidate plans, prices each in units of page reads and CPU, and keeps the cheapest. Nothing in that process knows which index a developer hoped for, only what each alternative costs under the current estimates. A hint does not negotiate with that model; it overrides it.",
-    "teaches": ["planner-hints"]
+    "title": "Why did the report take the long way round?",
+    "body": "A planner compares routes using estimates of the rows, page visits and processing each route needs. A hint can influence which routes it considers or how it weighs them. A fixed plan can keep the same route even after the data changes.",
+    "teaches": [
+     "planner-hints"
+    ]
    },
    {
     "id": "t724-c2",
     "kind": "text",
-    "title": "What hints look like across engines",
-    "body": "MySQL offers index hints such as USE, FORCE and IGNORE INDEX, plus comment-style optimiser hints for join order and switches; Oracle popularised the same comment form decades ago. PostgreSQL deliberately ships none: its stance is that hints mask the real problem, so hint support exists only through the pg_hint_plan extension.",
-    "teaches": ["hint-syntax"]
+    "title": "Read the instruction carefully",
+    "body": "In MySQL, USE INDEX limits the candidate indexes. IGNORE INDEX excludes specified indexes. FORCE INDEX additionally makes a table scan look expensive. If none of the named indexes can find the rows, a scan can still be necessary.",
+    "teaches": [
+     "hint-syntax"
+    ]
    },
    {
     "id": "t724-c3",
     "kind": "text",
-    "title": "Misconception: a hint tells the planner something it missed",
-    "body": "A hint commands rather than informs. FORCE INDEX does not hand the optimiser a new fact about the data; it prices the table scan as ruinous so the index wins by decree. The estimate that misled the choice stays wrong, and the hint simply stops the planner asking whether it is right.",
-    "teaches": ["hint-limits"]
+    "title": "Misconception · A hint repairs the estimate",
+    "body": "Imagine a planner expecting 40 matches when there are 900,000. Steering it towards a different join might improve the report immediately. The next query that relies on the same estimate can still make a poor choice.",
+    "teaches": [
+     "hint-limits"
+    ]
    },
    {
     "id": "t724-c4",
     "kind": "text",
-    "title": "Why pinned plans rot",
-    "body": "A hint is correct for the distribution on the day it was written. Months later the same filter keeps fifteen times more rows, the forced nested loop is now the worst option, and nothing complains: the planner is never asked to compare again, so the regression arrives silently instead of as an error.",
-    "teaches": ["plan-pinning"]
+    "title": "When does the old plan lose?",
+    "body": "In June the report covered 1% of sales. Change the percentage, keep the same table size and see when the index takes longer than the scan. Release the fixed plan and compare.",
+    "teaches": [
+     "plan-pinning"
+    ],
+    "demo": "fixed-plan"
    },
    {
     "id": "t724-c5",
     "kind": "text",
-    "title": "The escape hatches PostgreSQL does ship",
-    "body": "Instead of hints, PostgreSQL exposes planner-method switches such as enable_seqscan and enable_nestloop. Setting one off prices that method out of contention long enough to compare the alternatives in EXPLAIN, a diagnostic lever for asking what another plan would cost, not a production steering wheel.",
-    "teaches": ["cost-knobs"]
+    "title": "Compare another route in PostgreSQL",
+    "body": "In an isolated diagnostic session, turning enable_seqscan off discourages sequential scans. If there’s no suitable alternative, one can still appear. Compare EXPLAIN output and restore the original setting. Check actual timing in a safe test environment.",
+    "teaches": [
+     "cost-knobs"
+    ]
    },
    {
     "id": "t724-c6",
     "kind": "text",
-    "title": "Trap: answering a regression with a hint",
-    "body": "The query was fast yesterday, so pinning yesterday’s plan feels like the fix. But a hint freezes today’s data shape into the query for ever; the durable answer is the estimate or index that made the old plan cheap. Treat a pin as a leased stopgap with a follow-up task attached, not a resolution.",
-    "teaches": ["hint-limits"]
+    "title": "Trap: leaving a temporary fix in place",
+    "body": "A report due tonight may need a tested workaround. Record which inputs you tried, the expected timing, a rollback condition, an owner and a date for retesting without it. Check statistics, indexes and the query itself before renewing the override.",
+    "teaches": [
+     "hint-limits"
+    ]
    }
   ],
   "questions": [
@@ -1253,121 +2054,214 @@
     "id": "t724-a1",
     "concept": "planner-hints",
     "type": "multiple_choice",
-    "prompt": "Why has PostgreSQL chosen not to ship built-in query hints?",
+    "prompt": "A report has used a fixed index plan for six months. Why schedule a comparison with the normal planner?",
     "choices": [
-     {"id": "a", "label": "Hints bypass the cost model, so they keep forcing a plan after the data outgrows it"},
-     {"id": "b", "label": "Hint syntax would conflict with the SQL standard’s comments"},
-     {"id": "c", "label": "The planner already enumerates the cheapest plan provably"},
-     {"id": "d", "label": "Hints cannot coexist with prepared statements"}
+     {
+      "id": "a",
+      "label": "The data may no longer suit the fixed route"
+     },
+     {
+      "id": "b",
+      "label": "A plan stops being legal after six months"
+     },
+     {
+      "id": "c",
+      "label": "Index pages cannot hold new data after a pin"
+     },
+     {
+      "id": "d",
+      "label": "Prepared statements expire when a hint is old"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The documented position is that hints mask causes and then rot: they command a plan without informing the cost model, so the forced choice survives long past the data it suited. The planner is not provably optimal, which is exactly why overrides are risky."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The same route may now fetch a much larger fraction of the table. A planner allowed to compare alternatives might find a cheaper route. A fixed plan can remain valid SQL while growing slower."
    },
    {
     "id": "t724-a2",
     "concept": "hint-syntax",
     "type": "multiple_choice",
-    "prompt": "In MySQL, which change is an actual query hint rather than tuning or maintenance?",
+    "prompt": "Which MySQL change steers index choice inside a specific query?",
     "choices": [
-     {"id": "a", "label": "Adding FORCE INDEX (idx_status) to the table reference"},
-     {"id": "b", "label": "Raising innodb_buffer_pool_size so the index looks cheaper"},
-     {"id": "c", "label": "Running ANALYZE TABLE so estimates reflect the index"},
-     {"id": "d", "label": "Prefixing the query with EXPLAIN to expose the plan"}
+     {
+      "id": "a",
+      "label": "Add FORCE INDEX (idx_status) to the table reference"
+     },
+     {
+      "id": "b",
+      "label": "Increase the server’s buffer pool for table pages"
+     },
+     {
+      "id": "c",
+      "label": "Refresh the table’s statistics with ANALYZE TABLE"
+     },
+     {
+      "id": "d",
+      "label": "Display the proposed plan using EXPLAIN"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "FORCE INDEX is a directive embedded in the statement: it makes the optimiser price a table scan as prohibitive. Buffer tuning, ANALYZE TABLE and EXPLAIN all change the model or observe it; none commands a plan."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "FORCE INDEX influences how the optimiser weighs a table scan against the named indexes. Statistics collection, memory tuning and plan inspection do different jobs."
    },
    {
     "id": "t724-a3",
     "concept": "plan-pinning",
     "type": "drag_order",
-    "prompt": "Order how a hint pinned in an emergency becomes an incident months later.",
+    "prompt": "Put the incident timeline in order, from the first workaround to finding the new slowdown.",
     "items": [
-     {"id": "s1", "label": "A regression appears and a hint pins the previously fast plan"},
-     {"id": "s2", "label": "The table’s size and distribution drift over the following months"},
-     {"id": "s3", "label": "The pinned plan no longer fits the data but the hint still wins"},
-     {"id": "s4", "label": "The query stays slow until someone traces it back to the hint"}
+     {
+      "id": "s1",
+      "label": "A tested override restores a slow report"
+     },
+     {
+      "id": "s2",
+      "label": "The matching population grows over several months"
+     },
+     {
+      "id": "s3",
+      "label": "The fixed route now does much more work than a scan"
+     },
+     {
+      "id": "s4",
+      "label": "A comparison without the override reveals the cause"
+     }
     ],
-    "correctOrder": ["s1", "s2", "s3", "s4"],
-    "explanation": "The pin is only valid for the distribution it was written against. Because the planner is no longer consulted, drift accumulates silently and the failure surfaces as chronic slowness rather than an error."
+    "correctOrder": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "explanation": "The workaround was tested against one distribution. It kept applying as the number of qualifying rows grew. Replaying the query without the restriction revealed the faster route."
    },
    {
     "id": "t724-a4",
     "concept": "plan-pinning",
     "type": "estimation",
-    "prompt": "A forced index plan does about 120,000 random page reads at 0.1 ms each for one report run. How long do those reads alone take?",
+    "prompt": "A fixed plan needs 120,000 serial page reads. Each takes 0.1 ms in this example. How many seconds do the reads add?",
     "unit": "seconds",
     "target": 12,
     "assumptions": [
-     "120,000 random page reads per run",
-     "0.1 ms per random read on solid-state storage"
+     "120,000 reads, one at a time",
+     "0.1 ms per read",
+     "1,000 ms per second"
     ],
     "formula": "reads × time per read, converted to seconds",
     "workedAnswer": "120,000 × 0.1 ms = 12,000 ms = 12 s.",
-    "explanation": "Sanity check: the honest table scan would take roughly 10 s at this size, so the forced plan is already losing; a hint can win the vote and still lose the race. 1.2 s drops a factor of ten; 120 confuses minutes with seconds.",
+    "explanation": "Sanity check. Ten reads take one millisecond. Ten thousand take one second. The estimate assumes no overlap.",
     "tolerance": 0,
-    "trapAnswers": [1.2, 120]
+    "trapAnswers": [
+     1.2,
+     120
+    ]
    },
    {
     "id": "t724-a5",
     "concept": "cost-knobs",
     "type": "multiple_choice",
-    "prompt": "To compare costs for one EXPLAIN, you want the PostgreSQL planner to price out sequential scans temporarily. Which lever exists for that?",
+    "prompt": "During a PostgreSQL diagnosis, which session setting discourages sequential scans so you can inspect an alternative?",
     "choices": [
-     {"id": "a", "label": "SET enable_seqscan = off for the session"},
-     {"id": "b", "label": "SET planner_mode = 'index-only' for the query"},
-     {"id": "c", "label": "SET seq_page_cost = 0 so scans are free"},
-     {"id": "d", "label": "SET force_index = on in postgresql.conf"}
+     {
+      "id": "a",
+      "label": "SET enable_seqscan = off"
+     },
+     {
+      "id": "b",
+      "label": "SET enable_indexscan = off"
+     },
+     {
+      "id": "c",
+      "label": "SET seq_page_cost = 0"
+     },
+     {
+      "id": "d",
+      "label": "SET enable_bitmapscan = off"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The enable_* family removes a method from contention long enough to see how the alternatives cost, a diagnostic switch rather than a hint. The other settings do not exist; there is no planner_mode and no force_index in the configuration."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "Turning enable_seqscan off makes a sequential scan less attractive. It cannot eliminate that method completely. Return the session to its previous state after the comparison."
    },
    {
     "id": "t724-a6",
     "concept": "hint-limits",
     "type": "tradeoff",
-    "prompt": "A revenue report regressed after a statistics refresh, and the on-call engineer needs it fast again tonight.",
+    "prompt": "Tonight’s settlement report has slowed down. A replay of the old plan produces the same rows within the deadline. Investigating the underlying estimate will take several days. What would you do?",
     "constraints": [
-     "The report runs hourly and feeds finance",
-     "Diagnosing the bad estimate properly will take days",
-     "A schema upgrade next month will change plans again"
+     "The next report must finish tonight",
+     "One tested change meets the deadline",
+     "A planned schema change may alter the best plan"
     ],
     "approaches": [
-     {"id": "p1", "label": "Pin the old plan with a hint now, with a dated follow-up to fix the estimate", "description": "Stopgap pin"},
-     {"id": "p2", "label": "Pin the plan permanently and close the ticket", "description": "Permanent pin"},
-     {"id": "p3", "label": "Hold the report for days until the statistics investigation ends", "description": "Fix first"}
+     {
+      "id": "p1",
+      "label": "Restore the tested route temporarily",
+      "description": "Monitor it and set an owner and removal date"
+     },
+     {
+      "id": "p2",
+      "label": "Keep the plan indefinitely",
+      "description": "Close the incident once the next run finishes"
+     },
+     {
+      "id": "p3",
+      "label": "Delay reporting",
+      "description": "Wait for the analysis to finish first"
+     }
     ],
     "correctApproachId": "p1",
     "rationaleOptions": [
-     {"id": "r1", "label": "Finance cannot wait days for a statistics investigation"},
-     {"id": "r2", "label": "A hint is a lease on the old plan; the follow-up bounds how long it rots"},
-     {"id": "r3", "label": "Once pinned, the plan stays optimal as the data changes"},
-     {"id": "r4", "label": "A correct estimate is required before any improvement is possible"}
+     {
+      "id": "r1",
+      "label": "The tested route can meet tonight’s deadline"
+     },
+     {
+      "id": "r2",
+      "label": "A dated review can catch changes before the upgrade"
+     },
+     {
+      "id": "r3",
+      "label": "A fixed plan will stay fastest as data changes"
+     },
+     {
+      "id": "r4",
+      "label": "No service improvement is possible until the estimate is fixed"
+     }
     ],
-    "correctRationaleIds": ["r1", "r2"],
-    "distractorRationaleIds": ["r3", "r4"],
+    "correctRationaleIds": [
+     "r1",
+     "r2"
+    ],
+    "distractorRationaleIds": [
+     "r3",
+     "r4"
+    ],
     "rationaleConflicts": {
-     "r3": "The pin is only valid for today’s distribution; next month’s upgrade and growth make an unowned hint a future incident.",
-     "r4": "The hint restores the service now precisely because the real fix takes days; blocking the report on it confuses correctness with urgency."
+     "r3": "The volume and distribution can change the cost of the same plan.",
+     "r4": "A controlled replay has already shown a plan that meets the deadline with the same result."
     },
-    "explanation": "A hint is defensible as a stopgap: it returns the service tonight while the underlying estimate gets a proper fix. The failure modes are pinning with no follow-up, which guarantees rot, and holding the business hostage to an investigation."
+    "explanation": "Use the measured workaround within a narrow scope. Watch the next runs, define how to undo it and assign the investigation. Retest without it before the next schema change."
    }
   ],
   "flashcards": [
    {
     "id": "t724-f1",
-    "front": "What does a query hint actually do?",
-    "back": "Overrides the costed choice with a commanded plan; the planner stops asking whether it is cheapest."
+    "front": "What does a hint change?",
+    "back": "It can influence the planner’s choices or priorities without improving the evidence about the data."
    },
    {
     "id": "t724-f2",
-    "front": "Why do pinned plans rot?",
-    "back": "The hint outlives the data distribution it was pinned for, and nothing re-asks the question."
+    "front": "Why retest a pinned plan?",
+    "back": "It can remain valid after growth makes another route faster."
    },
    {
     "id": "t724-f3",
-    "front": "Does PostgreSQL ship query hints?",
-    "back": "No; diagnostic switches such as enable_seqscan exist, and hint support is the pg_hint_plan extension."
+    "front": "Can enable_seqscan = off guarantee an index scan?",
+    "back": "No. PostgreSQL can still use a sequential scan when no suitable alternative exists."
    }
   ],
   "sources": [
@@ -1385,101 +2279,186 @@
    }
   ],
   "deep": {
-   "teaches": ["planner-hints", "hint-syntax", "plan-pinning", "cost-knobs", "hint-limits"],
+   "teaches": [
+    "planner-hints",
+    "hint-syntax",
+    "plan-pinning",
+    "cost-knobs",
+    "hint-limits"
+   ],
    "mechanism": {
-    "title": "Why an override outlives its moment",
+    "title": "Review a plan override before shipping it",
     "steps": [
-     "The planner is a cost model: it enumerates candidate plans, prices each in units of page reads and CPU, and keeps the cheapest. Nothing in that process knows which index a developer hoped for, only what each alternative costs under the current estimates.",
-     "A hint changes the question. MySQL’s USE, FORCE and IGNORE INDEX tell the optimiser to treat a table scan as ruinously expensive; comment-style optimiser hints steer join order and switches per statement; pg_hint_plan bolts the same idea onto PostgreSQL, whose core ships no hint syntax by design.",
-     "Because a hint commands rather than informs, the planner stops comparing. It never re-asks whether the forced path stays cheap as the table grows, so the pin is silently re-applied to data it never saw.",
-     "That is why pinned plans rot. The hint was correct for one distribution on one day; months later the same filter keeps fifteen times more rows and the forced nested loop is now the worst option, surfacing as chronic slowness rather than an error.",
-     "PostgreSQL’s compromise is diagnostic switches: enable_seqscan, enable_nestloop and friends price a method out of consideration long enough to compare costs in EXPLAIN. They answer what the other plan would cost, which is a question, not a command.",
-     "The durable fixes attack the reason the plan was wrong: stale statistics get ANALYZE or a higher target, a missing composite index gets built, a misshaped query gets rewritten. A hint is the lever left when none of those can land in time."
+     "Start with the symptom and the promise. A report that needs twelve seconds on a ten-second deadline has a specific problem. A query that happens to read sequentially might already meet its target. Record elapsed time, returned rows, parameters and the plan before proposing a change.",
+     "Check what a directive actually controls in the chosen engine. MySQL can restrict the index list or exclude an index from consideration. FORCE INDEX adds a strong preference against a table scan. These directions can affect part of a plan without prescribing the complete join order or execution strategy.",
+     "Compare alternatives on a disposable copy that represents the original workload. Verify the result rows as well as the order required by the application. Compare a recent day, a busy month and an unusually quiet branch. A change that improves the monthly report can make the branch screen slower.",
+     "Inspect the original estimates. A large gap between measured and expected rows may call for a statistics refresh, a higher target on one column or better information about a pair of related fields. A filter that transforms an indexed column may need a different expression or an index designed for it.",
+     "Check whether the measured delay even belongs to the plan. A report waiting on a writer, fetching cold pages or transferring a large result can be slow with the same plan that normally works. Time the individual stages before adding an instruction that cannot address the cause.",
+     "If an override is justified, keep its scope narrow. Save the evidence supporting it, assign someone to check it again and define an observable rollback condition. After the durable change lands, run a comparison without the temporary restriction and remove it when the ordinary plan meets the goal."
     ]
    },
    "useWhen": [
-    "A production regression cannot wait for a statistics or index investigation, and pinning the known-good plan restores service tonight.",
-    "A vendor or legacy schema you cannot touch mis-costs one hot join, and a hint is the only lever available."
+    "A time-critical report needs a temporary workaround that has already passed a representative replay.",
+    "A diagnostic comparison can isolate the cost of a suspected access method."
    ],
    "avoidWhen": [
-    "Avoid hints as the first answer to a slow plan; each one freezes today’s distribution into tomorrow’s query.",
-    "Avoid deploying enable_* switches in application code to steer plans; they are diagnostic levers for EXPLAIN sessions."
+    "The plan name alone looks surprising, but the measured query meets its target.",
+    "A broad setting would alter unrelated queries or leave a changed session in a pool."
    ],
    "tradeoffs": {
-    "columns": ["Approach", "Speed to fix", "What you owe later"],
+    "columns": [
+     "Approach",
+     "First benefit",
+     "Follow-up"
+    ],
     "rows": [
-     ["Hint or forced plan", "Minutes: the old plan returns tonight", "A pin that rots as data drifts and must be revisited"],
-     ["Refresh or raise statistics", "Minutes to hours", "Better estimates for every query, not only this one"],
-     ["New index or a rewrite", "Hours to days", "The permanent fix plus maintenance cost on each write"]
+     [
+      "Temporary override",
+      "Restore a measured fast path",
+      "Monitor, compare again and remove"
+     ],
+     [
+      "Improve statistics",
+      "Give the planner better evidence",
+      "Check estimates after the next data change"
+     ],
+     [
+      "Index or query change",
+      "Make a better path possible",
+      "Check other inputs and write overhead"
+     ]
     ]
    },
    "numbers": {
-    "title": "Six months under a pinned plan",
+    "title": "Six months with the same route",
     "assumptions": [
-     "At pin time the filter keeps 1% of a 2,000,000-row table",
-     "Six months later the table is 40,000,000 rows and the filter keeps 15%",
-     "A forced index probe costs about 0.1 ms per row",
-     "Scanning the grown table would take about 100 s"
+     "Initially 1% of two million rows match",
+     "Later 15% of 40 million rows match",
+     "Each match costs 0.1 ms in this simple serial model",
+     "The later full scan measures 100 seconds"
     ],
     "steps": [
-     "Pin day: 2,000,000 × 1% = 20,000 probes × 0.1 ms ≈ 2 s, genuinely the best plan then.",
-     "Six months on: 40,000,000 × 15% = 6,000,000 probes × 0.1 ms ≈ 600 s per run.",
-     "The scan the hint overrules would cost about 100 s, roughly six times faster than the forced plan.",
-     "No alert fires, because the hint keeps outvoting the cost model at every single run."
+     "Initially 2,000,000 × 1% = 20,000 matches. The index takes 20,000 × 0.1 ms = 2 seconds.",
+     "Later 40,000,000 × 15% = 6,000,000 matches. The same route takes 600 seconds.",
+     "The new scan takes 100 seconds, so the forced route costs six times as much on today’s data."
     ],
-    "result": "A pin is only correct for the distribution it was pinned on; here the forced plan grew about 300× worse while nobody re-asked the question."
+    "result": "The forced route still produces the right answer. The extra 500 seconds make it unsuitable for the current report."
    },
    "india": {
-    "title": "Hint syntax and switches in the official manuals",
-    "label": "Official documentation",
-    "body": "MySQL’s manual documents index hints, where FORCE INDEX makes the optimiser price a table scan as very expensive, alongside comment-style optimiser hints for join order and settings. PostgreSQL’s configuration reference lists the enable_* planner-method switches for comparison and debugging, and ships no hint syntax, which is why pg_hint_plan remains a separate extension."
+    "title": "The temporary fix that had a calendar date",
+    "label": "Illustrative incident follow-up",
+    "body": "A finance team records an override on the evening of a settlement delay. It keeps the query, a representative input and both timings with the change. At the next release the owner tests a revised range filter on the same input. The normal planner now chooses the faster route. Removing the override leaves the report free to adapt to new volumes."
    },
    "pitfalls": [
     {
-     "trap": "“FORCE INDEX fixed the regression, so the ticket is done.”",
-     "say": "“It fixed today’s distribution; I would keep the pin as a stopgap and fix the estimate that failed.”"
+     "trap": "“The incident is over because tonight’s report finished.”",
+     "say": "Give someone the evidence and a date to test the unforced query again."
     },
     {
-     "trap": "“A hint guarantees the fastest plan.”",
-     "say": "“It guarantees a plan, not the best one; the cost model stops being consulted once the hint wins.”"
+     "trap": "“The forced plan must be fastest.”",
+     "say": "Repeat the comparison with a different volume and include both common and rare inputs."
     }
    ],
    "takeaways": [
-    "A hint overrides the costed choice; it hands the planner a command, not better information.",
-    "Forced plans rot because the data drifts while the command stays fixed, and nothing warns you.",
-    "PostgreSQL ships no hints on purpose; the enable_* switches are diagnostics, not production levers.",
-    "Reach for a hint only after statistics, indexes and query shape have had their chance, and file the real fix."
+    "Read the engine’s definition of a hint.",
+    "Compare measured work for several inputs.",
+    "Repair a poor estimate or missing access path where possible.",
+    "Give a temporary override an owner and a review date."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Force the index or fix the guess?",
-   "prompt": "A region filter keeps about 70% of the table, so the planner scans. A colleague wants FORCE INDEX (idx_region) so the query ‘uses the index’. What does the hint buy?",
+   "title": "Which measured route would you keep?",
+   "prompt": "A report returns 70% of a table. On representative data the scan takes 8 seconds. Forcing the named index takes 26 seconds with identical rows. What happens if the team keeps the hint?",
    "choices": [
     {
      "id": "a",
-     "label": "A slower plan, probing the index once per row over most of the table",
-     "feedback": "Right: probing the index for 70% of the rows reads more pages than the honest sequential scan would."
+     "label": "The report spends 18 extra seconds",
+     "feedback": "The measured index path takes 26 seconds against 8. It has more work to do for this broad result."
     },
     {
      "id": "b",
-     "label": "A faster plan, since index reads beat scanning",
-     "feedback": "Index probes win on selective filters; at 70% selectivity they multiply random reads instead of saving them."
+     "label": "The index makes the next run faster by definition",
+     "feedback": "An index can help a small result. The replay already shows the opposite for this input."
     },
     {
      "id": "c",
-     "label": "Nothing, because the engine ignores hints on fat predicates",
-     "feedback": "FORCE INDEX is obeyed: the engine prices the scan as prohibitive and walks the index anyway."
+     "label": "The hint disappears when many rows match",
+     "feedback": "A high match rate does not automatically cancel an instruction. Inspect the plan that the database actually chose."
     }
    ],
    "correctId": "a",
-   "reveal": "A hint cannot make a bad index good; it can only stop the planner noticing. Fix the estimate or the index rather than the messenger."
+   "reveal": "Plan names do not decide success. Compare the same answers, representative inputs and measured times, including the cost of keeping a special rule."
   },
   "seeAlso": [
-   {"topicId": 23, "why": "Knowing when an index genuinely wins is the knowledge a hint pretends to have"},
-   {"topicId": 265, "why": "The cost model a hint overrides is the subject of the planner lesson"},
-   {"topicId": 624, "why": "Statement statistics show whether a forced plan is actually the right call"}
-  ]
+   {
+    "topicId": 23,
+    "why": "See how many entries an index search can skip."
+   },
+   {
+    "topicId": 265,
+    "why": "Read the estimated costs of competing plans."
+   },
+   {
+    "topicId": 624,
+    "why": "Track which statements use the most time."
+   }
+  ],
+  "problem": {
+   "view": "bars",
+   "title": "The quick fix from June is now slow",
+   "prompt": "A June emergency forced the report to use an index. It now returns 15 times as many rows. A replay must finish in 12 seconds.",
+   "caption": "Today’s replay · seconds",
+   "labels": [
+    "Index path",
+    "Full scan",
+    "Selected time"
+   ],
+   "before": [
+    "30",
+    "10",
+    "30"
+   ],
+   "actions": [
+    {
+     "label": "Keep forcing the June plan",
+     "values": [
+      "30",
+      "10",
+      "30"
+     ],
+     "feedback": "The old plan still works, but the larger result makes it three times slower than the scan in this replay."
+    },
+    {
+     "label": "Release the override and compare",
+     "values": [
+      "30",
+      "10",
+      "10"
+     ],
+     "feedback": "In this test the planner chooses the scan. Verify the result and test small reports too before removing the override for everyone.",
+     "solved": true
+    },
+    {
+     "label": "Refresh statistics and leave the plan fixed",
+     "values": [
+      "30",
+      "10",
+      "30"
+     ],
+     "feedback": "Better information may help other queries. This report is still constrained to the expensive route."
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Review the change",
+    "details": [
+     "Keep the fixed index path",
+     "Allow both candidates",
+     "Refresh estimates only"
+    ]
+   }
+  }
  },
  {
   "id": 725,
@@ -1489,62 +2468,77 @@
   "title": "Logical versus Physical Replication",
   "kind": "lesson",
   "objectives": [
-   "Distinguish what physical and logical replication actually ship",
-   "Choose logical replication for selective or cross-version flows",
-   "Anticipate the gaps: DDL, sequences and slot retention"
+   "Choose a stream for a warehouse or a standby.",
+   "Estimate how long a paused subscriber can stay offline.",
+   "Check the first new order ID before switching writers."
   ],
   "difficulty": 3,
   "durationMinutes": 14,
-  "prereqIds": [270],
+  "prereqIds": [
+   270
+  ],
   "cards": [
    {
     "id": "t725-c1",
     "kind": "text",
-    "title": "Bytes versus row changes",
-    "body": "Physical replication ships the write-ahead log itself: page-level change records a standby replays to stay a byte-level twin of the whole cluster. Logical replication decodes the same WAL into committed row changes, namely inserts, updates and deletes on chosen tables, and applies them through the subscriber’s own engine.",
-    "teaches": ["physical-vs-logical"]
+    "title": "Two uses for the same log",
+    "body": "A physical standby replays the primary’s write-ahead log (WAL) for the cluster. Logical replication reads the log and turns selected changes into row operations. A warehouse can use those operations to maintain just the orders table.",
+    "teaches": [
+     "physical-vs-logical"
+    ]
    },
    {
     "id": "t725-c2",
     "kind": "diagram",
-    "title": "A committed row’s path to a subscriber",
-    "body": "How one row travels from WAL record to a logical replica.",
-    "teaches": ["logical-decoding"],
+    "title": "Follow a new order to the warehouse",
+    "body": "The source database is the publisher. A publication lists the tables to share. The database listening for those changes is the subscriber.",
+    "teaches": [
+     "logical-decoding"
+    ],
     "steps": [
-     "The change is written to the WAL on the primary",
-     "Logical decoding rebuilds it as a row-level change event",
-     "The publication’s filter decides whether the change qualifies",
-     "The subscriber applies the row through its own engine",
-     "Its slot position advances so the primary can release that WAL"
+     "Order 42 commits on the shop database.",
+     "Logical decoding turns the log records into an insert.",
+     "The publication includes this order, so the insert travels to the warehouse.",
+     "The subscriber applies it using its own table and indexes.",
+     "It reports progress so the publisher can track what is still needed."
     ]
    },
    {
     "id": "t725-c3",
     "kind": "text",
-    "title": "What a replication slot really pins",
-    "body": "A slot is the primary’s promise not to discard WAL a consumer still needs: every byte past the slot’s confirmed position is retained so nothing is lost during a disconnect. That promise is also the danger: a stalled subscriber converts reliability into a pg_wal directory that grows until the disk fills.",
-    "teaches": ["replication-slots"]
+    "title": "How much space does a pause cost?",
+    "body": "A replication slot keeps track of the earliest log record a consumer might still need. While the warehouse is offline, new records keep arriving. See how long the shop can keep them on disk.",
+    "teaches": [
+     "replication-slots"
+    ],
+    "demo": "slot-lag"
    },
    {
     "id": "t725-c4",
     "kind": "text",
-    "title": "Misconception: a logical replica is a byte copy of the primary",
-    "body": "A subscriber is an independent database holding chosen tables, not a twin. It may carry extra indexes, different storage settings, a newer major version, even tables that exist nowhere upstream. Physical replication is the twin; logical replication is a subscription.",
-    "teaches": ["logical-gaps"]
+    "title": "Misconception · the warehouse needs the same indexes",
+    "body": "The shop looks up individual orders by ID. The warehouse groups thousands of rows by dispatch date. A logical subscriber can add an index for that report without making checkout maintain another index on the primary.",
+    "teaches": [
+     "logical-gaps"
+    ]
    },
    {
     "id": "t725-c5",
     "kind": "text",
-    "title": "What logical replication does not carry",
-    "body": "The stream contains row data only: no DDL, so schema changes must be applied on both ends by hand; no sequence state, so counters drift unless synced separately; no large objects. A migration that forgets these gaps produces a replica that looks complete until the first insert collides.",
-    "teaches": ["logical-gaps"]
+    "title": "The first new order fails",
+    "body": "The warehouse has rows with IDs 1 to 400. Its local ID generator, called a sequence, is about to issue 1. Copying the rows did not keep that counter up to date. If this database will take over writes, check and synchronise the counter at the switch.",
+    "teaches": [
+     "logical-gaps"
+    ]
    },
    {
     "id": "t725-c6",
     "kind": "text",
-    "title": "Trap: assuming ALTER TABLE replicates",
-    "body": "A migration adds a column on the primary and the subscription quietly stops making sense: the decoded rows no longer match the subscriber’s table and apply errors pile up. Logical replication demands schema discipline: DDL lands on the subscriber first or in lockstep, never as a surprise.",
-    "teaches": ["logical-gaps"]
+    "title": "Trap: adding a column in one place",
+    "body": "You add dispatch_zone at the shop. The next published row contains a value the warehouse cannot store. Apply can stop until its table is ready. Rehearse a compatible change on the subscriber first and watch for errors after deployment.",
+    "teaches": [
+     "logical-gaps"
+    ]
    }
   ],
   "questions": [
@@ -1552,121 +2546,213 @@
     "id": "t725-a1",
     "concept": "physical-vs-logical",
     "type": "multiple_choice",
-    "prompt": "What does a physical standby actually receive and apply?",
+    "prompt": "What flows over a physical streaming connection to a standby?",
     "choices": [
-     {"id": "a", "label": "WAL records describing page changes, replayed into a byte-level twin"},
-     {"id": "b", "label": "Decoded row events for the tables listed in its subscription"},
-     {"id": "c", "label": "The SQL statements the primary’s clients issued"},
-     {"id": "d", "label": "Periodic snapshots of whichever data files changed"}
+     {
+      "id": "a",
+      "label": "The cluster’s write-ahead log records"
+     },
+     {
+      "id": "b",
+      "label": "Row events for the published tables"
+     },
+     {
+      "id": "c",
+      "label": "SQL text from the application"
+     },
+     {
+      "id": "d",
+      "label": "A fresh copy of each file on a timer"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "Streaming replication replays the write-ahead log itself, so the standby converges to a byte-for-byte copy of the cluster: every database, every index. Row-level events and statement text describe logical replication and neither is what the WAL contains."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The standby replays physical changes from the log. A logical subscriber gets selected row operations, while a client’s original query text may describe millions of those operations in one command."
    },
    {
     "id": "t725-a2",
     "concept": "logical-decoding",
     "type": "multiple_choice",
-    "prompt": "Why can a logical subscriber run a newer PostgreSQL major version than its primary?",
+    "prompt": "What makes a move between compatible PostgreSQL major releases possible with logical replication?",
     "choices": [
-     {"id": "a", "label": "It applies decoded row changes, not the primary’s on-disk page format"},
-     {"id": "b", "label": "The primary ships SQL text that the newer engine re-parses"},
-     {"id": "c", "label": "Major versions share an identical on-disk layout anyway"},
-     {"id": "d", "label": "The subscriber converts itself back to the old format per batch"}
+     {
+      "id": "a",
+      "label": "The subscriber applies changes to its own rows"
+     },
+     {
+      "id": "b",
+      "label": "The publisher resends the application’s SQL text"
+     },
+     {
+      "id": "c",
+      "label": "The releases share a fixed page layout"
+     },
+     {
+      "id": "d",
+      "label": "The subscriber runs the old storage engine"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "Logical replication carries abstracted insert, update and delete events, so each side keeps its own version and physical layout. Physical replicas must match because they replay page changes; on-disk formats do change between major versions."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The subscriber can store a decoded row in its own format and maintain its own indexes. You still need compatible types and table definitions on the receiving side."
    },
    {
     "id": "t725-a3",
     "concept": "replication-slots",
     "type": "estimation",
-    "prompt": "A logical slot’s subscriber goes offline while the primary keeps writing 200 MB of WAL an hour. About 30 GB of disk is free for retained WAL. Roughly how many hours until that space is gone?",
+    "prompt": "An offline subscriber causes 200 MB of extra log to accumulate each hour. With 30 GB spare, how many hours until that space runs out?",
     "unit": "hours",
     "target": 150,
     "assumptions": [
-     "200 MB of WAL retained per hour for the stalled slot",
-     "30 GB ≈ 30,000 MB of free space"
+     "30 GB = 30,000 MB",
+     "Growth stays constant and no cap releases the log"
     ],
-    "formula": "free space ÷ WAL retained per hour",
-    "workedAnswer": "30,000 MB ÷ 200 MB/h = 150 h.",
-    "explanation": "Sanity check: that is about six days of runway, and the slot releases nothing until the subscriber resumes, so retained-WAL alerts matter more than lag dashboards. 15 h divides by 2,000; 300 h doubles the rate the wrong way.",
+    "formula": "Free space ÷ hourly growth",
+    "workedAnswer": "30,000 MB ÷ 200 MB per hour = 150 hours.",
+    "explanation": "Sanity check. At 4.8 GB per day, six days would fill 28.8 GB. That leaves another six hours. Set a warning early enough to recover the subscriber.",
     "tolerance": 0,
-    "trapAnswers": [15, 300]
+    "trapAnswers": [
+     15,
+     300
+    ]
    },
    {
     "id": "t725-a4",
     "concept": "logical-decoding",
     "type": "drag_order",
-    "prompt": "Order one committed row’s journey to a logical subscriber.",
+    "prompt": "Once the initial copy is complete, trace a published insert to the warehouse.",
     "items": [
-     {"id": "s1", "label": "The row’s change is appended to the WAL on the primary"},
-     {"id": "s2", "label": "Logical decoding turns the WAL record into a row-change event"},
-     {"id": "s3", "label": "The publication’s filter lets the change through"},
-     {"id": "s4", "label": "The subscriber applies the row and confirms its slot position"}
+     {
+      "id": "s1",
+      "label": "The shop logs the new order"
+     },
+     {
+      "id": "s2",
+      "label": "Decoding reconstructs an insert"
+     },
+     {
+      "id": "s3",
+      "label": "Publication rules send that insert"
+     },
+     {
+      "id": "s4",
+      "label": "The warehouse writes the order locally"
+     }
     ],
-    "correctOrder": ["s1", "s2", "s3", "s4"],
-    "explanation": "Everything starts as a WAL record; decoding reinterprets it as row changes, publication filters decide what qualifies, and the slot position only advances once the subscriber confirms the apply."
+    "correctOrder": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "explanation": "The primary logs the change. Decoding reconstructs the row, publication rules determine whether it is sent and the subscriber applies it. Progress reports help manage retention on the primary."
    },
    {
     "id": "t725-a5",
     "concept": "logical-gaps",
     "type": "multiple_choice",
-    "prompt": "After a logical migration, every new insert collides with keys the primary’s sequences already passed. What was missed?",
+    "prompt": "After a migration, the first locally generated order ID is already in use. The imported rows look right. What should you check?",
     "choices": [
-     {"id": "a", "label": "Sequence state is outside logical replication and must be synced separately"},
-     {"id": "b", "label": "The subscriber rewound its sequences during the initial table copy"},
-     {"id": "c", "label": "Sequences replicate lazily and only flush at checkpoint time"},
-     {"id": "d", "label": "The publication omitted the sequence columns from its filter"}
+     {
+      "id": "a",
+      "label": "Whether the target sequence was updated at the switch"
+     },
+     {
+      "id": "b",
+      "label": "Whether the next checkpoint has copied the sequence"
+     },
+     {
+      "id": "c",
+      "label": "Whether publication filters excluded the order totals"
+     },
+     {
+      "id": "d",
+      "label": "Whether an extra index makes the target count twice"
+     }
     ],
-    "correctChoiceIds": ["a"],
-    "explanation": "The stream carries row changes only; sequence counters live outside it, so the subscriber’s sequences start wherever they were left. They are not flushed on checkpoints, and a column filter cannot carry a sequence’s current value."
+    "correctChoiceIds": [
+     "a"
+    ],
+    "explanation": "The table contains the IDs already issued. An ID generator has its own state. A continuing stream of row changes does not advance it in step with the original sequence."
    },
    {
     "id": "t725-a6",
     "concept": "physical-vs-logical",
     "type": "tradeoff",
-    "prompt": "A 2 TB database must move to a newer major version, but only the orders and payments schemas are actually needed. Cut-over must fit inside a minute.",
+    "prompt": "A shop can pause writes for a minute. Only orders and payments from its 2 TB cluster need to move. How should you prepare?",
     "constraints": [
-     "Only two schemas of the 2 TB are wanted at the far end",
-     "The target runs a different major version",
-     "Cut-over downtime is under one minute"
+     "The target runs a compatible newer major release.",
+     "Copying the required tables takes about 40 minutes.",
+     "The final pause must fit in 60 seconds."
     ],
     "approaches": [
-     {"id": "p1", "label": "Publish the needed schemas to a logical subscriber, then repoint the app", "description": "Selective stream"},
-     {"id": "p2", "label": "Stand up a physical standby on the new version and promote it", "description": "Byte-level twin"},
-     {"id": "p3", "label": "Dump and restore the two schemas during the cut-over window", "description": "Offline copy"}
+     {
+      "id": "p1",
+      "label": "Start logical replication ahead of time",
+      "description": "Copy the chosen tables, follow changes, then pause writes for the final checks."
+     },
+     {
+      "id": "p2",
+      "label": "Promote a physical standby on the newer release",
+      "description": "Replay the full physical log there until the switch."
+     },
+     {
+      "id": "p3",
+      "label": "Export both tables during the pause",
+      "description": "Stop writers and then start copying the data."
+     }
     ],
     "correctApproachId": "p1",
     "rationaleOptions": [
-     {"id": "r1", "label": "Logical replication crosses major versions, which physical streaming cannot"},
-     {"id": "r2", "label": "Subscribing to only the needed schemas avoids copying the rest of the 2 TB"},
-     {"id": "r3", "label": "A physical standby can be promoted across major versions"},
-     {"id": "r4", "label": "Dump and restore keeps up with commits inside the minute"}
+     {
+      "id": "r1",
+      "label": "The target can use its own version’s storage format"
+     },
+     {
+      "id": "r2",
+      "label": "The long initial copy runs while the shop is still open"
+     },
+     {
+      "id": "r3",
+      "label": "Physical streaming can select two tables across versions"
+     },
+     {
+      "id": "r4",
+      "label": "A table dump fits inside this final pause"
+     }
     ],
-    "correctRationaleIds": ["r1", "r2"],
-    "distractorRationaleIds": ["r3", "r4"],
+    "correctRationaleIds": [
+     "r1",
+     "r2"
+    ],
+    "distractorRationaleIds": [
+     "r3",
+     "r4"
+    ],
     "rationaleConflicts": {
-     "r3": "Physical replication replays page-level WAL and requires the same major version; it cannot bridge the upgrade.",
-     "r4": "A dump is a frozen snapshot, so anything committed during the restore is lost; nothing streams it to the far side."
+     "r3": "A physical standby follows the cluster and generally needs the same major release.",
+     "r4": "The stated copy time alone is 40 times the available minute."
     },
-    "explanation": "The requirements, a subset of the data plus a different major version, are exactly the two capabilities only logical replication has. A physical standby copies everything at the same version, and a dump cannot keep pace with live commits."
+    "explanation": "A selective stream can follow both tables on a compatible newer version. Rehearse the initial copy, final catch-up, sequence update and validation. Only a timed rehearsal can tell you whether a minute is enough."
    }
   ],
   "flashcards": [
    {
     "id": "t725-f1",
-    "front": "Physical versus logical replication?",
-    "back": "Physical ships WAL page changes for a byte-level twin; logical ships decoded row changes for chosen tables."
+    "front": "Which stream lets a warehouse add an index of its own?",
+    "back": "Logical replication sends row changes that the warehouse applies to its own table."
    },
    {
     "id": "t725-f2",
-    "front": "What does a replication slot pin?",
-    "back": "The WAL a consumer still needs: reliable delivery at the price of retained disk until it catches up."
+    "front": "Why can one offline subscriber fill the publisher’s disk?",
+    "back": "Its slot may keep old log segments while the primary continues to generate new ones."
    },
    {
     "id": "t725-f3",
-    "front": "What does logical replication not carry?",
-    "back": "DDL, sequence state and large objects; each needs separate handling on both ends."
+    "front": "What should you check before accepting inserts on a logical copy?",
+    "back": "Check schema compatibility, the last applied writes and the next values of local ID sequences."
    }
   ],
   "sources": [
@@ -1681,101 +2767,220 @@
    {
     "title": "PostgreSQL: Streaming Replication",
     "url": "https://www.postgresql.org/docs/current/warm-standby.html"
+   },
+   {
+    "title": "PostgreSQL · Logical replication restrictions",
+    "url": "https://www.postgresql.org/docs/current/logical-replication-restrictions.html"
+   },
+   {
+    "title": "PostgreSQL · Replication slot positions",
+    "url": "https://www.postgresql.org/docs/current/view-pg-replication-slots.html"
    }
   ],
   "deep": {
-   "teaches": ["physical-vs-logical", "logical-decoding", "replication-slots", "logical-gaps"],
+   "teaches": [
+    "physical-vs-logical",
+    "logical-decoding",
+    "replication-slots",
+    "logical-gaps"
+   ],
    "mechanism": {
-    "title": "From WAL record to subscribed row",
+    "title": "What happens while a subscriber is catching up?",
     "steps": [
-     "Physical replication ships the write-ahead log itself: page-level change records that a standby replays until it is a byte-level twin of the cluster: every database, every index, same major version.",
-     "Logical replication starts at the same WAL but runs it through logical decoding, which reconstructs committed transactions as row-level insert, update and delete events rather than page changes.",
-     "A publication decides what leaves: chosen tables, optionally filtered by rows or column lists. The subscriber applies the surviving events through its own engine, so its layout, from indexes to settings to major version, is its own business.",
-     "Replication slots are the reliability hinge. The primary retains every WAL byte past a slot’s confirmed position so a disconnected consumer loses nothing; a stalled subscriber converts that promise into a pg_wal directory that grows until the disk fills.",
-     "A subscription begins with a snapshot: the subscriber copies the published tables’ existing contents, then catches up on the changes queued during the copy. Until caught up the replica is consistent but behind.",
-     "The gaps are real: the stream carries row data only: no DDL, no sequence state, no large objects. Schema changes and sequence values need their own handling on both ends, which is where most logical-replication incidents are born."
+     "A shop needs both a replacement server and a reporting database. A physical standby can replay changes to the tables, indexes and other logged structures across the cluster. The reporting team needs just one table and a different index. Logical replication gives it that choice.",
+     "A logical publication identifies tables and can restrict which rows or columns travel. A subscription usually starts by copying rows already present. Meanwhile the shop continues accepting orders. Synchronisation also needs to cover the changes that happen during the copy. Check the progress of each table before treating a report that joins several of them as complete.",
+     "For an insert the subscriber receives new field values. For an update or delete it also needs a way to locate the old row. The replica identity supplies that information, often through a primary key. Test edits and cancellations as well as new orders when validating a subscription.",
+     "On the publisher a replication slot tracks progress. The confirmed position tells you how far a logical consumer has acknowledged receipt. The restart position, called restart_lsn, identifies the oldest log it might still need. Those positions can differ. Use the latter when reasoning about which segments the slot can keep on disk.",
+     "While the subscriber is disconnected, the primary can generate log records for tables the warehouse never reads. Retained disk space depends on that wider log stream. A limit on retained WAL can reduce the risk to the publisher, but a subscriber that falls too far behind may need a fresh copy. Check the status of its slot before trying to resume.",
+     "To move the writer, practise pausing the original shop and waiting for the last change to arrive. Check related tables, prepare the next sequence values and verify any large objects that needed a separate copy. Keep the old writer fenced when opening the new one. Confirm a real insert, update and cancellation in a rehearsal."
     ]
    },
    "useWhen": [
-    "Copying a subset of tables, feeding a different major version, or distributing a filtered slice where a whole-cluster twin is wrong anyway.",
-    "Near-zero-downtime major-version upgrades, where a logical subscriber on the new version catches up and then takes over."
+    "The warehouse needs selected orders and indexes designed for reports.",
+    "A compatible newer server can copy existing rows while the old writer accepts more orders."
    ],
    "avoidWhen": [
-    "Avoid logical replication as a whole-cluster standby; physical streaming is simpler, carries everything and keeps indexes for free.",
-    "Avoid unmonitored slots; retained WAL is a disk-filling failure mode, not a queue you can leave alone."
+    "A replacement server must follow logged changes across the entire cluster. A physical standby is usually simpler.",
+    "Nobody can monitor the space held by a disconnected subscription or rebuild a lost slot."
    ],
    "tradeoffs": {
-    "columns": ["Stream", "What the replica is", "Limits"],
+    "columns": [
+     "Stream",
+     "What arrives",
+     "What to prepare"
+    ],
     "rows": [
-     ["Physical (WAL shipping)", "Byte-level twin of the whole cluster", "Same major version, no table selection, read-only standby"],
-     ["Logical (decoded rows)", "An independent database holding chosen tables", "No DDL or sequences, an initial sync, and slots to babysit"]
+     [
+      "Physical",
+      "Log records for the cluster",
+      "Compatible standby, usually on the same major release"
+     ],
+     [
+      "Logical",
+      "Changes for published tables",
+      "Target schema, row identity and a plan for sequences"
+     ]
     ]
    },
    "numbers": {
-    "title": "Initial sync and the WAL that waits",
+    "title": "How much log could build up during the copy?",
     "assumptions": [
-     "The published schemas total 800 GB",
-     "The initial copy streams at about 400 MB/s",
-     "The primary writes 100 MB a minute of WAL for those tables"
+     "Copy 800 GB at 400 MB per second",
+     "The whole primary generates 100 MB of WAL per minute",
+     "Assume a slot holds its starting position until the copy ends"
     ],
     "steps": [
-     "Copy time: 800 GB ÷ 0.4 GB/s ≈ 2,000 s, roughly 33 minutes.",
-     "Changes queued meanwhile: 100 MB/min × 33 min ≈ 3.3 GB waiting after the snapshot.",
-     "Catch-up at the same apply rate adds only about 8 s; the slot holds that WAL the entire time.",
-     "If the subscriber dies mid-copy, its slot keeps retaining: at 100 MB/min that is 6 GB an hour until it resumes or is dropped."
+     "At 0.4 GB per second the copy lasts 800 ÷ 0.4 = 2,000 seconds.",
+     "That is about 33.3 minutes, enough time to generate roughly 3,330 MB of log.",
+     "If the subscriber then stays offline for two more hours, add 120 × 100 = 12,000 MB."
     ],
-    "result": "The copy itself is manageable; the risk is a slot quietly pinning gigabytes of WAL; monitor retained bytes, not just lag."
+    "result": "Allow roughly 15.3 GB in this example, plus headroom. Measure how fast the subscriber applies rows separately. The initial file transfer speed cannot tell you when replay will finish."
    },
    "india": {
-    "title": "Replication mechanics in the PostgreSQL manual",
-    "label": "Official documentation",
-    "body": "The logical-replication chapter states plainly that only data-modification changes are sent, since schema DDL and sequence data are not replicated, and describes publications, subscriptions and the initial table sync. The streaming-replication documentation explains that the primary retains WAL needed by each slot, which is why the manual advises monitoring retained bytes rather than assuming the queue is free."
+    "title": "A delivery report stops at breakfast",
+    "label": "Illustrative subscription incident",
+    "body": "The warehouse dashboard shows orders through 08:10. The shop released a new dispatch field at 08:11. The database connection still works, but the subscriber reports a missing column. Adding the compatible column lets apply resume. The team checks that a late order appears, a cancelled order disappears and the space held by the slot falls again."
    },
    "pitfalls": [
     {
-     "trap": "“Once logical replication runs, the replica stays a faithful copy.”",
-     "say": "“It copies chosen tables’ row changes; new columns, DDL and sequences drift unless I handle them myself.”"
+     "trap": "Check the row count and declare the migration complete",
+     "say": "Test a new ID and a change to an existing order. A correct count can hide trouble with both."
     },
     {
-     "trap": "“The subscriber is offline, but its slot can wait.”",
-     "say": "“A dormant slot retains WAL without bound; I would alert on retained bytes before the primary’s disk fills.”"
+     "trap": "Monitor only the number of orders waiting to arrive",
+     "say": "Watch remaining disk, retained WAL and whether the subscriber can catch up while new writes continue."
     }
    ],
    "takeaways": [
-    "Physical replication replays WAL into a byte-level twin of the whole cluster at the same major version.",
-    "Logical replication streams decoded row changes for chosen tables and can cross major versions.",
-    "Replication slots make delivery reliable by pinning WAL, which is dangerous the moment a consumer stalls.",
-    "Logical replication omits DDL, sequences and large objects; each needs its own migration step."
+    "Choose physical replication for a compatible cluster standby.",
+    "Publish row changes for a selective copy.",
+    "Watch the oldest log a slot still needs.",
+    "Rehearse the first write on the new server."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which stream reaches the new version?",
-   "prompt": "The task: copy only the orders schema from a PostgreSQL 15 primary to a fresh PostgreSQL 17 cluster, then repoint the app. Which mechanism fits?",
+   "title": "A second use for the stream",
+   "prompt": "Only the orders tables need to move to a compatible newer major release. New orders must keep arriving there during the copy. Which plan fits?",
    "choices": [
     {
      "id": "a",
-     "label": "A publication on orders with a v17 subscriber",
-     "feedback": "Right: logical replication ships decoded row changes for chosen tables and crosses major versions."
+     "label": "Publish those tables to the new subscriber",
+     "feedback": "After the initial table copies, the subscriber can follow new orders with its own storage layout."
     },
     {
      "id": "b",
-     "label": "A physical standby promoted on v17",
-     "feedback": "Physical streaming needs the same major version; it is a byte-level twin of the whole cluster."
+     "label": "Replay the old cluster’s physical log on the new release",
+     "feedback": "Physical streaming normally needs matching major versions and follows the whole cluster."
     },
     {
      "id": "c",
-     "label": "Nightly dump-and-restore until cut-over",
-     "feedback": "Restores are day-old snapshots; nothing carries the commits that land between dumps."
+     "label": "Take a second dump after the first one loads",
+     "feedback": "A second snapshot still leaves a gap for orders placed while it loads."
     }
    ],
    "correctId": "a",
-   "reveal": "Logical replication exists for exactly this: a filtered, version-independent stream of row changes. Physical replication is the byte-twin answer for same-version standbys."
+   "reveal": "Check compatibility, prepare the schema and watch the subscriber catch up. Budget time for the last writes and sequence checks before switching the app."
   },
   "seeAlso": [
-   {"topicId": 28, "why": "The system-design replication topic sets up sync versus async and lag"},
-   {"topicId": 270, "why": "Replication basics introduce streaming, lag and read-your-writes"},
-   {"topicId": 269, "why": "The WAL is the single source both physical and logical streams draw from"}
-  ]
+   {
+    "topicId": 28,
+    "why": "Compare the latency of different acknowledgement rules."
+   },
+   {
+    "topicId": 270,
+    "why": "Distinguish a durable copy from a readable one."
+   },
+   {
+    "topicId": 269,
+    "why": "See how the primary records a change before a crash."
+   }
+  ],
+  "problem": {
+   "view": "table",
+   "title": "Move one table while the shop stays open",
+   "prompt": "The warehouse needs a live copy of orders on a newer PostgreSQL release. It has no room for the rest of the shop.",
+   "caption": "Warehouse · first sync",
+   "labels": [
+    "Copied",
+    "New orders",
+    "Target version"
+   ],
+   "before": [
+    "Nothing",
+    "Missing",
+    "Newer"
+   ],
+   "actions": [
+    {
+     "label": "Restore the orders table every night",
+     "values": [
+      "Orders",
+      "Wait for night",
+      "Newer"
+     ],
+     "feedback": "A dump gives you the rows as they stood at one point. The afternoon shift will be looking at yesterday’s orders."
+    },
+    {
+     "label": "Publish row changes for orders",
+     "values": [
+      "Orders",
+      "Streamed",
+      "Newer"
+     ],
+     "feedback": "The subscriber can copy the existing orders and then apply new changes. Prepare a compatible table there before starting.",
+     "solved": true
+    },
+    {
+     "label": "Set up physical streaming",
+     "values": [
+      "Whole cluster",
+      "Blocked",
+      "Incompatible"
+     ],
+     "feedback": "Physical streaming follows the cluster’s log format. It cannot pick out just this table or normally cross that version boundary."
+    }
+   ],
+   "experiment": {
+    "kind": "test",
+    "conditions": [
+     "Warehouse",
+     "Standby"
+    ],
+    "prompt": "The warehouse is ready. Now you need a read-only standby for the whole cluster on the same version, including index and schema changes.",
+    "before": [
+     "Nothing",
+     "Missing",
+     "Same"
+    ],
+    "outcomes": [
+     {
+      "values": [
+       "Orders",
+       "Wait for night",
+       "Same"
+      ],
+      "feedback": "A table dump leaves out the rest of the cluster and goes stale between runs."
+     },
+     {
+      "values": [
+       "Orders",
+       "Streamed",
+       "Same"
+      ],
+      "feedback": "The row feed helps the warehouse. You still have to manage schema changes and other tables yourself."
+     },
+     {
+      "values": [
+       "Whole cluster",
+       "Streamed",
+       "Same"
+      ],
+      "feedback": "A compatible standby replays the physical log, so the new index and its table change together.",
+      "solved": true
+     }
+    ]
+   }
+  }
  }
 ]

@@ -18,3 +18,12 @@ export function remainingMs(deadline: number, now = Date.now()): number {
 export function shouldAdvanceStage(stageStartedAt: number, stageIndex: number, now = Date.now()): boolean {
   return now >= stageDeadlineMs(0, stageIndex, stageStartedAt)
 }
+
+/** Replaying elapsed boundaries keeps a backgrounded tab or reload on the same 45-minute clock. */
+export function stageAt(stageIndex: number, stageStartedAt: number, now: number) {
+  while (stageIndex < INTERVIEW_STAGE_MINUTES.length - 1 && shouldAdvanceStage(stageStartedAt, stageIndex, now)) {
+    stageStartedAt = stageDeadlineMs(0, stageIndex, stageStartedAt)
+    stageIndex++
+  }
+  return { stageIndex, stageStartedAt }
+}

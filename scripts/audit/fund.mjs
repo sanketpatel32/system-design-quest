@@ -8,7 +8,11 @@ export const FUND_SOURCE_HOSTS = [
   'fetch.spec.whatwg.org', 'dom.spec.whatwg.org', 'url.spec.whatwg.org', 'cheatsheetseries.owasp.org', 'owasp.org', 'www.postgresql.org', '12factor.net',
   'www.iana.org', 'dl.acm.org', 'www.mongodb.com', 'cassandra.apache.org', 'redis.io', 'sre.google', 'opentelemetry.io', 'dev.mysql.com', 'learn.microsoft.com', 'docs.oracle.com', 'sqlite.org', 'www.sqlite.org',
   'man7.org', 'pubs.opengroup.org', 'docs.kernel.org', 'kubernetes.io', 'docs.docker.com', 'docs.aws.amazon.com', 'cloud.google.com', 'slsa.dev', 'cwe.mitre.org', 'csrc.nist.gov', 'pages.nist.gov', 'martinfowler.com', 'developer.hashicorp.com', 'opencontainers.org', 'protobuf.dev', 'grpc.io',
-  'dora.dev', 'docs.github.com', 'cabforum.org',
+  'dora.dev', 'docs.github.com', 'cabforum.org', 'engineering.fb.com', 'developer.android.com', 'www.fastly.com',
+  'www.brendangregg.com', // Original descriptions of the USE method, flame graphs and off-CPU analysis.
+  'openid.net', // OpenID Connect Core.
+  'www.first.org', 'www.cisa.gov', // CVSS, EPSS and the maintained KEV catalogue.
+  'docs.sigstore.dev', // Official policy controller reference for image admission.
 ]
 // Framework, library and language-API names: Fundamentals teach concepts with pseudocode, HTTP and diagrams only
 const LANG_SPECIFIC = /\b(React|Vue|Angular|Svelte|Next\.js|Nuxt|Express|Django|Flask|Rails|Laravel|Spring Boot|jQuery|axios|Redux|Workbox|Node\.js|npm|pip install|setTimeout|setInterval|offsetHeight|getBoundingClientRect|AbortController|preventDefault|stopPropagation|stopImmediatePropagation|WeakMap|WeakSet|WeakRef|FinalizationRegistry|AbortSignal|addEventListener|querySelector|innerHTML|textContent|console\.log|requestAnimationFrame|async def|public static void|System\.out|goroutine|Sequelize|Hibernate|SQLAlchemy|Prisma|ActiveRecord)\b/
@@ -48,7 +52,7 @@ export function checkFundamentals(topics) {
       if (!o || o.kind !== 'lesson' || o.id === t.id) bad(`seeAlso ${s.topicId} must be another lesson (System Design or Fundamentals)`)
       if (!s.why || s.why.length < 20) bad(`seeAlso ${s.topicId} needs a reason`)
     }
-    const { sources, seeAlso, ...rest } = t
+    const { sources: _sources, seeAlso: _links, ...rest } = t
     const blob = JSON.stringify(rest)
     const m = blob.match(LANG_SPECIFIC)
     if (m) bad(`language- or framework-specific term "${m[0]}" (keep Fundamentals language-agnostic)`)

@@ -7,7 +7,8 @@
     "title": "Object Storage",
     "kind": "lesson",
     "objectives": [
-      "Store blobs in S3-like object stores; upload via presigned URLs; serve via CDN."
+      "Trace the separate journeys of a photo and its caption",
+      "Give a client temporary permission to upload one object"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -16,8 +17,8 @@
       {
         "id": "t61-c1",
         "kind": "text",
-        "title": "Blobs in a bucket, metadata in a DB",
-        "body": "Object stores are designed for very high durability (S3 quotes 11 nines a year), are cheap per GB and hold a practically unlimited number of objects. Clients upload directly with presigned URLs; metadata goes to a DB; processing runs async.",
+        "title": "A caption is easy to edit",
+        "body": "When you rename a photo, you want to change a few words. Keep the caption, owner and storage key in a database row. The key is the name the app uses to find the original file in a bucket, a collection of objects.",
         "accent": "Core idea",
         "teaches": [
           "presigned",
@@ -27,14 +28,14 @@
       {
         "id": "t61-c3",
         "kind": "diagram",
-        "title": "A presigned upload",
-        "body": "The app hands the client a presigned URL, the client uploads straight to the bucket, an event triggers processing, and the CDN serves the result.",
+        "title": "Let storage receive the file",
+        "body": "A presigned URL gives whoever holds it permission to make a specific request for a limited time. For a private album, start with a fresh key in a separate upload area.",
         "steps": [
-          "Client asks for upload URL",
-          "Presigned URL",
-          "Direct upload to bucket",
-          "Event triggers transcode",
-          "CDN serves"
+          "Check that the photographer may add to this album.",
+          "Save the new key with status “pending”. Return a short-lived URL for a PUT to that key.",
+          "Send the photo from the browser straight to storage.",
+          "Check the received file and create a thumbnail. Publish only the version that passed.",
+          "Check who can view the album before serving the picture."
         ],
         "teaches": [
           "upload-flow"
@@ -43,25 +44,26 @@
       {
         "id": "t61-c2",
         "kind": "text",
-        "title": "Presigned uploads keep ~667 Mbit/s off app servers",
-        "body": "Assume: 100,000 photo uploads per hour at 3 MB each.",
+        "title": "What the app no longer has to carry",
+        "body": "A busy hour brings 100,000 photos of 3 MB each. Use decimal units and assume uploads arrive evenly.",
         "teaches": [
           "presigned"
         ],
         "steps": [
-          "Data per hour = 100,000 × 3 MB = 300,000 MB, which is 300 GB.",
-          "Per second = 300,000 MB ÷ 3,600 ≈ 83 MB per second, about 667 Mbit per second.",
-          "Proxying through app servers would add that much inbound and outbound traffic and tie up connections for each slow mobile upload.",
-          "With presigned URLs the app servers handle only small JSON requests."
+          "Together the photos occupy 300,000 MB, or 300 GB.",
+          "Divide by 3,600 seconds for an average of about 83.3 MB/s.",
+          "Multiply by 8 to convert bytes to bits. That’s about 667 Mbit/s coming into the app.",
+          "Forwarding the same bytes to storage also costs 667 Mbit/s going out."
         ],
-        "note": "Presigned direct uploads keep about 667 Mbit per second of photo traffic off the app servers.",
-        "source": "deep-numbers"
+        "note": "Direct uploads remove both legs at the app server. The user still sends 3 MB per photo.",
+        "source": "deep-numbers",
+        "demo": "upload-path"
       },
       {
         "id": "t61-c4",
         "kind": "text",
-        "title": "Images in the database bloat backups and replicas",
-        "body": "Storing images as BLOBs in the relational database. At 3 MB a photo, 1M photos is 3 TB inside the tables, every backup and every replica, so restores and new replicas take hours longer. Keep the bytes in object storage and the key, owner and size in a row.",
+        "title": "A link can work twice",
+        "body": "The first successful upload usually leaves the URL valid. Another PUT to the same key can replace those bytes. Keep the checked version separate from the writable upload area so that a later upload can’t change a published picture.",
         "teaches": [
           "blob-trap"
         ]
@@ -72,11 +74,11 @@
         "id": "t61-a1",
         "concept": "presigned",
         "type": "multiple_choice",
-        "prompt": "A presigned PUT URL for one photo upload ends up in a shared log. What limits the damage?",
+        "prompt": "A signed PUT URL for a single key leaks into a log. With no additional restrictions, what still limits its use?",
         "choices": [
           {
             "id": "c",
-            "label": "Only the user who asked for it can use it"
+            "label": "A check on the original user’s identity"
           },
           {
             "id": "d",
@@ -88,62 +90,62 @@
           },
           {
             "id": "a",
-            "label": "It expires soon and covers one object key"
+            "label": "Its expiry and the exact destination"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The signature covers the method, the bucket, the object key and an expiry, so a leaked URL can only write that one object until it expires. The app chooses that expiry when signing: minutes is typical (one common SDK defaults to 15), S3 allows up to 7 days, and a URL signed with temporary credentials dies when they do. Anyone holding it can use it, as many times as they like before expiry; storage checks no identity or IP address unless a policy adds conditions."
+        "explanation": "The method, key and expiry limit the request. Anyone holding the link can repeat it until it expires or loses authorisation. Keep signed URLs out of logs."
       },
       {
         "id": "t61-a2",
         "concept": "presigned",
         "type": "estimation",
-        "prompt": "1M uploads a day at 2 MB each. Storage added per year, in TB?",
+        "prompt": "The album service keeps every original. At one million 2 MB photos a day, how many TB arrive in 365 days?",
         "unit": "TB",
         "target": 730,
         "assumptions": [
           "Decimal units",
           "No replication counted"
         ],
-        "formula": "1M × 2 MB per day, then × 365 days",
-        "workedAnswer": "1M × 2 MB = 2 TB a day; 2 TB × 365 = 730 TB.",
-        "explanation": "Design implication: 730 TB a year (more with replicas) is an object-storage problem. Lifecycle rules that move old files to colder tiers are what keep the cost in check."
+        "formula": "Daily count × MB per photo × days, converted to TB",
+        "workedAnswer": "One million photos contribute 2 TB a day. Across 365 days that gives 730 TB.",
+        "explanation": "Design implication. Use the annual total to price the archive. Check how often people reopen old albums before moving originals to a cheaper, slower tier."
       },
       {
         "id": "t61-a3",
         "concept": "blob-trap",
         "type": "multiple_choice",
-        "prompt": "Why not store images as BLOBs in PostgreSQL?",
+        "prompt": "The database team wants faster restores. What changes if it moves photo bytes out of PostgreSQL and keeps a key per image?",
         "choices": [
           {
             "id": "d",
-            "label": "PostgreSQL limits each row to 1 MB of data"
+            "label": "New thumbnails appear automatically"
           },
           {
             "id": "a",
-            "label": "It bloats the database, backups and replicas"
+            "label": "Backups and replicas carry less data"
           },
           {
             "id": "b",
-            "label": "PostgreSQL cannot store binary data in a column"
+            "label": "Old images lose their link to an owner"
           },
           {
             "id": "c",
-            "label": "BLOB columns cannot be backed up or replicated"
+            "label": "Restoring the rows recovers every file"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Every image byte then sits in the tables, the backups and each replica, while object storage is cheaper per GB and serves through a CDN. PostgreSQL can store binary data (bytea, up to 1 GB a value) and does back it up and replicate it, which is exactly the cost."
+        "explanation": "A restore has fewer bytes to copy. The team still needs a recovery plan for the object store and a way to verify the restored keys point to the right files."
       },
       {
         "id": "t61-a4",
         "concept": "upload-flow",
         "type": "drag_order",
-        "prompt": "Order a media upload.",
+        "prompt": "A photographer uploads directly. Put the steps in order, ending with an authorised viewer opening the thumbnail.",
         "items": [
           {
             "id": "s1",
@@ -159,11 +161,11 @@
           },
           {
             "id": "s4",
-            "label": "Upload event triggers processing"
+            "label": "A worker validates the image and makes a thumbnail"
           },
           {
             "id": "s5",
-            "label": "CDN serves the result"
+            "label": "The CDN serves that thumbnail to a viewer"
           }
         ],
         "correctOrder": [
@@ -173,13 +175,13 @@
           "s4",
           "s5"
         ],
-        "explanation": "The app signs a URL, the client uploads the bytes straight to object storage, then a callback or event queues the processing and marks the row ready. Resizing and scanning run asynchronously, off the request path."
+        "explanation": "The browser needs the signed destination before sending any bytes. Processing creates the thumbnail, which the delivery network can then serve."
       },
       {
         "id": "t61-a5",
         "concept": "metadata",
         "type": "multiple_choice",
-        "prompt": "Where do a photo’s owner, caption and object key go?",
+        "prompt": "A gallery filters by owner and recent edits. Where should it keep the owner, caption and storage key together?",
         "choices": [
           {
             "id": "d",
@@ -201,31 +203,77 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A database row (owner, caption, object key, size) is what you filter, join and check permissions on; the object holds only bytes. One bucket per photo runs into account bucket limits, CDN configuration is for routing and caching, and metadata inside the image file cannot be queried."
+        "explanation": "A database can filter by owner and sort the matching rows by edit time. That avoids opening each image to decide whether to show it."
       }
     ],
     "flashcards": [
       {
         "id": "66-f0",
-        "front": "Object storage durability?",
-        "back": "S3 is designed for ~99.999999999% (11 nines) a year: a design target, not a guarantee against deletes or bugs."
+        "front": "Does the first PUT use up a presigned link?",
+        "back": "No. Until expiry, a holder may repeat the request unless another condition prevents it."
       },
       {
         "id": "66-f1",
-        "front": "Metadata vs blob?",
-        "back": "Metadata in DB, bytes in object store."
+        "front": "What ties an album caption to its original photo?",
+        "back": "The database row holds the storage key. The object at that key holds the image bytes."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Amazon S3 · What a presigned URL allows",
+        "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Amazon S3 · Retrying parts of a large upload",
+        "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html"
       }
-    ]
+    ],
+    "problem": {
+      "view": "trace",
+      "title": "One photo ties up the server",
+      "prompt": "A photographer sends a 90 MB picture over a slow connection. Keep the album private and get those bytes off the app server.",
+      "caption": "Album upload",
+      "labels": [
+        "App approves",
+        "Photo travels",
+        "Album"
+      ],
+      "before": [
+        "No check yet",
+        "Through app",
+        "Private"
+      ],
+      "actions": [
+        {
+          "label": "Cache the album page",
+          "values": [
+            "Session checked",
+            "Through app",
+            "Private"
+          ],
+          "feedback": "The album opens faster next time. The upload still occupies a connection to the app for the full 90 MB."
+        },
+        {
+          "label": "Sign an upload for one photo",
+          "values": [
+            "Album access checked",
+            "Direct to storage",
+            "Private"
+          ],
+          "feedback": "The app checks the photographer’s access and signs one destination. Storage receives the file directly. A worker can check it before publishing.",
+          "solved": true
+        },
+        {
+          "label": "Allow anyone to write to the bucket",
+          "values": [
+            "Skipped",
+            "Direct to storage",
+            "Open to writes"
+          ],
+          "feedback": "The file bypasses the app, but so can a stranger’s upload. The app needs to approve each destination."
+        }
+      ]
+    }
   },
   {
     "id": 62,
@@ -235,9 +283,9 @@
     "title": "HDFS",
     "kind": "lesson",
     "objectives": [
-      "Describe the NameNode/DataNode split",
-      "Explain block replication and rack awareness",
-      "Know where HDFS fits and where it does not"
+      "Trace a read from a filename to the machine holding its bytes",
+      "Place block copies so a rack can lose power safely",
+      "Spot when a large number of small files hurts"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -246,8 +294,8 @@
       {
         "id": "t62-c1",
         "kind": "text",
-        "title": "Big files, big blocks",
-        "body": "HDFS stores huge files split into large blocks (128 MB by default) across many DataNodes. One NameNode keeps the metadata: which blocks make up a file and where they live.",
+        "title": "Where did the log go?",
+        "body": "A nightly job writes a file too large for any one disk. The Hadoop Distributed File System (HDFS) splits it into blocks. The NameNode keeps a map from the filename to those blocks. DataNodes hold the bytes on disk.",
         "teaches": [
           "blocks",
           "namenode"
@@ -256,22 +304,23 @@
       {
         "id": "t62-c2",
         "kind": "text",
-        "title": "Three replicas across racks",
-        "body": "Each block is stored three times by default, with copies on different racks so a rack power failure does not lose data. Lost replicas are re-copied automatically.",
+        "title": "Count power supplies as well as disks",
+        "body": "A replica is another copy of a block. With three copies and two racks, a common layout puts one copy on the writer’s rack and two on separate machines in the other rack. A single rack outage still leaves a readable copy.",
         "teaches": [
           "rack-replication"
-        ]
+        ],
+        "demo": "rack"
       },
       {
         "id": "t62-c3",
         "kind": "diagram",
-        "title": "Reading a file",
-        "body": "The client gets block locations from the NameNode, then streams the data straight from DataNodes; the NameNode never handles file bytes.",
+        "title": "Follow block 17",
+        "body": "The job needs the next chunk of the log. Asking the NameNode for directions keeps the busiest traffic off the machine that manages filenames.",
         "steps": [
-          "Client asks NameNode for block locations",
-          "NameNode returns DataNodes per block",
-          "Client streams blocks directly from DataNodes",
-          "NameNode never touches the data"
+          "Ask the NameNode where block 17 lives.",
+          "Receive a list of DataNodes that have a copy.",
+          "Start reading from a nearby DataNode.",
+          "If the connection fails, switch to another copy and resume the read."
         ],
         "teaches": [
           "hdfs-read"
@@ -280,8 +329,8 @@
       {
         "id": "t62-c4",
         "kind": "text",
-        "title": "Millions of tiny files exhaust the NameNode’s memory",
-        "body": "Using HDFS for millions of tiny files or low-latency lookups. Each file costs NameNode memory, and HDFS is built for large sequential scans, not serving user requests.",
+        "title": "A folder full of tiny files",
+        "body": "One log per click and one log per hour can contain exactly the same events. Each file and block takes space in the NameNode’s memory. Grouping clicks by hour can fix a metadata bottleneck even when the disks have plenty of room.",
         "teaches": [
           "hdfs-fit"
         ]
@@ -292,7 +341,7 @@
         "id": "t62-a1",
         "concept": "rack-replication",
         "type": "multiple_choice",
-        "prompt": "Why are HDFS replicas placed on different racks?",
+        "prompt": "A block has copies on three different machines. Why also check their rack locations?",
         "choices": [
           {
             "id": "d",
@@ -308,19 +357,19 @@
           },
           {
             "id": "a",
-            "label": "So one rack failure (power, switch) does not lose every copy"
+            "label": "To survive losing a whole rack"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A rack shares a power feed and a top-of-rack switch, so losing it takes every copy on it. HDFS’s default policy puts the first replica on the writer’s node and the other two on two nodes of a different rack, so a rack failure always leaves a copy. Cross-rack copies make writes slower, not faster, use the same storage, and racks hold many DataNodes."
+        "explanation": "Three machines can share one switch or power supply. Put at least one copy elsewhere to keep the block available through a single rack outage."
       },
       {
         "id": "t62-a2",
         "concept": "hdfs-fit",
         "type": "multiple_choice",
-        "prompt": "Which workload is a poor fit for HDFS?",
+        "prompt": "Which job is least suited to HDFS?",
         "choices": [
           {
             "id": "b",
@@ -332,23 +381,23 @@
           },
           {
             "id": "a",
-            "label": "Millions of tiny files served to users with low latency"
+            "label": "Opening individual profile thumbnails"
           },
           {
             "id": "d",
-            "label": "Archiving raw clickstream for batch jobs"
+            "label": "Archiving click logs for weekly reports"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Every file and block costs about 150 bytes of NameNode memory, so millions of tiny files exhaust it, and HDFS is built for streaming big files, not millisecond lookups. Nightly scans of 50 TB, large Parquet files and raw clickstream archives are exactly what it is built for."
+        "explanation": "Serving individual thumbnails needs quick random reads. Each tiny file also adds metadata. The other three jobs can process long runs of consecutive data."
       },
       {
         "id": "t62-a3",
         "concept": "hdfs-read",
         "type": "drag_order",
-        "prompt": "Order an HDFS read.",
+        "prompt": "The first DataNode fails halfway through a read. Reconstruct the client’s path from opening the file to recovering.",
         "items": [
           {
             "id": "s1",
@@ -360,11 +409,11 @@
           },
           {
             "id": "s3",
-            "label": "Client streams blocks from DataNodes"
+            "label": "The nearest DataNode sends half the block and drops out"
           },
           {
             "id": "s4",
-            "label": "Data never passes through the NameNode"
+            "label": "Client resumes from a second copy of that block"
           }
         ],
         "correctOrder": [
@@ -373,13 +422,13 @@
           "s3",
           "s4"
         ],
-        "explanation": "The client asks the NameNode which DataNodes hold each block, then streams the blocks directly from those DataNodes, preferring the nearest. File data never passes through the NameNode, which is why one NameNode can serve a large cluster."
+        "explanation": "The NameNode returns locations. File bytes flow from a DataNode to the client, which can try another replica of the same block after failure."
       },
       {
         "id": "t62-a4",
         "concept": "namenode",
         "type": "multiple_choice",
-        "prompt": "What does the NameNode store?",
+        "prompt": "Which information lets the NameNode direct a read of yesterday’s log?",
         "choices": [
           {
             "id": "c",
@@ -391,7 +440,7 @@
           },
           {
             "id": "a",
-            "label": "Metadata: each file’s blocks and their locations"
+            "label": "Block IDs and replica locations"
           },
           {
             "id": "b",
@@ -401,19 +450,19 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The NameNode holds the namespace in memory: directories, files, their blocks and where each block’s replicas live. The block data itself sits on DataNodes, user credentials come from Kerberos or another system, and it tracks every block, not only new ones."
+        "explanation": "It tracks which blocks make up the file and which DataNodes report holding them. The DataNodes supply the contents."
       },
       {
         "id": "t62-a5",
         "concept": "blocks",
         "type": "estimation",
-        "prompt": "A 1,024 MB file in 128 MB blocks with 3× replication. How many block replicas are stored?",
+        "prompt": "A 1,024 MiB log fills 128 MiB blocks. With three copies of each block, how many replicas are on disk in total?",
         "unit": "replicas",
         "target": 24,
         "assumptions": [],
-        "formula": "1,024 MB ÷ 128 MB, then × 3 replicas",
-        "workedAnswer": "1,024 MB ÷ 128 MB = 8 blocks; 8 × 3 = 24 replicas.",
-        "explanation": "Sanity check: 24 replicas means 3 GB of raw disk for a 1 GB file. That threefold cost is why cold HDFS data often moves to erasure coding.",
+        "formula": "File size ÷ block size × copies per block",
+        "workedAnswer": "1,024 MiB ÷ 128 MiB = 8 blocks. Across three copies per block that gives 24 replicas.",
+        "explanation": "Sanity check. Each set of eight replicas reconstructs the whole file. Three sets use 3 GiB before checksums and filesystem overhead.",
         "tolerance": 0,
         "trapAnswers": [
           8,
@@ -424,30 +473,85 @@
     "flashcards": [
       {
         "id": "t62-f1",
-        "front": "What does the NameNode store?",
-        "back": "Metadata: file to block mapping and block locations, not the data."
+        "front": "Which HDFS machine sends a reader the file contents?",
+        "back": "A DataNode streams each block. The NameNode provides its locations."
       },
       {
         "id": "t62-f2",
-        "front": "Default HDFS replication?",
-        "back": "Three copies, spread across racks."
+        "front": "Can three replicas survive a power cut to one rack?",
+        "back": "Only if a complete copy of each block exists outside the failed rack."
       },
       {
         "id": "t62-f3",
-        "front": "What workload suits HDFS?",
-        "back": "Large sequential batch reads, not tiny files or low-latency lookups."
+        "front": "Why batch small log entries into larger files?",
+        "back": "Fewer file entries occupy NameNode memory, and a scan can read longer stretches at a time."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Apache Hadoop · HDFS architecture and replica placement",
+        "url": "https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Apache Hadoop · Highly available NameNodes",
+        "url": "https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html"
       }
-    ]
+    ],
+    "problem": {
+      "view": "table",
+      "title": "Three copies, one power cut",
+      "prompt": "Each rack shares a power supply. Place three copies of tonight’s log so the team can still read it if any one rack loses power.",
+      "caption": "Racks after A loses power",
+      "labels": [
+        "Rack A",
+        "Rack B",
+        "Rack C"
+      ],
+      "before": [
+        "3 offline",
+        "Empty",
+        "Empty"
+      ],
+      "actions": [
+        {
+          "label": "Add two disks in A",
+          "values": [
+            "3 offline",
+            "Empty",
+            "Empty"
+          ],
+          "feedback": "Separate disks help if one disk breaks. The power supply still takes every copy offline at once."
+        },
+        {
+          "label": "Move all copies to B",
+          "values": [
+            "Empty",
+            "3 readable",
+            "Empty"
+          ],
+          "feedback": "Tonight’s cut leaves the file intact. Now try the same cut in B. All three copies would disappear together."
+        },
+        {
+          "label": "Keep one in A and two in B",
+          "values": [
+            "1 offline",
+            "2 readable",
+            "Empty"
+          ],
+          "feedback": "When A fails, B has two copies. When B fails, A still has one. The file survives either single outage.",
+          "solved": true
+        }
+      ],
+      "experiment": {
+        "kind": "inspect",
+        "instruction": "Choose a layout before the cut",
+        "details": [
+          "Three machines on rack A",
+          "Three machines on rack B",
+          "Three machines across two racks"
+        ]
+      }
+    }
   },
   {
     "id": 63,
@@ -457,7 +561,9 @@
     "title": "Inverted Index & Elasticsearch",
     "kind": "lesson",
     "objectives": [
-      "Full-text search uses inverted indexes (Elasticsearch/OpenSearch) built from the primary DB."
+      "Build an inverted index from a few product titles",
+      "Compare matching every term with matching any term",
+      "Explain why a price edit can take time to appear"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -466,26 +572,27 @@
       {
         "id": "t63-c1",
         "kind": "text",
-        "title": "Inverted indexes and analysers",
-        "body": "An inverted index maps terms → documents. Analysers tokenise, lowercase and stem. Keep the DB as source of truth and sync to the search cluster via CDC or events.",
+        "title": "Find a word, get a list",
+        "body": "Give each product a number. Under each word, write down the numbers of the titles containing it. This is an inverted index. Try changing the search terms and watch which product numbers survive.",
         "accent": "Core idea",
         "teaches": [
           "inverted",
           "analyser",
           "source-of-truth"
-        ]
+        ],
+        "demo": "postings"
       },
       {
         "id": "t63-c3",
         "kind": "diagram",
-        "title": "Keeping search in sync with the database",
-        "body": "Writes land in the database, a change event feeds the indexer, and queries hit the search cluster for ranked results.",
+        "title": "A shopkeeper changes a price",
+        "body": "The catalogue database holds the agreed price. Elasticsearch keeps a copy for search. A change data capture (CDC) process watches committed changes and passes them to the search service.",
         "steps": [
-          "Write to the database",
-          "Change event (CDC)",
-          "Indexer updates the index",
-          "Search cluster",
-          "Query returns ranked results"
+          "Save the new price in the catalogue.",
+          "Publish the change with its product ID and version.",
+          "Update that product in the search index.",
+          "After a refresh, searches can see the new price.",
+          "At checkout, verify the price against the catalogue."
         ],
         "teaches": [
           "index-sync"
@@ -494,25 +601,24 @@
       {
         "id": "t63-c2",
         "kind": "text",
-        "title": "A leading wildcard turns each search into a ~2 s scan",
-        "body": "Assume: 10,000,000 product rows, 200 bytes of searchable text each; Disk or memory scan at 1 GB per second.",
+        "title": "Two seconds just to read the names",
+        "body": "Suppose a search plan checks 10 million rows with 200 bytes of text each. The machine can scan 1 GB of text per second.",
         "teaches": [
           "inverted"
         ],
         "steps": [
-          "Text to scan = 10,000,000 × 200 bytes = 2,000,000,000 bytes, about 2 GB.",
-          "At 1 GB per second that is about 2 seconds per query, with all CPU cores busy.",
-          "An inverted index looks up the postings for “paneer” directly, typically in milliseconds.",
-          "At 100 searches per second, LIKE would need about 200 seconds of scanning every second: roughly 200 cores busy just scanning, which is impractical, so you need an index."
+          "Reading every name means inspecting 2 GB of text.",
+          "At the assumed speed the scan takes 2 seconds, before sorting results.",
+          "A word index can jump to the list for “paneer”. Only those matches enter the next step."
         ],
-        "note": "Substring scans grow with table size; an inverted index grows with the number of matching documents.",
+        "note": "A term that appears in almost every title still gives you a long list. Check performance with common words too.",
         "source": "deep-numbers"
       },
       {
         "id": "t63-c4",
         "kind": "text",
-        "title": "LIKE ‘%term%’ cannot use an index at scale",
-        "body": "Using SQL LIKE \"%term%\" on millions of rows for search.",
+        "title": "A word and a substring differ",
+        "body": "A word index can find “phone” as a term. A substring search can also find it inside “headphones”. Decide which behaviour you want before replacing a slow query. A trigram index, built from groups of three characters, can help with substrings.",
         "teaches": [
           "like-scan"
         ]
@@ -523,35 +629,35 @@
         "id": "t63-a1",
         "concept": "like-scan",
         "type": "multiple_choice",
-        "prompt": "Why not search with LIKE '%paneer%' on millions of rows?",
+        "prompt": "A query must match “paneer” anywhere inside a name. Why might a plain B-tree on the name offer little help?",
         "choices": [
           {
             "id": "c",
-            "label": "LIKE cannot match Hindi or other Unicode text"
+            "label": "The database strips product names of spaces"
           },
           {
             "id": "a",
-            "label": "A leading wildcard cannot use an index, so every row is scanned"
+            "label": "Matching names can begin with any prefix"
           },
           {
             "id": "b",
-            "label": "LIKE only matches text stored in uppercase"
+            "label": "Only uppercase names enter that index"
           },
           {
             "id": "d",
-            "label": "LIKE locks the whole table while it runs"
+            "label": "Every match must take a table-wide lock"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Inverted indexes find terms without scanning."
+        "explanation": "A normal B-tree sorts complete values. A wildcard at the beginning leaves no fixed starting range. A suitable trigram index can accelerate some of these searches."
       },
       {
         "id": "t63-a2",
         "concept": "inverted",
         "type": "multiple_choice",
-        "prompt": "An inverted index maps:",
+        "prompt": "You open the entry for “fresh” in an inverted index. What do you find?",
         "choices": [
           {
             "id": "c",
@@ -567,27 +673,27 @@
           },
           {
             "id": "a",
-            "label": "Each term to the documents that contain it"
+            "label": "IDs of documents containing that term"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "An inverted index maps each term to its posting list of document ids, so a query looks up a few terms instead of scanning every document."
+        "explanation": "The list of document IDs for a term is called a postings list. Intersect two lists to require both words in a result."
       },
       {
         "id": "t63-a3",
         "concept": "analyser",
         "type": "multiple_choice",
-        "prompt": "A search for “running” should match “run”. Which step does that?",
+        "prompt": "The shop wants “running” and “run” to share a term. What can its English text analyser apply?",
         "choices": [
           {
             "id": "d",
-            "label": "Adding a B-tree index"
+            "label": "Adding a B-tree index on titles"
           },
           {
             "id": "a",
-            "label": "Stemming in the analyser"
+            "label": "A stemming rule for the language"
           },
           {
             "id": "c",
@@ -601,13 +707,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The analyser applies the same chain at index and query time (tokenise, lowercase, stem), so “running” and “run” resolve to the same term. Indexes, shards and replicas change where the index lives, not what a term becomes."
+        "explanation": "A suitable stemmer reduces related forms to a common stem. Adding a replica or moving shards changes where data lives, while the terms stay the same."
       },
       {
         "id": "t63-a4",
         "concept": "index-sync",
         "type": "drag_order",
-        "prompt": "Order how a product reaches search results.",
+        "prompt": "A new product reaches a shopper via change data capture. Order the events leading to its first successful search.",
         "items": [
           {
             "id": "s1",
@@ -619,11 +725,11 @@
           },
           {
             "id": "s3",
-            "label": "Indexer updates the search cluster"
+            "label": "The indexer writes the document and the index refreshes"
           },
           {
             "id": "s4",
-            "label": "User queries"
+            "label": "The shopper submits a matching query"
           },
           {
             "id": "s5",
@@ -637,59 +743,105 @@
           "s4",
           "s5"
         ],
-        "explanation": "The write commits to the database first; a change event then carries it to the search cluster, which re-indexes the document so it becomes searchable. The index is always a slightly stale, derived copy."
+        "explanation": "The indexer needs a committed event. After the index refreshes, a query can match the new document and include it in the ranked results."
       },
       {
         "id": "t63-a5",
         "concept": "source-of-truth",
         "type": "multiple_choice",
-        "prompt": "After an outage, the search cluster and the database disagree. Which wins?",
+        "prompt": "After an outage, the search copy shows ₹30 while the primary catalogue shows ₹35. Which recovery uses the shop’s recorded prices?",
         "choices": [
           {
             "id": "b",
-            "label": "The search cluster: it has the newer data"
+            "label": "Copy prices back from search"
           },
           {
             "id": "c",
-            "label": "Whichever of the two was written last"
+            "label": "Keep whichever price is higher"
           },
           {
             "id": "a",
-            "label": "The database: re-sync or rebuild the index from it"
+            "label": "Restore the index from the catalogue"
           },
           {
             "id": "d",
-            "label": "Neither: rebuild both from empty"
+            "label": "Drop entries from both stores"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "When they disagree, the database wins because it is the source of truth: re-sync or rebuild the index from it. Treating the search copy as authoritative, or rebuilding both from empty, throws away committed data."
+        "explanation": "Replay missing changes or rebuild from the catalogue. Search freshness can lag behind the last sale, so confirm the current price before accepting payment."
       }
     ],
     "flashcards": [
       {
         "id": "37-f0",
-        "front": "Inverted index?",
-        "back": "Term → list of document IDs."
+        "front": "How does a search require both “fresh” and “paneer”?",
+        "back": "Keep the document IDs that appear in both postings lists."
       },
       {
         "id": "37-f1",
-        "front": "Search source of truth?",
-        "back": "Primary DB; search index is derived."
+        "front": "Why can an edited price appear late in search?",
+        "back": "The change has to reach the index and become visible after a refresh. Check the primary catalogue at checkout."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Elastic · How text analysis works",
+        "url": "https://www.elastic.co/guide/en/elasticsearch/reference/current/analysis-overview.html"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "PostgreSQL · Trigram indexes for LIKE",
+        "url": "https://www.postgresql.org/docs/current/pgtrgm.html"
       }
-    ]
+    ],
+    "problem": {
+      "view": "screen",
+      "title": "Why did milk turn up here?",
+      "prompt": "A shopper searches for “fresh paneer”. They want titles containing both words in any order. Try a search rule against the three titles.",
+      "caption": "Grocery search",
+      "labels": [
+        "Fresh paneer",
+        "Fresh milk",
+        "Paneer, fresh"
+      ],
+      "before": [
+        "Shown",
+        "Shown",
+        "Shown"
+      ],
+      "actions": [
+        {
+          "label": "Match the phrase in order",
+          "values": [
+            "Shown",
+            "Hidden",
+            "Hidden"
+          ],
+          "feedback": "The words must appear side by side in that order. “Paneer, fresh” drops out even though the shopper wants it."
+        },
+        {
+          "label": "Require every search word",
+          "values": [
+            "Shown",
+            "Hidden",
+            "Shown"
+          ],
+          "feedback": "The first and third titles occur in both word lists. Keeping the overlap removes milk without losing a packet of paneer.",
+          "solved": true
+        },
+        {
+          "label": "Accept any search word",
+          "values": [
+            "Shown",
+            "Shown",
+            "Shown"
+          ],
+          "feedback": "Milk shares the word “fresh”. One matching word is enough under this rule."
+        }
+      ]
+    }
   },
   {
     "id": 64,
@@ -699,9 +851,9 @@
     "title": "MapReduce & Spark",
     "kind": "lesson",
     "objectives": [
-      "Explain map, shuffle and reduce",
-      "Say why Spark beats MapReduce for multi-step jobs",
-      "Spot and fix skew in a shuffle"
+      "Follow a key from mapper to reducer",
+      "Find the slowest worker in a skewed job",
+      "Decide when a cached intermediate result is worth the space"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -710,8 +862,8 @@
       {
         "id": "t64-c1",
         "kind": "text",
-        "title": "MapReduce: map, shuffle, reduce",
-        "body": "Map: each worker reads a chunk and emits key-value pairs, such as (word, 1). Shuffle: pairs with the same key go to the same reducer. Reduce: combine the values per key. Moving computation to the data beats moving data.",
+        "title": "Give each play a key",
+        "body": "A worker reads part of the log and emits a pair for each play. The song ID is the key. The value starts at one. Another worker, called a reducer, will add up the values for each song it receives.",
         "teaches": [
           "mapreduce"
         ]
@@ -719,42 +871,43 @@
       {
         "id": "t64-c2",
         "kind": "diagram",
-        "title": "Counting words",
-        "body": "Map emits (word, 1) pairs, the shuffle groups pairs by word across machines, and reduce sums each group.",
+        "title": "Two workers, three plays",
+        "body": "Worker A reads two plays of Rain. Worker B reads one play of Sun. Follow the pairs through a word count, using each title as one word.",
         "steps": [
-          "Split input into chunks",
-          "Map: emit (word, 1)",
-          "Shuffle: group by word",
-          "Reduce: sum per word",
-          "Write the results"
+          "Split the input so each worker reads its own chunk.",
+          "Map the records to (Rain, 1), (Rain, 1), (Sun, 1).",
+          "Shuffle the pairs so those with the same key meet.",
+          "Reduce each group by addition. Rain has 2 plays, Sun has 1.",
+          "Write one total for each song."
         ],
         "teaches": [
           "mapreduce"
-        ]
+        ],
+        "demo": "song-count"
       },
       {
         "id": "t64-c3",
         "kind": "text",
-        "title": "Spark keeps intermediate data in memory",
-        "body": "Spark keeps intermediate data in memory across steps instead of writing to disk after every MapReduce stage, so multi-step jobs and iterative ML run much faster. Lost partitions are recomputed from lineage.",
-        "teaches": [
-          "spark"
-        ]
-      },
-      {
-        "id": "t64-c4",
-        "kind": "text",
-        "title": "Shuffles are expensive",
-        "body": "The shuffle moves data across the network. A skewed key, such as one celebrity’s id, sends most data to one reducer, which runs for hours while the rest finish. Salt hot keys or pre-aggregate.",
+        "title": "What if the same key keeps winning?",
+        "body": "A single song can dominate one reducer’s work. That imbalance is called skew. First try adding counts locally before the shuffle. If a group is still too large, give its records temporary subkeys and merge the partial counts in one final step.",
         "teaches": [
           "skew"
         ]
       },
       {
+        "id": "t64-c4",
+        "kind": "text",
+        "title": "Running the report a second way",
+        "body": "You want a count by song, then another by artist. Spark can cache the parsed plays for both jobs. It can also rebuild a lost partition from the steps used to create it. You still pay to move records when you regroup them.",
+        "teaches": [
+          "spark"
+        ]
+      },
+      {
         "id": "t64-c5",
         "kind": "text",
-        "title": "Batch or stream?",
-        "body": "Batch jobs process a bounded dataset, such as yesterday’s orders, with high throughput and minutes-to-hours latency. Use streaming when decisions must happen in seconds.",
+        "title": "Yesterday’s chart or a live counter?",
+        "body": "A nightly batch has a fixed set of plays to read. A live counter has to keep accepting new plays while it updates the screen. Pick the approach by asking when the listener needs the answer.",
         "teaches": [
           "batch-fit"
         ]
@@ -765,7 +918,7 @@
         "id": "t64-a1",
         "concept": "mapreduce",
         "type": "multiple_choice",
-        "prompt": "In a MapReduce word count, what happens in the shuffle?",
+        "prompt": "Two mappers both emit the word “rain”. What does the shuffle arrange?",
         "choices": [
           {
             "id": "b",
@@ -787,25 +940,25 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Grouping by key happens between map and reduce."
+        "explanation": "A reducer needs every contribution for its key. The shuffle routes matching keys together. The reducer then adds their values."
       },
       {
         "id": "t64-a2",
         "concept": "spark",
         "type": "multiple_choice",
-        "prompt": "Why is Spark faster than classic MapReduce for multi-step jobs?",
+        "prompt": "A Spark job reads the same cleaned data five times. Which feature can save it from parsing the source on every pass?",
         "choices": [
           {
             "id": "c",
-            "label": "It runs the whole job on a single large machine"
+            "label": "It runs the job on a single large machine"
           },
           {
             "id": "a",
-            "label": "It keeps intermediate data in memory between steps"
+            "label": "It can cache the cleaned partitions"
           },
           {
             "id": "d",
-            "label": "It never recomputes anything, even after a failure"
+            "label": "It skips recomputing anything, even after a failure"
           },
           {
             "id": "b",
@@ -815,13 +968,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Disk round trips between stages dominate MapReduce."
+        "explanation": "Caching lets later passes reuse computed partitions. If partitions don’t fit, Spark can evict, spill or recompute data depending on the storage level and operation."
       },
       {
         "id": "t64-a3",
         "concept": "mapreduce",
         "type": "drag_order",
-        "prompt": "Order a word-count job.",
+        "prompt": "Build a word count that writes one total for each distinct word.",
         "items": [
           {
             "id": "s1",
@@ -851,13 +1004,13 @@
           "s4",
           "s5"
         ],
-        "explanation": "Mappers emit key-value pairs, the shuffle routes every pair with the same key to one reducer, and the reducers combine them into the output. The middle step is the expensive one: it moves the data across the network."
+        "explanation": "After the map step, the same word can appear on many workers. Shuffling brings contributions together so each reducer can finish its totals."
       },
       {
         "id": "t64-a4",
         "concept": "skew",
         "type": "spot_bottleneck",
-        "prompt": "A nightly job groups views by creator. One creator has 40% of all views, and one reducer runs for hours. Click the bottleneck.",
+        "prompt": "One creator accounts for 40% of views. After the shuffle, which worker is likely to keep the nightly count waiting?",
         "diagramNodes": [
           {
             "id": "n1",
@@ -879,13 +1032,13 @@
           },
           {
             "id": "n4",
-            "label": "Reducer: the big creator",
+            "label": "Top creator",
             "x": 370,
             "y": 40
           },
           {
             "id": "n5",
-            "label": "Reducers: everyone else",
+            "label": "Other creators",
             "x": 480,
             "y": 40
           }
@@ -911,13 +1064,13 @@
         "correctNodeIds": [
           "n4"
         ],
-        "explanation": "Salt the hot key or pre-aggregate on the map side."
+        "explanation": "All plays of the biggest creator share a key. Combine local counts before sending them, or split that key into smaller groups and sum their subtotals."
       },
       {
         "id": "t64-a5",
         "concept": "batch-fit",
         "type": "multiple_choice",
-        "prompt": "Which fits a nightly batch job?",
+        "prompt": "The batch finishes at 03:00 each morning. Which caller can wait for it?",
         "choices": [
           {
             "id": "b",
@@ -925,7 +1078,7 @@
           },
           {
             "id": "a",
-            "label": "Recomputing yesterday’s seller payouts"
+            "label": "The previous day’s seller payout report"
           },
           {
             "id": "d",
@@ -933,42 +1086,88 @@
           },
           {
             "id": "c",
-            "label": "Surge pricing every 30 seconds"
+            "label": "Surge pricing recalculated every 30 seconds"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Bounded data, hours of acceptable latency."
+        "explanation": "The payout report covers a closed day. The other features need a decision while someone is still using them."
       }
     ],
     "flashcards": [
       {
         "id": "t64-f1",
-        "front": "In a MapReduce word count, what happens in the shuffle?",
-        "back": "Pairs with the same word are sent to the same reducer. Grouping by key happens between map and reduce."
+        "front": "Why shuffle word counts between workers?",
+        "back": "The same word may occur on many workers. Bring its contributions together to compute a final count."
       },
       {
         "id": "t64-f2",
-        "front": "Why is Spark faster than classic MapReduce for multi-step jobs?",
-        "back": "It keeps intermediate data in memory instead of writing to disk between steps. Disk round trips between stages dominate MapReduce."
+        "front": "Which Spark result is worth caching?",
+        "back": "One that costs enough to recompute and will be read more than once. Check that the saving justifies the memory."
       },
       {
         "id": "t64-f3",
-        "front": "Which fits a nightly batch job?",
-        "back": "Recomputing yesterday’s seller payouts. Bounded data, hours of acceptable latency."
+        "front": "How do you divide a huge song count without counting plays twice?",
+        "back": "Send each play to one subgroup. Sum the subgroup counts once for the original song."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Apache Hadoop · MapReduce and the shuffle",
+        "url": "https://hadoop.apache.org/docs/stable/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Apache Spark · Persistence and recovery",
+        "url": "https://spark.apache.org/docs/latest/rdd-programming-guide.html"
       }
-    ]
+    ],
+    "problem": {
+      "view": "bars",
+      "title": "One worker misses the deadline",
+      "prompt": "A nightly job counts song plays. One hit accounts for 900 plays. Three workers can each handle 500 plays before breakfast. Keep the totals exact.",
+      "caption": "Plays sent to each worker",
+      "labels": [
+        "Worker A",
+        "Worker B",
+        "Worker C"
+      ],
+      "before": [
+        "900",
+        "180",
+        "120"
+      ],
+      "actions": [
+        {
+          "label": "Split the hit into three partial counts",
+          "values": [
+            "300",
+            "480",
+            "420"
+          ],
+          "feedback": "Each worker counts 300 plays of the hit alongside its other songs. Add the three subtotals to recover 900.",
+          "solved": true
+        },
+        {
+          "label": "Assign one worker to the hit",
+          "values": [
+            "900",
+            "150",
+            "150"
+          ],
+          "feedback": "Even a dedicated worker needs to process 900 plays. The other two finish early while breakfast gets cold."
+        },
+        {
+          "label": "Give each worker a full copy of the hit",
+          "values": [
+            "900",
+            "1,080",
+            "1,020"
+          ],
+          "feedback": "Now each worker processes the same 900 plays. Adding those results would count the hit three times."
+        }
+      ]
+    }
   },
   {
     "id": 65,
@@ -978,9 +1177,9 @@
     "title": "Stream Processing",
     "kind": "lesson",
     "objectives": [
-      "Contrast stream and batch processing",
-      "Explain windows and event time vs processing time",
-      "Handle late and duplicate events"
+      "Decide which timestamp answers a question",
+      "Group an ongoing stream into windows",
+      "Handle delayed and repeated events without double counting"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -989,32 +1188,38 @@
       {
         "id": "t65-c1",
         "kind": "text",
-        "title": "Results while data flows",
-        "body": "Batch jobs answer questions about yesterday. Stream processors (Flink, Kafka Streams, Spark Structured Streaming) update answers continuously, such as fraud scores within seconds of a UPI transaction.",
+        "title": "Meet the two clocks",
+        "body": "Event time records when a fan taps Vote. Processing time records when a worker handles the event. Network delays and a queue can separate them. Ask whether the chart describes fan behaviour or work done by the system.",
         "teaches": [
           "stream-fit"
-        ]
+        ],
+        "demo": "vote-time"
       },
       {
         "id": "t65-c2",
         "kind": "text",
-        "title": "Windows over an unbounded stream",
-        "body": "Streams are unbounded, so you aggregate over windows: tumbling (fixed, non-overlapping), sliding (overlapping) or session (gaps of inactivity). Use event time, when it happened, not processing time, when it arrived.",
+        "title": "How long is “now”?",
+        "body": "A stream has no final row. A window gives you a slice you can count. Pick its shape by trying to describe the chart in one sentence.",
         "teaches": [
           "windows",
           "event-time"
+        ],
+        "steps": [
+          "One bar per minute uses fixed, non-overlapping tumbling windows.",
+          "The last five minutes, updated every minute, uses overlapping sliding windows.",
+          "One visit ending after ten quiet minutes uses a session window."
         ]
       },
       {
         "id": "t65-c3",
         "kind": "diagram",
-        "title": "Counting clicks per minute",
-        "body": "Clicks are grouped by ad into one-minute event-time windows, and the watermark decides when a window is complete enough to emit.",
+        "title": "Publish a number you might revise",
+        "body": "A watermark estimates how far the stream has progressed in event time. When it passes the end of a minute, this job publishes a first count. It can keep that minute’s state a little longer to accept corrections.",
         "steps": [
-          "Clicks land in Kafka",
-          "Processor groups by ad and 1-minute event-time window",
-          "Watermark decides when a window closes",
-          "Results written to a store for dashboards"
+          "Read the vote and its ID.",
+          "Place a new vote in the minute of its tap.",
+          "Publish the minute’s count when the watermark passes its end.",
+          "Replace the count if a new vote arrives within the allowed delay."
         ],
         "teaches": [
           "stream-flow"
@@ -1023,8 +1228,8 @@
       {
         "id": "t65-c4",
         "kind": "text",
-        "title": "Streams arrive late, out of order and more than once",
-        "body": "Assuming events arrive in order and exactly once. Mobile clients send late events and brokers redeliver, so use watermarks for lateness and idempotent or transactional sinks for duplicates.",
+        "title": "Two deliveries can mean one vote",
+        "body": "After a reconnect a phone might send the same event twice. Reuse the original vote ID. Keep track of IDs you’ve counted for the replay period, and make writing a corrected total safe to repeat.",
         "teaches": [
           "stream-dupes"
         ]
@@ -1035,11 +1240,11 @@
         "id": "t65-a1",
         "concept": "event-time",
         "type": "multiple_choice",
-        "prompt": "Phones go offline and upload clicks 10 minutes late. Which time should per-minute counts use?",
+        "prompt": "A phone uploads ten minutes of clicks at once. Which timestamp tells you when people actually tapped?",
         "choices": [
           {
             "id": "b",
-            "label": "Processing time, because it is simpler"
+            "label": "The time a worker processed the batch"
           },
           {
             "id": "d",
@@ -1051,19 +1256,19 @@
           },
           {
             "id": "a",
-            "label": "Event time, with a watermark that allows late data"
+            "label": "The event time saved at each tap"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Event time counts each click in the minute it actually happened, with a watermark saying how long to wait for stragglers. Processing time or receive time would smear the offline clicks into the wrong minute."
+        "explanation": "If the phone clock is reliable, the original timestamp preserves the pattern of activity. Receipt time would bunch all ten minutes into one burst."
       },
       {
         "id": "t65-a2",
         "concept": "stream-fit",
         "type": "multiple_choice",
-        "prompt": "Which fits stream processing rather than a nightly batch?",
+        "prompt": "Which feature needs an ongoing stream of updates to meet its deadline?",
         "choices": [
           {
             "id": "b",
@@ -1075,7 +1280,7 @@
           },
           {
             "id": "a",
-            "label": "Flagging a suspicious UPI transaction within seconds"
+            "label": "Checking a live payment within seconds"
           },
           {
             "id": "d",
@@ -1085,41 +1290,41 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Flagging a suspicious payment is worthless hours later, so it belongs in a stream job. Monthly GST reports, yesterday’s payouts and training on last year’s data are all bounded sets a nightly batch handles well."
+        "explanation": "The payment check needs a result while the transaction is still in progress. The other jobs can wait for a bounded input to finish."
       },
       {
         "id": "t65-a3",
         "concept": "stream-dupes",
         "type": "multiple_choice",
-        "prompt": "The broker redelivers messages after a consumer restart. What keeps counts correct?",
+        "prompt": "A worker receives the same vote twice. Which change keeps that vote from increasing the count twice?",
         "choices": [
           {
             "id": "a",
-            "label": "Idempotent or transactional writes to the sink"
+            "label": "Count each event ID once"
           },
           {
             "id": "b",
-            "label": "Ignore them: counts are approximate anyway"
+            "label": "Mark both deliveries as late"
           },
           {
             "id": "d",
-            "label": "Use larger windows"
+            "label": "Use the worker’s local clock"
           },
           {
             "id": "c",
-            "label": "Switch to processing time"
+            "label": "Increase window duration"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Redelivery is normal; the sink must absorb it."
+        "explanation": "Record the ID and count together so a retry sees the event was handled. An output update that writes the total for a window can also make publishing that total safe to repeat."
       },
       {
         "id": "t65-a4",
         "concept": "stream-flow",
         "type": "drag_order",
-        "prompt": "Order a clicks-per-minute pipeline.",
+        "prompt": "Order the events leading to the first published minute of clicks in a job that fires on its watermark.",
         "items": [
           {
             "id": "s1",
@@ -1131,7 +1336,7 @@
           },
           {
             "id": "s3",
-            "label": "Watermark decides when a window closes"
+            "label": "Watermark passes the end of that minute"
           },
           {
             "id": "s4",
@@ -1144,13 +1349,13 @@
           "s3",
           "s4"
         ],
-        "explanation": "The watermark trades lateness for latency."
+        "explanation": "First group the clicks by ad and event minute. Once the watermark reaches the window boundary, the job can publish its first count under that key."
       },
       {
         "id": "t65-a5",
         "concept": "windows",
         "type": "multiple_choice",
-        "prompt": "Count clicks per ad in non-overlapping 1-minute buckets. Which window?",
+        "prompt": "Each click must contribute to one fixed minute on the clock. Which window does that?",
         "choices": [
           {
             "id": "b",
@@ -1172,36 +1377,122 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Tumbling windows are fixed-size and do not overlap, so each event lands in exactly one window; sliding windows overlap and session windows close after a gap."
+        "explanation": "A tumbling window gives each timestamp one bucket. A sliding window can include it in several buckets. A session groups activity by gaps."
       }
     ],
     "flashcards": [
       {
         "id": "t65-f1",
-        "front": "Event time vs processing time?",
-        "back": "When the event happened vs when the system saw it."
+        "front": "When could a vote have two different times?",
+        "back": "A tap at 12:00 may reach a worker at 12:02. Use the tap time for fan activity and processing time for worker activity."
       },
       {
         "id": "t65-f2",
-        "front": "What is a tumbling window?",
-        "back": "Fixed-size, non-overlapping time buckets."
+        "front": "Can a click belong to two one-minute tumbling windows?",
+        "back": "No. The windows touch without overlapping. A click on the boundary belongs to the new minute."
       },
       {
         "id": "t65-f3",
-        "front": "What do watermarks handle?",
-        "back": "How long to wait for late events before closing a window."
+        "front": "Does a watermark prove all clicks arrived?",
+        "back": "No. It estimates event-time progress. Decide how long to accept updates and how to handle later arrivals."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Apache Flink · Windows, triggers and late events",
+        "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Apache Beam · Watermarks and windowing",
+        "url": "https://beam.apache.org/documentation/programming-guide/"
       }
-    ]
+    ],
+    "problem": {
+      "view": "table",
+      "title": "A tap arrives two minutes late",
+      "prompt": "A fan taps Vote at 12:00:50. The server gets it at 12:02:10. Show when fans voted. Both minutes still accept corrections.",
+      "caption": "Minute counters",
+      "labels": [
+        "12:00",
+        "12:01",
+        "12:02"
+      ],
+      "before": [
+        "18",
+        "10",
+        "7"
+      ],
+      "actions": [
+        {
+          "label": "Use the receipt time",
+          "values": [
+            "18",
+            "10",
+            "8"
+          ],
+          "feedback": "The chart shows a spike in the minute the connection returned. The fan voted two minutes earlier."
+        },
+        {
+          "label": "Use the time of the tap",
+          "values": [
+            "19",
+            "10",
+            "7"
+          ],
+          "feedback": "The fan’s tap belongs in the minute starting at 12:00. An update raises the earlier count from 18 to 19.",
+          "solved": true
+        },
+        {
+          "label": "Skip delayed votes",
+          "values": [
+            "18",
+            "10",
+            "7"
+          ],
+          "feedback": "The chart stays stable by losing a genuine vote. This window still accepts corrections."
+        }
+      ],
+      "experiment": {
+        "kind": "test",
+        "conditions": [
+          "Fan activity",
+          "Server load"
+        ],
+        "prompt": "The same vote arrives at 12:02:10. This chart counts requests the server received per minute. Where should the request go?",
+        "before": [
+          "18",
+          "10",
+          "7"
+        ],
+        "outcomes": [
+          {
+            "values": [
+              "18",
+              "10",
+              "8"
+            ],
+            "feedback": "The server did the work at 12:02. Counting receipt times shows the burst when phones reconnected.",
+            "solved": true
+          },
+          {
+            "values": [
+              "19",
+              "10",
+              "7"
+            ],
+            "feedback": "The fan tapped at 12:00, but the server had no request to handle then. Move the load to the arrival minute."
+          },
+          {
+            "values": [
+              "18",
+              "10",
+              "7"
+            ],
+            "feedback": "A late vote still used server resources. Skipping it understates the load."
+          }
+        ]
+      }
+    }
   },
   {
     "id": 66,
@@ -1211,7 +1502,9 @@
     "title": "Warehouse/Lake/OLAP",
     "kind": "lesson",
     "objectives": [
-      "OLTP serves transactions; OLAP column stores serve aggregates over huge datasets."
+      "Decide where a checkout and a sales report should run",
+      "Estimate bytes read from rows and columns",
+      "Trace one sale from the order record to a chart"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -1220,8 +1513,8 @@
       {
         "id": "t66-c1",
         "kind": "text",
-        "title": "Row stores vs column stores",
-        "body": "Row stores suit point reads/writes. Column stores (ClickHouse, BigQuery) compress columns and scan aggregates fast. Time-series DBs handle append-heavy metrics with downsampling.",
+        "title": "Two questions about one order",
+        "body": "“Did order 17 go through?” needs one current record. “What did each city spend this year?” needs a few fields from many records. The first is transaction processing (OLTP). The second is analytical processing (OLAP).",
         "accent": "Core idea",
         "teaches": [
           "columnar",
@@ -1231,14 +1524,14 @@
       {
         "id": "t66-c3",
         "kind": "diagram",
-        "title": "From OLTP writes to dashboards",
-        "body": "CDC or ETL copies changes from the transactional database into a columnar warehouse, where aggregations feed dashboards.",
+        "title": "Follow lunch into the chart",
+        "body": "The order database confirms the sale. A separate process copies committed changes into a reporting system. A data lake holds files you may want to reuse, while a warehouse organises data for queries.",
         "steps": [
-          "App writes OLTP",
-          "CDC / ETL",
-          "Warehouse (columnar)",
-          "Aggregations",
-          "Dashboards"
+          "Confirm the order and reduce stock in one transaction.",
+          "Capture the saved change with the order ID.",
+          "Load it into a warehouse that stores values by column.",
+          "Sum the amount by city.",
+          "Publish the chart with the time of the last complete update."
         ],
         "teaches": [
           "etl-flow"
@@ -1247,28 +1540,28 @@
       {
         "id": "t66-c2",
         "kind": "text",
-        "title": "Columnar reads ~3 GB compressed instead of 320 GB",
-        "body": "Assume: 1,000,000,000 order rows, 40 columns of 8 bytes each; Query sums one column grouped by one other column.",
+        "title": "How much of a row does a total need?",
+        "body": "Take a billion orders with 40 fields of 8 bytes each. The report needs just two fields, city ID and amount. Compare full scans without indexes.",
         "teaches": [
           "oltp-olap"
         ],
         "steps": [
-          "Row store reads every column: 1,000,000,000 × 320 bytes = 320,000,000,000 bytes, about 320 GB.",
-          "Column store reads 2 columns: 1,000,000,000 × 16 bytes = 16,000,000,000 bytes, about 16 GB.",
-          "With typical 5× compression on columnar data, that is about 3.2 GB.",
-          "So the same query reads roughly 100 times less data."
+          "Reading complete rows means 320 bytes per order, or 320 GB.",
+          "Reading two columns means 16 bytes per order, or 16 GB.",
+          "If those columns compress fivefold, the scan reads about 3.2 GB."
         ],
-        "note": "Reading only the needed columns, compressed, is why warehouses scan billions of rows in seconds.",
+        "note": "That’s one hundredth of the original data in this example. Query time also includes decompression, grouping and any network transfers.",
         "source": "deep-numbers"
       },
       {
         "id": "t66-c4",
         "kind": "text",
-        "title": "Heavy reports on the OLTP primary slow every checkout",
-        "body": "Running heavy analytical queries on the production OLTP database.",
+        "title": "Mark the last complete minute",
+        "body": "A warehouse copy can lag behind the order database. Show the latest complete minute beside the chart. If copying stops at 11:46, a noon refresh still shows 11:46 data. Alert on that gap before it exceeds the promised delay.",
         "teaches": [
           "olap-on-oltp"
-        ]
+        ],
+        "demo": "refresh-age"
       }
     ],
     "questions": [
@@ -1276,7 +1569,7 @@
         "id": "t66-a1",
         "concept": "oltp-olap",
         "type": "multiple_choice",
-        "prompt": "Best store for “average delivery time per city per hour over two years”?",
+        "prompt": "You need average delivery time per city and hour across two years of orders. Where would you run that scan to protect checkout?",
         "choices": [
           {
             "id": "d",
@@ -1284,7 +1577,7 @@
           },
           {
             "id": "b",
-            "label": "The production PostgreSQL primary, with an index"
+            "label": "The production PostgreSQL primary, with a new index added"
           },
           {
             "id": "c",
@@ -1292,75 +1585,75 @@
           },
           {
             "id": "a",
-            "label": "A columnar warehouse such as BigQuery or ClickHouse"
+            "label": "The warehouse’s delivery table"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Two years of per-city-hour aggregates scan billions of rows, which is warehouse work: a columnar store reads only the columns touched. The OLTP primary would be slowed for everyone, and Redis or search are the wrong shape for year-scale aggregates."
+        "explanation": "The report needs millions of durations and city IDs. An analytical copy separates the scan from new orders and can skip unrelated fields."
       },
       {
         "id": "t66-a2",
         "concept": "columnar",
         "type": "multiple_choice",
-        "prompt": "Why are column stores fast for “average price by city”?",
+        "prompt": "A chart averages prices by city. Why can a column layout reduce the bytes read?",
         "choices": [
           {
             "id": "a",
-            "label": "They read only the needed columns, which compress well"
+            "label": "It can read just prices and cities"
           },
           {
             "id": "c",
-            "label": "They index every column with a B-tree"
+            "label": "It loads the full table into memory"
           },
           {
             "id": "b",
-            "label": "They keep every row in memory"
+            "label": "It adds a B-tree to each column"
           },
           {
             "id": "d",
-            "label": "They avoid aggregation"
+            "label": "It avoids calculating the mean"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A query touching 3 of 50 columns reads only those 3, and similar values stored together compress far better, so the scan reads a fraction of the bytes."
+        "explanation": "City values sit together and may compress well. A scan can skip the names, addresses and descriptions in other columns."
       },
       {
         "id": "t66-a3",
         "concept": "olap-on-oltp",
         "type": "multiple_choice",
-        "prompt": "Analysts run heavy reports on the production OLTP database. Risk?",
+        "prompt": "A sales report scans the same database that confirms purchases. What symptom would point to resource contention?",
         "choices": [
           {
             "id": "a",
-            "label": "Long scans slow down checkout queries"
+            "label": "Checkout slows while the report runs"
           },
           {
             "id": "b",
-            "label": "Reports will be inaccurate"
+            "label": "The chart displays an older timestamp"
           },
           {
             "id": "d",
-            "label": "The database switches to read-only"
+            "label": "The database changes its transaction rules"
           },
           {
             "id": "c",
-            "label": "Writes get lost"
+            "label": "The order totals switch currency"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Separate analytics from the transaction path."
+        "explanation": "Compare checkout latency during the scan with latency outside it. The two workloads may compete for CPU, disk bandwidth or cached pages."
       },
       {
         "id": "t66-a4",
         "concept": "etl-flow",
         "type": "drag_order",
-        "prompt": "Order the path from app to dashboard.",
+        "prompt": "Trace an order into a warehouse-backed dashboard.",
         "items": [
           {
             "id": "s1",
@@ -1390,13 +1683,13 @@
           "s4",
           "s5"
         ],
-        "explanation": "Transactions land in the OLTP database, an ETL or CDC job copies them into the warehouse, and dashboards query that copy. Analysts never run heavy scans on the production primary."
+        "explanation": "The transaction must commit before its change travels to the warehouse. Reading the warehouse then isolates the reporting work from the checkout path."
       },
       {
         "id": "t66-a5",
         "concept": "oltp-olap",
         "type": "multiple_choice",
-        "prompt": "Which is an OLTP query?",
+        "prompt": "Which operation belongs in the online transaction path?",
         "choices": [
           {
             "id": "d",
@@ -1418,31 +1711,77 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "OLTP work is small point reads and writes under a transaction: insert an order, decrement its stock. The others scan and aggregate over long periods, which is OLAP."
+        "explanation": "The order and stock change must succeed together while the shopper waits. The other questions can use a historical copy."
       }
     ],
     "flashcards": [
       {
         "id": "38-f0",
-        "front": "OLTP vs OLAP?",
-        "back": "Transactions vs analytics."
+        "front": "Where should a shop confirm a purchase and where should it compare annual sales?",
+        "back": "Use the transaction system for a purchase. Run the large historical scan on an analytical copy."
       },
       {
         "id": "38-f1",
-        "front": "Why columnar for analytics?",
-        "back": "Reads only needed columns; high compression."
+        "front": "What’s the advantage of storing amounts together?",
+        "back": "A total can read the amount column without loading every other field in each order."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "BigQuery · Reduce data read by a query",
+        "url": "https://cloud.google.com/bigquery/docs/best-practices-performance-compute"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Apache Parquet · Dictionary encoding",
+        "url": "https://parquet.apache.org/docs/file-format/data-pages/encodings/"
       }
-    ]
+    ],
+    "problem": {
+      "view": "table",
+      "title": "The noon report slows lunch orders",
+      "prompt": "Checkout slows every time the sales report runs. Keep orders under 200 ms and report figures no more than 15 minutes old.",
+      "caption": "Test run at noon",
+      "labels": [
+        "Checkout",
+        "Report age",
+        "Report reads"
+      ],
+      "before": [
+        "850 ms",
+        "Live",
+        "Order database"
+      ],
+      "actions": [
+        {
+          "label": "Run the report at midnight",
+          "values": [
+            "90 ms",
+            "12 hours",
+            "Order database"
+          ],
+          "feedback": "Checkout recovers. By noon, the chart is twelve hours behind a lunch rush that managers need to see now."
+        },
+        {
+          "label": "Refresh the live chart twice as often",
+          "values": [
+            "1,200 ms",
+            "Live",
+            "Order database"
+          ],
+          "feedback": "The report reads the same order rows more often. Checkout competes for even more of the database’s time."
+        },
+        {
+          "label": "Send changes to a reporting database",
+          "values": [
+            "95 ms",
+            "5 minutes",
+            "Warehouse"
+          ],
+          "feedback": "The warehouse scans its own copy while the primary handles orders. The five-minute delay fits the promise to managers.",
+          "solved": true
+        }
+      ]
+    }
   },
   {
     "id": 67,
@@ -1452,9 +1791,9 @@
     "title": "Geospatial Indexing",
     "kind": "lesson",
     "objectives": [
-      "Explain geohash and quadtree indexing",
-      "Answer “nearby” queries without scanning every row",
-      "Handle cell boundaries and dense cities"
+      "Find the map cells a search circle touches",
+      "Use distance to remove false matches",
+      "Choose a cell size for a crowded city"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -1463,17 +1802,18 @@
       {
         "id": "t67-c1",
         "kind": "text",
-        "title": "Nearby without a full scan",
-        "body": "Computing distance to every restaurant in India per request is too slow. Geospatial indexes bucket locations into cells so a query only checks nearby cells.",
+        "title": "Move Asha across the boundary",
+        "body": "An index divides the map into cells, like squares on graph paper. Move Asha and compare two ways of searching. The circle reaches 100 metres in each direction. Can you make a nearby café disappear?",
         "teaches": [
           "geo-index"
-        ]
+        ],
+        "demo": "nearby"
       },
       {
         "id": "t67-c2",
         "kind": "text",
-        "title": "Geohash and quadtrees",
-        "body": "Geohash encodes lat/long into a string; a shared prefix means nearby. Quadtrees split space into four until each cell holds few points, so dense Mumbai gets small cells and rural areas get big ones.",
+        "title": "Give each cell an address",
+        "body": "A geohash names a rectangle with a string. A longer shared prefix places two points inside the same smaller rectangle. A quadtree takes a different approach. When a cell gets crowded, split it into four. Repeat in the busiest areas.",
         "teaches": [
           "geohash",
           "quadtree"
@@ -1482,13 +1822,13 @@
       {
         "id": "t67-c3",
         "kind": "diagram",
-        "title": "Finding restaurants within 2 km",
-        "body": "Look up the user’s cell and its eight neighbours, fetch candidates from those cells, then compute exact distances and sort.",
+        "title": "Find dinner within 2 km",
+        "body": "Use the index to get a shortlist. The shape of a map cell rarely matches the circle the user asked for.",
         "steps": [
-          "Get user’s geohash cell",
-          "Add the 8 neighbouring cells",
-          "Fetch candidates from those cells",
-          "Compute exact distance and sort"
+          "Locate the user on the grid.",
+          "Include every cell touched by the 2 km circle.",
+          "Fetch the restaurants in those cells.",
+          "Check the distance of each candidate, drop those beyond 2 km and sort the rest."
         ],
         "teaches": [
           "nearby-flow"
@@ -1497,8 +1837,8 @@
       {
         "id": "t67-c4",
         "kind": "text",
-        "title": "Searching one cell misses points across the boundary",
-        "body": "Searching only the user’s own cell. A restaurant 50 m away can sit across a cell boundary, so always include neighbouring cells.",
+        "title": "How many neighbours are enough?",
+        "body": "On a regular grid, if both cell dimensions are at least the search radius, one ring of neighbours can cover the circle. With smaller cells it can take several rings. Test from corners as well as cell centres.",
         "teaches": [
           "neighbours"
         ]
@@ -1509,35 +1849,35 @@
         "id": "t67-a1",
         "concept": "neighbours",
         "type": "multiple_choice",
-        "prompt": "A user stands at the edge of a geohash cell. Why also search the neighbouring cells?",
+        "prompt": "A restaurant sits across a cell boundary, a short walk from the customer. Why read more than the customer’s own cell?",
         "choices": [
           {
             "id": "a",
-            "label": "A restaurant 50 m away can sit just across the boundary"
+            "label": "The search circle can cross grid lines"
           },
           {
             "id": "b",
-            "label": "Neighbouring cells are usually already in the cache"
+            "label": "The next cell has a faster cache"
           },
           {
             "id": "c",
-            "label": "Geohash cells overlap, so points appear in several"
+            "label": "Restaurants are stored once per visitor"
           },
           {
             "id": "d",
-            "label": "Searching nine cells spreads the load across shards"
+            "label": "A shared street gives both cells the same key"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Cell boundaries are arbitrary lines, so a restaurant 50 m away can fall in the next cell with a different prefix. Searching the user’s cell and its 8 neighbours covers that, then exact distance filters the candidates. Geohash cells tile the map without overlap, caching is not the reason, and the search is about correctness, not load."
+        "explanation": "The boundary says where the index stores a point. A radius search can reach across it, so the candidate set needs to cover both sides."
       },
       {
         "id": "t67-a2",
         "concept": "quadtree",
         "type": "multiple_choice",
-        "prompt": "Why might a quadtree beat fixed-size grid cells for India?",
+        "prompt": "A map has crowded markets and stretches of empty scrub. Why use a quadtree?",
         "choices": [
           {
             "id": "b",
@@ -1553,19 +1893,19 @@
           },
           {
             "id": "a",
-            "label": "Cells split where points are dense (small in Mumbai)"
+            "label": "It can split only the crowded areas"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A quadtree splits a cell only where it holds too many points, so cells are tiny in Mumbai and huge over the Thar desert, and every query sees a similar number of candidates. A fixed grid gives either crowded cells in cities or millions of empty ones. Quadtrees need extra memory for their nodes, give straight-line not road distances, and grids store both coordinates."
+        "explanation": "The index can subdivide crowded cells and leave quiet ones large. That reduces unnecessary candidates without forcing the entire map onto a fine grid."
       },
       {
         "id": "t67-a3",
         "concept": "nearby-flow",
         "type": "drag_order",
-        "prompt": "Order a “nearby within 2 km” query.",
+        "prompt": "Find restaurants within 2 km, using a grid to limit the search. In what order do you narrow the results?",
         "items": [
           {
             "id": "s1",
@@ -1573,7 +1913,7 @@
           },
           {
             "id": "s2",
-            "label": "Add the 8 neighbouring cells"
+            "label": "Add the other cells touched by the circle"
           },
           {
             "id": "s3",
@@ -1581,7 +1921,7 @@
           },
           {
             "id": "s4",
-            "label": "Compute exact distance and sort"
+            "label": "Drop candidates beyond 2 km and sort the rest"
           }
         ],
         "correctOrder": [
@@ -1590,41 +1930,41 @@
           "s3",
           "s4"
         ],
-        "explanation": "Find the user’s cell at a size near 2 km, add its 8 neighbours so boundary cases are covered, fetch the candidates in those cells, then compute exact distances, drop anything beyond 2 km and sort."
+        "explanation": "Choose all cells that intersect the search area. Their corners can extend beyond the circle, so measure distances before returning the matches."
       },
       {
         "id": "t67-a4",
         "concept": "geohash",
         "type": "multiple_choice",
-        "prompt": "Two geohashes share a long prefix. What does that tell you?",
+        "prompt": "Two geohashes start with the same seven characters. What can you conclude?",
         "choices": [
           {
             "id": "b",
-            "label": "They are in the same country only"
+            "label": "They share only a national border"
           },
           {
             "id": "a",
-            "label": "They are close together"
+            "label": "Both points lie in that prefix’s cell"
           },
           {
             "id": "d",
-            "label": "One is north of the other"
+            "label": "One point is due north of the other"
           },
           {
             "id": "c",
-            "label": "Nothing: prefixes are random"
+            "label": "Their road distance is seven kilometres"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Each geohash character narrows the cell, so a long shared prefix means both points sit in the same small cell and are close. The reverse does not hold: two points either side of a cell edge can be metres apart with different prefixes, which is why searches add neighbouring cells. Prefixes say nothing about direction and are not random."
+        "explanation": "The prefix describes a shared rectangle. Neighbours across its boundary can still be close despite having quite different prefixes."
       },
       {
         "id": "t67-a5",
         "concept": "geo-index",
         "type": "tradeoff",
-        "prompt": "Index for “restaurants near me” across India.",
+        "prompt": "Choose an index for local searches that can subdivide crowded neighbourhoods while leaving quiet areas coarse.",
         "constraints": [
           "Millions of restaurants",
           "Density varies hugely by city"
@@ -1637,8 +1977,8 @@
           },
           {
             "id": "p1",
-            "label": "Quadtree (or geohash) index",
-            "description": "Search only nearby cells"
+            "label": "Quadtree",
+            "description": "Divide busy cells into four smaller ones"
           },
           {
             "id": "p3",
@@ -1650,7 +1990,7 @@
         "rationaleOptions": [
           {
             "id": "r2",
-            "label": "Each query touches only a few cells"
+            "label": "Queries can skip distant branches of the tree"
           },
           {
             "id": "r1",
@@ -1671,36 +2011,86 @@
         "rationaleConflicts": {
           "r3": "Computing distance to every restaurant per request is far too slow at this scale."
         },
-        "explanation": "An index that splits space so each query reads only nearby cells keeps lookups local whether the city is dense or sparse. Large fixed cells return thousands of candidates in Mumbai, and scanning every restaurant reads millions of rows for each search."
+        "explanation": "A quadtree splits where the data is dense. The search can skip distant branches and still visit every leaf the circle touches. Check candidate distances afterwards."
       }
     ],
     "flashcards": [
       {
         "id": "t67-f1",
-        "front": "What does a shared geohash prefix mean?",
-        "back": "The points are close (with edge cases at cell boundaries)."
+        "front": "Must two nearby points share a long geohash prefix?",
+        "back": "No. One may sit on the other side of a cell boundary. A shared prefix does put two points inside the same cell."
       },
       {
         "id": "t67-f2",
-        "front": "Why do quadtrees suit uneven density?",
-        "back": "They split dense areas into smaller cells."
+        "front": "What makes a quadtree useful in a city?",
+        "back": "It can split a crowded market into smaller cells without subdividing every quiet street."
       },
       {
         "id": "t67-f3",
-        "front": "Why query neighbouring cells?",
-        "back": "Nearby points can fall just across a cell boundary."
+        "front": "Is a three-by-three group of map cells enough for a radius search?",
+        "back": "Check whether it covers the entire circle from the user’s position. Extend it when necessary, then filter candidates by distance."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "PostGIS · Geohash precision",
+        "url": "https://postgis.net/docs/ST_GeoHash.html"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "PostGIS · Distance queries with an index",
+        "url": "https://postgis.net/docs/ST_DWithin.html"
+      },
+      {
+        "title": "H3 · How the grid covers a sphere",
+        "url": "https://h3geo.org/docs/core-library/overview/"
       }
-    ]
+    ],
+    "problem": {
+      "view": "screen",
+      "title": "The café across the street",
+      "prompt": "A search promises every café within 100 m. The map uses square cells. Asha stands 10 m west of a cell boundary. Find her missing café.",
+      "caption": "Nearby cafés",
+      "labels": [
+        "Mint · 60 m",
+        "Rain · 40 m",
+        "Lake · 170 m"
+      ],
+      "before": [
+        "Shown",
+        "Missing",
+        "Hidden"
+      ],
+      "actions": [
+        {
+          "label": "Search just Asha’s cell",
+          "values": [
+            "Shown",
+            "Missing",
+            "Hidden"
+          ],
+          "feedback": "Rain is closer than Mint, but it sits across the cell boundary. The distance check never sees it."
+        },
+        {
+          "label": "Include both cells without filtering",
+          "values": [
+            "Shown",
+            "Shown",
+            "Shown"
+          ],
+          "feedback": "Rain comes back. Lake also appears even though it is 70 m beyond the limit."
+        },
+        {
+          "label": "Cover the circle, then check distances",
+          "values": [
+            "Shown",
+            "Shown",
+            "Hidden"
+          ],
+          "feedback": "Both nearby cafés reach the distance check. Lake shares a cell with Rain but falls outside the circle.",
+          "solved": true
+        }
+      ]
+    }
   },
   {
     "id": 68,
@@ -1710,9 +2100,9 @@
     "title": "Time-Series DBs",
     "kind": "lesson",
     "objectives": [
-      "Recognise time-series workloads",
-      "Explain downsampling and retention",
-      "Avoid high-cardinality labels"
+      "Distinguish a sample from a series",
+      "Limit series growth by choosing labels",
+      "Keep enough history to answer a specific question"
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -1721,8 +2111,8 @@
       {
         "id": "t68-c1",
         "kind": "text",
-        "title": "Append-heavy, time-ordered",
-        "body": "Metrics, sensor readings and prices arrive as timestamped points, mostly appended and read as ranges (last hour, last week). Time-series databases compress and index for exactly that.",
+        "title": "What makes a line on a chart?",
+        "body": "A sample is a value at a time. A series is a sequence of samples with the same metric name and labels. CPU use for server A and CPU use for server B are two series. Each new reading extends one of them.",
         "teaches": [
           "ts-shape"
         ]
@@ -1730,23 +2120,24 @@
       {
         "id": "t68-c2",
         "kind": "text",
-        "title": "Retention and rollups",
-        "body": "Raw 10-second points for 7 days, 1-minute averages for 90 days, hourly for years. Downsampling keeps dashboards fast and storage bounded.",
+        "title": "Yesterday’s spike, last year’s trend",
+        "body": "An on-call engineer wants to see ten-second samples from last night. A planner looking back a year may be happy with hourly summaries. Combining fine readings into coarser ones is called downsampling. Keep a maximum as well as an average if spikes matter.",
         "teaches": [
           "rollups"
-        ]
+        ],
+        "demo": "spike-series"
       },
       {
         "id": "t68-c3",
         "kind": "diagram",
-        "title": "A metric’s life",
-        "body": "A sample is appended to the current block, compacted later, rolled up into coarser averages and finally deleted when retention ends.",
+        "title": "Follow a reading into storage",
+        "body": "Suppose a server reports CPU use every ten seconds. A rollup job summarises the samples so an old dashboard has fewer points to load.",
         "steps": [
-          "Agent emits cpu{host=web-12}",
-          "Ingest appends to the current time block",
-          "Compaction compresses old blocks",
-          "Rollup job writes 1-minute averages",
-          "Raw data expires after retention"
+          "Receive 68% for server A at 09:00:10.",
+          "Append the point to the open time block.",
+          "Compress a completed block.",
+          "Read that block to compute minute averages and maxima.",
+          "Expire the raw points after checking the summaries."
         ],
         "teaches": [
           "metric-life"
@@ -1755,8 +2146,8 @@
       {
         "id": "t68-c4",
         "kind": "text",
-        "title": "High-cardinality labels multiply the series count",
-        "body": "Putting user IDs or request IDs in labels. Every unique label combination is a new series, so cardinality explodes and memory with it.",
+        "title": "Count possible lines before adding a label",
+        "body": "Four routes and five status groups give at most 20 combinations. Add an order ID and each new order can start a fresh series. This count of distinct combinations is called cardinality. Keep detailed investigations in access-controlled logs or traces.",
         "teaches": [
           "cardinality"
         ]
@@ -1767,35 +2158,35 @@
         "id": "t68-a1",
         "concept": "cardinality",
         "type": "multiple_choice",
-        "prompt": "Metrics memory jumped 50× after a deploy that added a user_id label. Why?",
+        "prompt": "After a release, the number of metric series jumps even though request volume stays flat. What could explain it?",
         "choices": [
           {
             "id": "d",
-            "label": "Compaction was turned off by the same deploy"
+            "label": "Widening the chart’s visible time range"
           },
           {
             "id": "b",
-            "label": "user_id values are stored as long strings per sample"
+            "label": "Compressing existing samples into blocks"
           },
           {
             "id": "a",
-            "label": "Each user id creates a new series, so the series count explodes"
+            "label": "Adding a label for individual customers"
           },
           {
             "id": "c",
-            "label": "The database cannot index numeric label values"
+            "label": "Moving the chart to a larger monitor"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A series exists for every unique label combination, so a user_id label with thousands of values multiplies the series thousands of times and memory with it. The fix is dropping or bounding the label, not more compaction."
+        "explanation": "A user label introduces many new combinations. Compare the distinct label sets before and after the release to find which dimension grew."
       },
       {
         "id": "t68-a2",
         "concept": "rollups",
         "type": "multiple_choice",
-        "prompt": "Dashboards over a year of 10-second data are slow and storage keeps growing. What helps most?",
+        "prompt": "A yearly trend loads ten-second readings and the disks keep filling. What policy reduces both problems?",
         "choices": [
           {
             "id": "a",
@@ -1817,17 +2208,17 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Downsampling keeps a year of data as hourly or daily points, and retention drops raw data you no longer need, so dashboards scan a fraction of the points. Faster disks help once; the point count is the real problem."
+        "explanation": "Older summaries shrink the scan. A retention policy can then remove raw points that no longer need to be available for diagnosis."
       },
       {
         "id": "t68-a3",
         "concept": "ts-shape",
         "type": "multiple_choice",
-        "prompt": "Which workload is most time-series shaped?",
+        "prompt": "Which request benefits most directly from a store built for timestamped series?",
         "choices": [
           {
             "id": "d",
-            "label": "A product catalogue"
+            "label": "Product names matching a spelling mistake"
           },
           {
             "id": "c",
@@ -1839,19 +2230,19 @@
           },
           {
             "id": "a",
-            "label": "CPU usage from 5,000 servers every 10 seconds"
+            "label": "A week of CPU readings from 5,000 hosts"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Timestamped, append-heavy, read as ranges."
+        "explanation": "An agent appends readings as time passes. Dashboards typically select hosts and read a range such as the last hour."
       },
       {
         "id": "t68-a4",
         "concept": "metric-life",
         "type": "drag_order",
-        "prompt": "Order a metric’s life.",
+        "prompt": "This monitor summarises only compressed blocks. Order its steps from sampling to expiry.",
         "items": [
           {
             "id": "s1",
@@ -1867,7 +2258,7 @@
           },
           {
             "id": "s4",
-            "label": "Rollup job writes 1-minute averages"
+            "label": "Compute averages from completed blocks"
           },
           {
             "id": "s5",
@@ -1881,60 +2272,114 @@
           "s4",
           "s5"
         ],
-        "explanation": "A metric arrives as raw high-frequency points, stays queryable briefly, gets rolled into coarser aggregates and is eventually archived or deleted. Each step trades resolution for storage cost."
+        "explanation": "The job reads finished blocks to build longer-lived summaries. Check that the rollups are complete before expiring the raw samples."
       },
       {
         "id": "t68-a5",
         "concept": "ts-shape",
         "type": "estimation",
-        "prompt": "5,000 hosts each report 50 metrics every 10 s. How many points per second are ingested?",
+        "prompt": "Each of 5,000 hosts reports 50 readings once every ten seconds. How many points per second arrive on average?",
         "unit": "points/sec",
         "target": 25000,
         "assumptions": [],
-        "formula": "5,000 × 50 series, then ÷ 10 s",
-        "workedAnswer": "5,000 × 50 = 250,000 series; one point per 10 s gives 25,000 points/s.",
-        "explanation": "Design implication: 25,000 points/s is easy to ingest; the real limit is the 250,000 series. Each new label value multiplies the series count, so cardinality is what to cap."
+        "formula": "Hosts × readings per host ÷ interval in seconds",
+        "workedAnswer": "Each round sends 250,000 points. Spread over ten seconds, that’s 25,000 points/s.",
+        "explanation": "Design implication. Test the average rate and the burst if all hosts report together. The same average can hide a tenfold spike in a single second."
       }
     ],
     "flashcards": [
       {
         "id": "t68-f1",
-        "front": "What is downsampling?",
-        "back": "Replacing old raw points with coarser aggregates like 1-minute averages."
+        "front": "What detail can an hourly average lose?",
+        "back": "A short spike can disappear. Keep a maximum, distribution or finer data if the spike matters."
       },
       {
         "id": "t68-f2",
-        "front": "What causes cardinality explosion?",
-        "back": "Unbounded label values such as user or request IDs."
+        "front": "Why avoid a request ID on a metric?",
+        "back": "A distinct ID can create a new series for each request. Use a bounded label set for charts."
       },
       {
         "id": "t68-f3",
-        "front": "Typical time-series read?",
-        "back": "A range scan over a time window for a series."
+        "front": "What does a typical time-series query ask for?",
+        "back": "A metric, a set of labels and a time range, such as CPU use on the checkout hosts during the last hour."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Prometheus · Labels and cardinality",
+        "url": "https://prometheus.io/docs/practices/naming/"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Prometheus · Storage and retention",
+        "url": "https://prometheus.io/docs/prometheus/latest/storage/"
       }
-    ]
+    ],
+    "problem": {
+      "view": "terminal",
+      "title": "A chart with a million lines",
+      "prompt": "Support needs the error rate for each of four routes. A new metric creates a separate line for every request. Keep the chart useful and small.",
+      "caption": "Observed in one hour",
+      "labels": [
+        "Routes",
+        "Status groups",
+        "Series"
+      ],
+      "before": [
+        "4",
+        "5",
+        "1,000,000"
+      ],
+      "actions": [
+        {
+          "label": "Group by route and status group",
+          "values": [
+            "4",
+            "5",
+            "20"
+          ],
+          "feedback": "With five status groups seen on each route, the chart needs just 20 lines. Divide each route’s errors by its total requests.",
+          "solved": true
+        },
+        {
+          "label": "Keep the request ID and sample less often",
+          "values": [
+            "4",
+            "5",
+            "1,000,000"
+          ],
+          "feedback": "Fewer samples per line can save space. Each distinct request ID still starts its own line."
+        },
+        {
+          "label": "Drop every label",
+          "values": [
+            "Combined",
+            "Combined",
+            "1"
+          ],
+          "feedback": "One line is cheap, but support can no longer tell which route has the errors."
+        }
+      ],
+      "experiment": {
+        "kind": "inspect",
+        "instruction": "Choose metric labels",
+        "details": [
+          "route, status_group",
+          "route, status_group, request_id",
+          "No labels"
+        ]
+      }
+    }
   },
   {
     "id": 69,
     "slug": "blue-green-canary-feature-flags",
     "region": "r8-microservices",
     "order": 8,
-    "title": "Blue-Green/Canary/Feature Flags",
+    "title": "Canary Releases, Blue-Green Deployments and Flags",
     "kind": "lesson",
     "objectives": [
-      "Compare blue-green and canary releases",
-      "Use feature flags and kill switches safely",
-      "Keep schema changes rollback-safe"
+      "Limit how many people encounter a faulty release.",
+      "Check whether going back to the previous version will actually work."
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -1943,8 +2388,8 @@
       {
         "id": "t69-c1",
         "kind": "text",
-        "title": "Blue-green: two environments, one router switch",
-        "body": "Run two full environments. Deploy to the idle one (green), test it, then switch the router from blue to green. Rollback is switching back. It needs double capacity during the switch, and database changes must work for both.",
+        "title": "Keep a working version nearby",
+        "body": "With blue-green deployment, blue is serving customers. Green runs the new build. Test green and move the router when it’s ready. If a problem appears, blue can take traffic again as long as it still understands the data.",
         "teaches": [
           "blue-green"
         ]
@@ -1952,17 +2397,18 @@
       {
         "id": "t69-c2",
         "kind": "text",
-        "title": "Canary: a small share of real traffic first",
-        "body": "Send a small share of traffic (1%, then 5%, 25%) to the new version and watch error rates and latency. Roll back automatically if they get worse. It catches problems only real traffic shows.",
+        "title": "Let a small group find a big problem",
+        "body": "A canary release sends a small share of real traffic to the new version. Compare it with the old version over the same period. A small group limits exposure. You still need enough observations to distinguish a real regression from chance.",
         "teaches": [
           "canary"
-        ]
+        ],
+        "demo": "compare-release"
       },
       {
         "id": "t69-c3",
         "kind": "text",
-        "title": "Feature flags",
-        "body": "Ship code dark and turn features on per user, region or percentage at runtime. Kill switches turn a broken feature off without a deploy. Remove flags once rolled out, or they pile up as untested paths.",
+        "title": "A switch for one feature",
+        "body": "A feature flag controls behaviour in running code. Release a new checkout to employees first, then to selected shoppers. A kill switch lets you disable just that feature. Test both paths and decide who will remove the flag after rollout.",
         "teaches": [
           "flags"
         ]
@@ -1970,14 +2416,14 @@
       {
         "id": "t69-c4",
         "kind": "diagram",
-        "title": "A canary rollout",
-        "body": "A canary sends a small share of traffic to the new version, compares its errors and latency with the old one, and widens or rolls back.",
+        "title": "When should the rollout stop?",
+        "body": "Write the stopping rule before the release. Include an observation window, enough requests, the error rate and a time limit for slow responses.",
         "steps": [
-          "Deploy v2 next to v1",
-          "Route 1% of traffic to v2",
-          "Compare errors and latency",
-          "Increase to 25%, then 100%",
-          "Roll back if metrics worsen"
+          "Deploy v2 beside v1 with traffic still on v1.",
+          "Route a small, representative group to v2.",
+          "Compare checkout completion, errors and the longest waits.",
+          "If the agreed checks pass, expand in stages.",
+          "On a clear failure, return affected traffic to the working path."
         ],
         "teaches": [
           "canary"
@@ -1986,8 +2432,8 @@
       {
         "id": "t69-c5",
         "kind": "text",
-        "title": "A schema change must survive two app versions at once",
-        "body": "Shipping a schema change the old version cannot read, then rolling back. Make changes backward compatible: add the new column, switch code, remove the old column later.",
+        "title": "Trap: rollback finds a missing column",
+        "body": "The old version reads total. The new one reads total_paise. Keep both columns compatible while both versions can run. Migrate existing orders, verify the new values and wait until the rollback window closes before removing the old field.",
         "teaches": [
           "schema"
         ]
@@ -1998,7 +2444,7 @@
         "id": "t69-a1",
         "concept": "canary",
         "type": "multiple_choice",
-        "prompt": "A team ships v2 of the search service. How does a canary release limit the damage if v2 is bad?",
+        "prompt": "A search release could be slow on real customer data. How does a canary limit the number of people affected while the team checks?",
         "choices": [
           {
             "id": "a",
@@ -2020,13 +2466,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A canary gives v2 a small slice of real traffic, say 1%, and compares its errors and latency with v1 over the same minutes, so a bad build hurts few users and is caught by metrics, not complaints. Switching everyone waits for users to notice, staging never sees real traffic, and a night-time deploy still reaches every user at once."
+        "explanation": "A small group exercises the production path. Compare it with a similar group on the old version, then widen or roll back based on the evidence."
       },
       {
         "id": "t69-a2",
         "concept": "blue-green",
         "type": "multiple_choice",
-        "prompt": "In blue-green, how do you roll back?",
+        "prompt": "The green deployment fails a live check. Blue is healthy and compatible with the data. How can the team reverse the release?",
         "choices": [
           {
             "id": "a",
@@ -2048,13 +2494,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "In blue-green the old environment keeps running untouched, so rollback is just switching the router back, usually in seconds. Redeploying the old build is what a rolling update must do, restoring last night’s backup would discard a day of data (and code rollback does not need it), and a hotfix leaves users on the broken version while you write it."
+        "explanation": "Route traffic back to blue. The previous environment is already running. Verify the restored path and account for changes green may have written."
       },
       {
         "id": "t69-a3",
         "concept": "flags",
         "type": "multiple_choice",
-        "prompt": "A new recommendations widget is crashing the app. Fastest fix?",
+        "prompt": "A recommendation widget crashes when enabled. Which option disables only that feature without rebuilding the app?",
         "choices": [
           {
             "id": "a",
@@ -2076,13 +2522,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A kill-switch flag turns the widget off within seconds, without a build or a deploy, and leaves the rest of the release in place. A rollback also removes every other change in the release and takes a deploy, a hotfix takes longer still, and restarting instances brings the same crashing widget back."
+        "explanation": "Switch off the flag controlling the widget and check that clients receive the change. The rest of the release can stay in place."
       },
       {
         "id": "t69-a4",
         "concept": "canary",
         "type": "drag_order",
-        "prompt": "Order a canary rollout.",
+        "prompt": "Trace a successful canary with a healthy comparison at each stage.",
         "items": [
           {
             "id": "s1",
@@ -2107,29 +2553,29 @@
           "s3",
           "s4"
         ],
-        "explanation": "Run v2 beside v1, send it a small share such as 1%, compare its errors and latency with v1 over the same period, and widen in steps (25%, then 100%) only while the numbers hold. Any failed comparison sends the share back to zero."
+        "explanation": "Keep the old version available while expanding the trial. Compare at each step, because a problem may appear only at higher traffic."
       },
       {
         "id": "t69-a5",
         "concept": "schema",
         "type": "drag_order",
-        "prompt": "Order a rollback-safe column rename.",
+        "prompt": "Old and new releases share an order table. Sequence a gradual move from total to total_paise while preserving a rollback path.",
         "items": [
           {
             "id": "s1",
-            "label": "Add the new column"
+            "label": "Add total_paise beside total"
           },
           {
             "id": "s2",
-            "label": "Write to both columns"
+            "label": "Keep writes compatible and fill the new field on existing rows"
           },
           {
             "id": "s3",
-            "label": "Switch reads to the new column"
+            "label": "Verify amounts and switch readers to total_paise"
           },
           {
             "id": "s4",
-            "label": "Remove the old column"
+            "label": "Retire total after the last old reader and the rollback window are gone"
           }
         ],
         "correctOrder": [
@@ -2138,48 +2584,97 @@
           "s3",
           "s4"
         ],
-        "explanation": "Expand, then contract: add the new column, write both, backfill and switch reads to the new column, and drop the old one only when no running version reads it. At every step both the old and new code work, so a rolling deploy or a canary never breaks."
+        "explanation": "Add the new representation, keep both in sync and migrate old rows. Verify the new reads before retiring the previous representation in a later release."
       }
     ],
     "flashcards": [
       {
         "id": "t69-f1",
-        "front": "What does a canary release do?",
-        "back": "Sends a small share of traffic to v2 and compares its error rate. Real traffic, limited blast radius."
+        "front": "How does a canary differ from testing in staging?",
+        "back": "It exposes a small cohort to the new version in production, where you can compare it with the existing version under real conditions."
       },
       {
         "id": "t69-f2",
-        "front": "In blue-green, how do you roll back?",
-        "back": "Point the router back to the old environment. The old environment is still running."
+        "front": "Why might switching back to blue fail even if blue is still running?",
+        "back": "The new release may have changed a shared schema or written data the older code can’t understand."
       },
       {
         "id": "t69-f3",
-        "front": "A new recommendations widget is crashing the app. Fastest fix?",
-        "back": "Turn it off with its kill-switch flag. Flags change behaviour without a deploy."
+        "front": "Why remove a rollout flag after a successful launch?",
+        "back": "Every leftover branch needs tests and an owner. Retire the old path and flag once you no longer need that rollback option."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Google SRE Workbook · Canarying releases",
+        "url": "https://sre.google/workbook/canarying-releases/"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Martin Fowler · Parallel change",
+        "url": "https://martinfowler.com/bliki/ParallelChange.html"
+      },
+      {
+        "title": "Martin Fowler · Feature toggles",
+        "url": "https://martinfowler.com/articles/feature-toggles.html"
       }
-    ]
+    ],
+    "problem": {
+      "view": "table",
+      "title": "The new checkout fails quietly",
+      "prompt": "One percent of traffic sees version 2. It fails on 5% of checkouts against 0.1% on version 1. The sample is large enough. Stop the regression while keeping orders open.",
+      "caption": "Next 10,000 requests",
+      "labels": [
+        "Sent to v2",
+        "v2 failures",
+        "v1 serving"
+      ],
+      "before": [
+        "100",
+        "5 expected",
+        "Yes"
+      ],
+      "actions": [
+        {
+          "label": "Route all new checkouts back to v1",
+          "values": [
+            "0",
+            "0",
+            "Yes"
+          ],
+          "feedback": "You’ve stopped exposing new customers to the broken version. Keep the traces and compare failed requests with the same paths in v1.",
+          "solved": true
+        },
+        {
+          "label": "Increase the sample to 25%",
+          "values": [
+            "2,500",
+            "125 expected",
+            "Yes"
+          ],
+          "feedback": "You already have evidence of a regression. A larger sample now exposes another 2,400 requests in every 10,000 to the broken version."
+        },
+        {
+          "label": "Turn off checkout completely",
+          "values": [
+            "0",
+            "0",
+            "No"
+          ],
+          "feedback": "You stopped the version 2 errors but nobody can order. The old version was still available."
+        }
+      ]
+    }
   },
   {
     "id": 70,
     "slug": "containers-kubernetes",
     "region": "r8-microservices",
     "order": 9,
-    "title": "Containers & Kubernetes",
+    "title": "Containers and Kubernetes",
     "kind": "lesson",
     "objectives": [
-      "Explain what a container packages",
-      "Describe what Kubernetes schedules and heals",
-      "Use readiness vs liveness probes correctly"
+      "Tell a container restart from a replacement pod.",
+      "Use startup, readiness and liveness checks for different failures."
     ],
     "difficulty": 3,
     "durationMinutes": 12,
@@ -2188,17 +2683,18 @@
       {
         "id": "t70-c1",
         "kind": "text",
-        "title": "Containers package the process",
-        "body": "A container image bundles your app and its dependencies, so it runs the same on a laptop and in production. It shares the host kernel, so it starts in seconds rather than minutes like a VM.",
+        "title": "What comes out of the image?",
+        "body": "An image bundles the application and the files it needs. A running container typically shares the host’s kernel. A virtual machine has a guest operating system. The image helps keep dependencies consistent, but production still needs the right configuration and resources.",
         "teaches": [
           "containers"
-        ]
+        ],
+        "demo": "config"
       },
       {
         "id": "t70-c2",
         "kind": "text",
-        "title": "Kubernetes runs the fleet",
-        "body": "You declare the desired state (5 replicas of checkout, 512 MB each). Kubernetes schedules pods onto nodes, restarts crashed ones and replaces pods when a node dies.",
+        "title": "Ask for five and keep checking",
+        "body": "A Kubernetes pod groups containers that run together. A Deployment can ask for five copies of a pod. A controller compares that goal with the pods that exist. The scheduler finds machines for new pods. A node agent can restart a failed container inside an existing pod.",
         "teaches": [
           "desired-state"
         ]
@@ -2206,14 +2702,14 @@
       {
         "id": "t70-c3",
         "kind": "diagram",
-        "title": "A rolling deploy",
-        "body": "Kubernetes starts a new pod, waits for its readiness probe, sends it traffic and only then removes an old pod.",
+        "title": "One step of a rolling update",
+        "body": "Suppose you want five available copies throughout a planned release and have room for one extra. This rollout can start a replacement before retiring an old one.",
         "steps": [
-          "New image pushed",
-          "Deployment creates a new pod",
-          "Readiness probe passes",
-          "Service starts sending traffic",
-          "One old pod is removed, repeat"
+          "Update the Deployment to use the new image.",
+          "A new pod starts beside the five old ones.",
+          "Startup succeeds and readiness confirms the pod can serve requests.",
+          "The new pod becomes eligible for service traffic.",
+          "Retire an old pod once the replacement is available."
         ],
         "teaches": [
           "rolling"
@@ -2222,8 +2718,8 @@
       {
         "id": "t70-c4",
         "kind": "text",
-        "title": "Dependency checks belong in readiness, not liveness",
-        "body": "Using the liveness probe to check the database. If the DB blips, every pod fails liveness and gets restarted at once. Dependency checks belong in readiness, which only stops traffic.",
+        "title": "Trap: restart the app because the database is down",
+        "body": "Restarting every healthy process won’t repair a shared database. Use liveness to detect a process that needs a restart. Use readiness to control traffic. If a dependency fails everywhere, ask which work can safely continue before removing every destination at once.",
         "teaches": [
           "probes"
         ]
@@ -2234,7 +2730,7 @@
         "id": "t70-a1",
         "concept": "probes",
         "type": "multiple_choice",
-        "prompt": "The database blips and every pod restarts in a loop. What is misconfigured?",
+        "prompt": "A shared database stalls and otherwise healthy containers across the fleet restart. Which probe would you inspect?",
         "choices": [
           {
             "id": "d",
@@ -2256,17 +2752,17 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A failed liveness probe restarts the container, so if it checks the database, a database blip restarts every pod at once and they loop. Dependency checks belong in readiness, which only stops traffic to the pod until the database is back. Image size and rollout speed do not cause synchronised restarts."
+        "explanation": "Repeated failures of a database-dependent liveness check can restart each application container. A shared outage may trigger them all at once."
       },
       {
         "id": "t70-a2",
         "concept": "desired-state",
         "type": "multiple_choice",
-        "prompt": "A node running three checkout pods dies. What does Kubernetes do?",
+        "prompt": "A machine running three Deployment-managed pods fails. Other nodes have room. How can Kubernetes restore the desired count?",
         "choices": [
           {
             "id": "a",
-            "label": "Schedules replacement pods on healthy nodes"
+            "label": "Create replacement pods on healthy nodes"
           },
           {
             "id": "c",
@@ -2284,17 +2780,17 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Once the node is marked unreachable, its pods are evicted after a grace period (300 s by default), and the controller that owns them creates replacements on healthy nodes. Kubernetes cannot restart a dead machine, does not wait indefinitely, and does not move traffic to another cluster on its own. Run spare replicas across nodes so those minutes do not matter."
+        "explanation": "After the failed node is handled and the pods are removed or evicted, the controller creates replacements. A scheduler can place them on healthy nodes. Detection and replacement take time."
       },
       {
         "id": "t70-a3",
         "concept": "rolling",
         "type": "drag_order",
-        "prompt": "Order one step of a rolling deploy.",
+        "prompt": "The rollout allows one extra pod and no planned reduction in available replicas. Trace a successful update.",
         "items": [
           {
             "id": "s1",
-            "label": "New image pushed"
+            "label": "Update the Deployment’s image reference"
           },
           {
             "id": "s2",
@@ -2306,7 +2802,7 @@
           },
           {
             "id": "s4",
-            "label": "Service sends it traffic"
+            "label": "The new pod becomes eligible for traffic"
           },
           {
             "id": "s5",
@@ -2320,13 +2816,13 @@
           "s4",
           "s5"
         ],
-        "explanation": "After the new image is pushed, the Deployment creates a new pod, waits for its readiness probe to pass, lets the Service send it traffic, and only then removes one old pod; it repeats until all pods are new. Removing an old pod first would cut capacity during the deploy."
+        "explanation": "The new version has to become available before this policy retires an older pod. A configuration that allows unavailable replicas can follow a different sequence."
       },
       {
         "id": "t70-a4",
         "concept": "containers",
         "type": "multiple_choice",
-        "prompt": "Why does a container start in seconds while a VM takes minutes?",
+        "prompt": "Why can starting a typical container involve less work than booting a new virtual machine?",
         "choices": [
           {
             "id": "c",
@@ -2348,13 +2844,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A container is an isolated process on the host’s already-running kernel, so starting it is like starting a program, while a VM must boot a whole guest operating system. Containers do have a network stack and a filesystem, and they run on VMs as well as bare metal."
+        "explanation": "A container can start an isolated process using a running host kernel. Pulling a large image and loading application data can still take a long time."
       },
       {
         "id": "t70-a5",
         "concept": "desired-state",
         "type": "multiple_choice",
-        "prompt": "You declared 5 replicas of checkout and one crashes. What happens?",
+        "prompt": "You delete one of five pods managed by a healthy Deployment. What restores the count?",
         "choices": [
           {
             "id": "d",
@@ -2376,36 +2872,126 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The Deployment’s controller continually compares the declared 5 replicas with what is running, sees 4 and starts a fifth. Nobody needs to reapply anything, the other pods are left alone, and the Deployment itself is not deleted."
+        "explanation": "The ReplicaSet controller notices the shortfall and creates a replacement. A crash of one container inside a surviving pod can instead trigger a local restart."
       }
     ],
     "flashcards": [
       {
         "id": "t70-f1",
-        "front": "Container vs VM startup?",
-        "back": "Containers share the host kernel and start in seconds."
+        "front": "Why can a container start quickly and still take a minute to be useful?",
+        "back": "It can reuse the host kernel, but image downloads, configuration and loading data still take time."
       },
       {
         "id": "t70-f2",
-        "front": "Readiness probe effect?",
-        "back": "Failing it removes the pod from traffic without restarting it."
+        "front": "Which check can stop new requests during a temporary reload?",
+        "back": "Readiness. The container can keep working while its pod is out of rotation."
       },
       {
         "id": "t70-f3",
-        "front": "Liveness probe effect?",
-        "back": "Failing it restarts the container."
+        "front": "What protects a slow initial load from an aggressive liveness check?",
+        "back": "A startup probe with enough time to finish. Liveness and readiness checks wait until it succeeds."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "Kubernetes · Startup, readiness and liveness probes",
+        "url": "https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Kubernetes · Deployments and rolling updates",
+        "url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+      },
+      {
+        "title": "Kubernetes · Pod lifecycle",
+        "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/"
       }
-    ]
+    ],
+    "problem": {
+      "view": "terminal",
+      "title": "It restarts before it’s ready",
+      "prompt": "A new checkout container needs 45 seconds to start. Ordinary checks restart it after 15 seconds. Give it time to start while keeping stuck-process detection for later.",
+      "caption": "Pod checkout-7",
+      "labels": [
+        "First check",
+        "Later check",
+        "New requests"
+      ],
+      "before": [
+        "Restart",
+        "Restart again",
+        "None"
+      ],
+      "actions": [
+        {
+          "label": "Give the startup probe a 60 s budget",
+          "values": [
+            "Starting",
+            "Ready",
+            "Admitted"
+          ],
+          "feedback": "The startup probe protects the slow initial load. Once it passes, liveness and readiness checks can take over.",
+          "solved": true
+        },
+        {
+          "label": "Remove every probe",
+          "values": [
+            "Marked ready",
+            "Loaded",
+            "Too early"
+          ],
+          "feedback": "The process stays up, but customers can reach it while it’s still loading. There’s also no ongoing check for a stuck process."
+        },
+        {
+          "label": "Gate traffic on a readiness probe",
+          "values": [
+            "Restart",
+            "Restart again",
+            "None"
+          ],
+          "feedback": "Readiness controls service traffic. The liveness check still restarts the container long before it finishes starting."
+        }
+      ],
+      "experiment": {
+        "kind": "test",
+        "conditions": [
+          "Slow startup",
+          "Later slowdown"
+        ],
+        "prompt": "The container is running normally. It needs to reload its search data. Keep it alive but stop new traffic until the reload finishes.",
+        "before": [
+          "Reload starts",
+          "Still loading",
+          "Errors"
+        ],
+        "outcomes": [
+          {
+            "values": [
+              "Startup over",
+              "No new check",
+              "Errors"
+            ],
+            "feedback": "The startup check runs only during startup. It won’t handle a later change in whether the pod can serve requests."
+          },
+          {
+            "values": [
+              "No checks",
+              "No checks",
+              "Errors"
+            ],
+            "feedback": "New calls still arrive while the reload is underway. The routing layer needs a signal it can use."
+          },
+          {
+            "values": [
+              "Readiness fails",
+              "Reloading",
+              "Paused"
+            ],
+            "feedback": "Readiness lets the process finish the reload without restarting it. When the check passes again, the Service can send new requests.",
+            "solved": true
+          }
+        ]
+      }
+    }
   },
   {
     "id": 71,
@@ -2415,9 +3001,9 @@
     "title": "Offset vs Cursor Pagination",
     "kind": "lesson",
     "objectives": [
-      "Explain why deep offsets are slow",
-      "Implement cursor pagination with a stable key",
-      "Pick offset or cursor for a given screen"
+      "Predict which rows repeat when a post arrives",
+      "Write a cursor for rows with matching timestamps",
+      "Choose between a numbered table and an endless feed"
     ],
     "difficulty": 4,
     "durationMinutes": 12,
@@ -2426,17 +3012,18 @@
       {
         "id": "t71-c1",
         "kind": "text",
-        "title": "Offset pagination",
-        "body": "LIMIT 20 OFFSET 10000 is simple and lets users jump to page 500, but the database still walks past 10,000 rows, and inserts shift pages so items repeat or vanish.",
+        "title": "Your place moved",
+        "body": "An offset skips a number of rows in the current list. After you’ve read the first two posts, add new posts and see which ones the next request returns.",
         "teaches": [
           "offset"
-        ]
+        ],
+        "demo": "feed"
       },
       {
         "id": "t71-c2",
         "kind": "text",
-        "title": "Cursor pagination",
-        "body": "Return an opaque cursor (the last item’s sort key) and fetch WHERE (created_at, id) < cursor LIMIT 20. Each page is an index seek, and new inserts do not shift what comes next. There is no jumping to page 500.",
+        "title": "Bookmark the last row",
+        "body": "A cursor marks a position in the sort order. For a feed ordered by decreasing ID, the next request after post 4 asks for IDs below 4. A matching index lets the database find that position without counting from the top.",
         "teaches": [
           "cursor"
         ]
@@ -2444,14 +3031,14 @@
       {
         "id": "t71-c3",
         "kind": "diagram",
-        "title": "Paging a feed with cursors",
-        "body": "Each page returns a cursor that encodes the last item seen, and the next query seeks past it using the index instead of counting rows.",
+        "title": "Follow “Load more”",
+        "body": "The response carries a token called next_cursor. The client passes it back unchanged, even if it can’t read the token’s contents.",
         "steps": [
-          "Client asks for the first 20",
-          "Server returns items and next_cursor",
-          "Client sends next_cursor",
-          "Server seeks past it using the index",
-          "Repeat until there is no cursor"
+          "Ask for the first 20 posts, newest first.",
+          "Receive the posts and a cursor for the last row shown.",
+          "Send that cursor with the same filters.",
+          "Read the next rows strictly past the saved position.",
+          "Hide “Load more” when the response has no next cursor."
         ],
         "teaches": [
           "cursor"
@@ -2460,8 +3047,8 @@
       {
         "id": "t71-c4",
         "kind": "text",
-        "title": "A stable sort key",
-        "body": "Cursors need a unique, ordered key. created_at alone can tie: at lunch peak a food-delivery feed may get 40 orders in the same second, and a cursor on the timestamp alone skips or repeats the ones on the boundary. Use (created_at, id), with an index on that pair.",
+        "title": "Two orders at the same second",
+        "body": "Suppose orders 82 and 81 both arrived at noon and the page ends with 82. Asking for times before noon would skip 81. Sort by time and then by ID, both descending. Put both values in the cursor so 81 can come next.",
         "teaches": [
           "sort-key"
         ]
@@ -2469,8 +3056,8 @@
       {
         "id": "t71-c5",
         "kind": "text",
-        "title": "OFFSET pages get slower and drift under new writes",
-        "body": "Using OFFSET for an infinite feed. Deep pages get slower and new posts push items onto the next page, so users see duplicates.",
+        "title": "A page number is still useful",
+        "body": "Staff may jump straight to page 37 of a small supplier list. An offset lets them do that. On a long feed, deeper offsets get costlier because the engine has to pass over the earlier rows. A cursor fits the reader who keeps scrolling.",
         "teaches": [
           "offset"
         ]
@@ -2481,11 +3068,11 @@
         "id": "t71-a1",
         "concept": "offset",
         "type": "multiple_choice",
-        "prompt": "Why is OFFSET 100000 slow?",
+        "prompt": "Why can LIMIT 20 OFFSET 100000 make a small response expensive?",
         "choices": [
           {
             "id": "a",
-            "label": "It reads and discards 100,000 rows first"
+            "label": "The engine still passes over 100,000 rows"
           },
           {
             "id": "c",
@@ -2493,7 +3080,7 @@
           },
           {
             "id": "d",
-            "label": "It locks the table while paging through"
+            "label": "The client sorts a hundred thousand records"
           },
           {
             "id": "b",
@@ -2503,13 +3090,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The database still reads and throws away 100,000 rows before returning 20, so each deeper page costs more. The response is still 20 rows, OFFSET takes no table lock, and an index can still supply the order; it just cannot skip ahead by a count."
+        "explanation": "The database computes the skipped rows even if an index supplies the ordering. Only the next 20 travel to the client."
       },
       {
         "id": "t71-a2",
         "concept": "offset",
         "type": "multiple_choice",
-        "prompt": "A feed uses offset paging. New posts arrive while a user scrolls. What do they see?",
+        "prompt": "A new post arrives at the top between two offset requests. What can happen on the next page?",
         "choices": [
           {
             "id": "d",
@@ -2531,13 +3118,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "With newest-first offsets, each new post pushes everything down one place, so the last items of page 1 reappear at the top of page 2. New posts are not appended at the bottom, pages are not fixed, and offsets do not raise errors; they just point at different rows."
+        "explanation": "An insert changes each older post’s position. The old page boundary now sits one row further down the list, so a previously read post can reappear."
       },
       {
         "id": "t71-a3",
         "concept": "sort-key",
         "type": "multiple_choice",
-        "prompt": "A feed pages with WHERE (created_at, id) < cursor, newest first, 20 at a time. Which index makes each page a single seek?",
+        "prompt": "A feed sorts by time and then ID, both descending. Which index best supports seeking directly to that pair?",
         "choices": [
           {
             "id": "b",
@@ -2559,13 +3146,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A composite index on (created_at, id) lets the database seek straight to the cursor and read the next 20 entries in order. Two separate indexes cannot give that order in one seek, an index on id alone ignores the time order, and without an index every page scans and sorts the table."
+        "explanation": "A composite index supports the pair’s order and the range after the cursor. Two separate indexes don’t directly supply that same combined ordering."
       },
       {
         "id": "t71-a4",
         "concept": "cursor",
         "type": "drag_order",
-        "prompt": "Order cursor paging.",
+        "prompt": "The server paginates a chat history with a continuation token. Order the requests and responses.",
         "items": [
           {
             "id": "s1",
@@ -2595,13 +3182,13 @@
           "s4",
           "s5"
         ],
-        "explanation": "Each page starts from the last one seen."
+        "explanation": "Each response gives the client the starting point for its next request. If the server leaves out the next cursor, the client has reached the end."
       },
       {
         "id": "t71-a5",
         "concept": "offset",
         "type": "tradeoff",
-        "prompt": "Pagination for an admin table of 5,000 rows where staff jump to arbitrary pages.",
+        "prompt": "A small, rarely changing staff directory needs numbered pages and direct jumps. Choose the simpler paging strategy.",
         "constraints": [
           "5,000 rows",
           "Staff jump to page 37",
@@ -2623,7 +3210,7 @@
         "rationaleOptions": [
           {
             "id": "r3",
-            "label": "Cursors let staff jump straight to page 37"
+            "label": "A cursor locates an arbitrary page number unaided"
           },
           {
             "id": "r1",
@@ -2644,36 +3231,91 @@
         "rationaleConflicts": {
           "r3": "Cursors only move forward from a known position."
         },
-        "explanation": "Small, stable tables with page jumps suit offsets."
+        "explanation": "The start of page 37 is 36 times the page size. The table is small enough to test that cost directly. A plain cursor needs a previously known position."
       }
     ],
     "flashcards": [
       {
         "id": "t71-f1",
-        "front": "Why is OFFSET 100000 slow?",
-        "back": "The database still reads and discards 100,000 rows. Offsets are skipped, not jumped over."
+        "front": "If a page has 20 results, why does page 5,000 cost more with OFFSET?",
+        "back": "The database first works through 99,980 earlier positions."
       },
       {
         "id": "t71-f2",
-        "front": "A feed uses offset paging. New posts arrive while a user scrolls. What do they see?",
-        "back": "Duplicates, as earlier items shift onto the next page. Inserts move everything down."
+        "front": "What can happen when an earlier row vanishes between offset requests?",
+        "back": "The remaining rows move up. The new offset may skip something you haven’t seen."
       },
       {
         "id": "t71-f3",
-        "front": "Which cursor key is safe?",
-        "back": "(created_at, id). Unique and ordered."
+        "front": "What makes a good feed cursor when creation times can tie?",
+        "back": "Use the last row’s creation time and unique ID. Order and index both fields consistently."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "PostgreSQL · LIMIT and OFFSET",
+        "url": "https://www.postgresql.org/docs/current/queries-limit.html"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "PostgreSQL · Indexes that support an ordering",
+        "url": "https://www.postgresql.org/docs/current/indexes-ordering.html"
       }
-    ]
+    ],
+    "problem": {
+      "view": "screen",
+      "title": "The same post appears twice",
+      "prompt": "You read posts 5 and 4. Then post 6 arrives at the top. Show the next two older posts without repeating one.",
+      "caption": "Newest first",
+      "labels": [
+        "Already read",
+        "Current order",
+        "Next page"
+      ],
+      "before": [
+        "5, 4",
+        "6 5 4 3 2 1",
+        "4, 3"
+      ],
+      "actions": [
+        {
+          "label": "Skip the first two positions",
+          "values": [
+            "5, 4",
+            "6 5 4 3 2 1",
+            "4, 3"
+          ],
+          "feedback": "Post 6 moved everything down a place. Skipping two now lands on post 4, which you’ve already read."
+        },
+        {
+          "label": "Start strictly after post 4",
+          "values": [
+            "5, 4",
+            "6 5 4 3 2 1",
+            "3, 2"
+          ],
+          "feedback": "Post 4 is a stable boundary. Asking for the next two smaller IDs finds posts 3 and 2 even after a new arrival.",
+          "solved": true
+        },
+        {
+          "label": "Include the boundary post again",
+          "values": [
+            "5, 4",
+            "6 5 4 3 2 1",
+            "4, 3"
+          ],
+          "feedback": "An inclusive comparison brings post 4 back. Use a strict comparison to leave it on the previous page."
+        }
+      ],
+      "experiment": {
+        "kind": "inspect",
+        "instruction": "Try a page query",
+        "details": [
+          "OFFSET 2 LIMIT 2",
+          "WHERE id < 4 LIMIT 2",
+          "WHERE id <= 4 LIMIT 2"
+        ]
+      }
+    }
   },
   {
     "id": 72,
@@ -2683,9 +3325,9 @@
     "title": "Optimistic vs Pessimistic Locking",
     "kind": "lesson",
     "objectives": [
-      "Contrast optimistic and pessimistic locking",
-      "Pick one based on contention",
-      "Implement version checks"
+      "Catch a stale save with a version check",
+      "Decide when a short lock is worth the wait",
+      "Separate a reservation from a slow payment call"
     ],
     "difficulty": 4,
     "durationMinutes": 12,
@@ -2694,8 +3336,8 @@
       {
         "id": "t72-c1",
         "kind": "text",
-        "title": "Two ways to stop lost updates",
-        "body": "Pessimistic locking takes a lock before reading (SELECT … FOR UPDATE), so others wait. Optimistic locking reads freely and checks a version at write time; if someone changed it, retry.",
+        "title": "Catch the edit before it disappears",
+        "body": "An optimistic update lets two chefs open the menu. Each draft remembers the version it started from. On save, the database changes the row only if that version is still current. A stale draft stays available for review.",
         "teaches": [
           "pessimistic",
           "optimistic"
@@ -2704,8 +3346,8 @@
       {
         "id": "t72-c2",
         "kind": "text",
-        "title": "Pick by contention",
-        "body": "Low contention (editing your own profile): optimistic, no waiting. High contention on one row (the last Tatkal seat): pessimistic or atomic updates, because optimistic retries would mostly fail.",
+        "title": "When waiting is cheaper",
+        "body": "Ten cooks rarely change the same description. They might all need the last serving at once. A pessimistic lock makes conflicting writers wait while one short transaction checks and reserves it. For one counter, a conditional update can do both in one statement.",
         "teaches": [
           "contention"
         ]
@@ -2713,23 +3355,24 @@
       {
         "id": "t72-c3",
         "kind": "diagram",
-        "title": "Optimistic update",
-        "body": "The update only succeeds if the version is unchanged; zero rows updated means another writer won, so re-read and retry.",
+        "title": "Try saving version 7",
+        "body": "Mira has the menu item’s ID and the version she saw. Compare and update in a single database statement so another save can’t slip between the two operations.",
         "steps": [
-          "Read row with version 7",
-          "Compute new value",
-          "UPDATE … WHERE id = ? AND version = 7",
-          "0 rows updated: someone else won, re-read and retry"
+          "Read the current label and version 7.",
+          "Keep the draft while Dev saves version 8.",
+          "Try to update the label and increment the version where the ID matches and the version is still 7.",
+          "If no row changes, fetch the current copy. Show any conflict and let Mira decide what to keep."
         ],
         "teaches": [
           "optimistic"
-        ]
+        ],
+        "demo": "sql"
       },
       {
         "id": "t72-c4",
         "kind": "text",
-        "title": "Locks held across external calls stall every waiter",
-        "body": "Holding a pessimistic lock while calling an external payment API. The lock lives for seconds and everything else queues behind it. Keep lock scopes short.",
+        "title": "Three seconds is a long time to own a row",
+        "body": "A payment call takes three seconds. If checkout holds a row lock during the call, other checkouts for that item can wait behind it. Reserve stock in a short transaction, release the lock, then confirm or release the reservation after payment.",
         "teaches": [
           "lock-scope"
         ]
@@ -2740,39 +3383,39 @@
         "id": "t72-a1",
         "concept": "contention",
         "type": "multiple_choice",
-        "prompt": "Thousands race for the last 10 seats on one train at 10:00. Which approach suits the seat row?",
+        "prompt": "Thousands of travellers compete for ten seats. Which approach can reserve a seat without repeatedly reading and retrying in the app?",
         "choices": [
           {
             "id": "c",
-            "label": "No locking, reconcile later"
+            "label": "Confirm first and reconcile the count later"
           },
           {
             "id": "a",
-            "label": "Pessimistic locking, or an atomic conditional update"
+            "label": "Decrement only when seats remain"
           },
           {
             "id": "b",
-            "label": "Optimistic locking with retries"
+            "label": "Read the count and retry a stale save"
           },
           {
             "id": "d",
-            "label": "Read committed with no extra checks"
+            "label": "Read the count then overwrite it unchecked"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Under heavy contention, optimistic retries mostly fail."
+        "explanation": "One conditional update can reduce the remaining count only while it’s positive. Check the affected row count before promising a seat. A short locked transaction can also protect a multi-step decision."
       },
       {
         "id": "t72-a2",
         "concept": "optimistic",
         "type": "multiple_choice",
-        "prompt": "An optimistic UPDATE … WHERE version = 7 changes 0 rows. What happened?",
+        "prompt": "The row still exists. A save filtered only by its ID and version 7 changes zero rows. What should the app check?",
         "choices": [
           {
             "id": "c",
-            "label": "The transaction deadlocked with another one"
+            "label": "The transaction deadlocked with another concurrent one"
           },
           {
             "id": "b",
@@ -2784,23 +3427,23 @@
           },
           {
             "id": "a",
-            "label": "Someone else updated it first; re-read and retry"
+            "label": "Whether the stored version has advanced"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "WHERE version = 7 matched zero rows because another transaction already committed version 8, so your read was stale: re-read and retry. It is a conflict caught at write time, not a deadlock or a deleted row."
+        "explanation": "The row no longer matches version 7. Fetch it and compare changes with the draft. If you hadn’t confirmed the row still existed, deletion would be another possibility."
       },
       {
         "id": "t72-a3",
         "concept": "contention",
         "type": "multiple_choice",
-        "prompt": "Users edit their own address now and then. Which approach fits?",
+        "prompt": "Address edits rarely overlap and the form can stay open all day. Which approach detects a stale submission without holding a lock while the user types?",
         "choices": [
           {
             "id": "a",
-            "label": "Optimistic locking"
+            "label": "An optimistic version check"
           },
           {
             "id": "c",
@@ -2808,23 +3451,23 @@
           },
           {
             "id": "d",
-            "label": "Serializable isolation for every query"
+            "label": "Serializable isolation for each query"
           },
           {
             "id": "b",
-            "label": "A pessimistic lock held for the whole edit form"
+            "label": "A pessimistic lock held for the edit form’s lifetime"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Users editing their own address almost never collide, so an optimistic version check costs nothing and a lock would only add waiting. Pessimistic locks, distributed locks and serializable isolation all pay for conflicts that never arrive."
+        "explanation": "A version check at save time catches overlapping edits. A transaction that begins after the form is submitted needs that original version to detect earlier changes."
       },
       {
         "id": "t72-a4",
         "concept": "optimistic",
         "type": "drag_order",
-        "prompt": "Order an optimistic update.",
+        "prompt": "Arrange a version-checked update that detects a conflicting edit.",
         "items": [
           {
             "id": "s1",
@@ -2836,11 +3479,11 @@
           },
           {
             "id": "s3",
-            "label": "UPDATE … WHERE id = ? AND version = 7"
+            "label": "UPDATE the value and increment the version WHERE id = ? AND version = 7"
           },
           {
             "id": "s4",
-            "label": "If 0 rows changed, re-read and retry"
+            "label": "On zero rows, reload and compare with the draft"
           }
         ],
         "correctOrder": [
@@ -2849,23 +3492,23 @@
           "s3",
           "s4"
         ],
-        "explanation": "Read the row and its version, compute the update, then UPDATE … WHERE version is unchanged; zero rows updated means someone won the race and you retry. The check happens at write time instead of a lock held ahead of time."
+        "explanation": "Use one write to test the version and increment it. If the update affects zero rows, preserve the draft until you understand why."
       },
       {
         "id": "t72-a5",
         "concept": "lock-scope",
         "type": "spot_bottleneck",
-        "prompt": "Checkout locks the order row with SELECT … FOR UPDATE, then calls a payment API that takes 3 s. Other requests pile up. Click the cause.",
+        "prompt": "Checkout keeps a database row locked while it waits three seconds for payment. Which component should change how long it holds that lock?",
         "diagramNodes": [
           {
             "id": "n1",
-            "label": "Checkout (holds the row lock)",
+            "label": "Checkout",
             "x": 40,
             "y": 40
           },
           {
             "id": "n2",
-            "label": "Payment API (3 s)",
+            "label": "Payment API",
             "x": 150,
             "y": 40
           },
@@ -2877,7 +3520,7 @@
           },
           {
             "id": "n4",
-            "label": "Other requests (waiting)",
+            "label": "Other requests",
             "x": 370,
             "y": 40
           }
@@ -2899,36 +3542,82 @@
         "correctNodeIds": [
           "n1"
         ],
-        "explanation": "Do not hold locks across external calls; keep lock scopes short."
+        "explanation": "The payment service may stay slow. Checkout can still release the database lock by committing a short reservation first and handling the reply later."
       }
     ],
     "flashcards": [
       {
         "id": "t72-f1",
-        "front": "How does optimistic locking detect conflicts?",
-        "back": "A version check in the UPDATE; 0 rows updated means retry."
+        "front": "What belongs in a version-checked save?",
+        "back": "Test the row ID and original version and advance the version in the same update. Inspect how many rows changed."
       },
       {
         "id": "t72-f2",
-        "front": "When is pessimistic locking better?",
-        "back": "High contention on the same rows."
+        "front": "When can a short pessimistic lock help?",
+        "back": "Writers frequently need the same row and repeatedly recomputing their changes would waste work."
       },
       {
         "id": "t72-f3",
-        "front": "What should never happen inside a lock?",
-        "back": "Slow external calls like payment APIs."
+        "front": "How can a checkout avoid holding a lock during payment?",
+        "back": "Commit a short reservation, then confirm or release it separately once payment has a known outcome."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "PostgreSQL · Row locks and deadlocks",
+        "url": "https://www.postgresql.org/docs/current/explicit-locking.html"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "PostgreSQL · Conditions on concurrent updates",
+        "url": "https://www.postgresql.org/docs/current/transaction-iso.html"
       }
-    ]
+    ],
+    "problem": {
+      "view": "terminal",
+      "title": "Two chefs save one menu",
+      "prompt": "Both chefs open version 7. Dev changes the price to ₹180 and saves version 8. Mira adds “vegan” to her copy. Keep both edits.",
+      "caption": "Mira presses Save",
+      "labels": [
+        "Saved copy",
+        "Mira’s draft",
+        "Result"
+      ],
+      "before": [
+        "₹180 · v8",
+        "₹150 · vegan",
+        "Waiting"
+      ],
+      "actions": [
+        {
+          "label": "Replace the entire saved row",
+          "values": [
+            "₹150 · vegan · v9",
+            "Saved",
+            "Price reverted"
+          ],
+          "feedback": "Mira’s label survives, but her old price undoes Dev’s edit. The app never compared versions."
+        },
+        {
+          "label": "Check for v7 and offer a merge",
+          "values": [
+            "₹180 · v8",
+            "Vegan label kept",
+            "Review changes"
+          ],
+          "feedback": "No row matches v7. Show the new price alongside the draft, then let Mira apply her label to v8 without undoing Dev’s change.",
+          "solved": true
+        },
+        {
+          "label": "Discard the draft on conflict",
+          "values": [
+            "₹180 · v8",
+            "Discarded",
+            "Label lost"
+          ],
+          "feedback": "The price survives but the label is gone. A conflict is easier to resolve if the editor keeps both versions visible."
+        }
+      ]
+    }
   },
   {
     "id": 73,
@@ -2938,9 +3627,9 @@
     "title": "OT vs CRDT",
     "kind": "lesson",
     "objectives": [
-      "Explain why collaborative editing needs conflict resolution",
-      "Contrast OT and CRDTs",
-      "Know which needs a central server"
+      "Work out how an insertion moves a deletion",
+      "Compare adjusting positions with addressing letters by ID",
+      "Explain the difference between agreeing on text and preserving meaning"
     ],
     "difficulty": 4,
     "durationMinutes": 12,
@@ -2949,8 +3638,8 @@
       {
         "id": "t73-c1",
         "kind": "text",
-        "title": "Concurrent edits collide",
-        "body": "Two people type into the same Google Doc paragraph at once. If each simply applies the other’s edit at the original position, their copies diverge.",
+        "title": "A position can change under your cursor",
+        "body": "In “cats”, character four is “s”. Put another “s” at the front and character four becomes “t”. Both writers made sensible edits to their copy. To merge them, the editor needs to know what each writer saw.",
         "teaches": [
           "concurrent-edits"
         ]
@@ -2958,23 +3647,24 @@
       {
         "id": "t73-c2",
         "kind": "text",
-        "title": "OT vs CRDT",
-        "body": "Operational Transformation rewrites incoming operations against concurrent ones, usually through a central server that orders them. CRDTs design data types whose merges always converge, so peers can sync in any order, even offline.",
+        "title": "Two ways to find that final letter",
+        "body": "Operational transformation (OT) adjusts one edit to account for another. A text CRDT, short for conflict-free replicated data type, can give characters stable IDs. Ben’s delete can then refer to the original “s” even if its position changes.",
         "teaches": [
           "ot",
           "crdt"
-        ]
+        ],
+        "demo": "letter-id"
       },
       {
         "id": "t73-c3",
         "kind": "diagram",
-        "title": "Two users insert at once",
-        "body": "The server shifts A’s insert position to account for B’s delete, so both users end up with the same document.",
+        "title": "Replay the edit in both orders",
+        "body": "A common OT design uses a server to order operations. Here the server sees the insertion first. Ben has already applied his own deletion locally.",
         "steps": [
-          "A inserts “X” at position 5",
-          "B deletes position 2",
-          "Server transforms A’s insert to position 4",
-          "Both copies converge"
+          "Both writers start from “cats”.",
+          "The server inserts “s” at the front to make “scats”.",
+          "It shifts Ben’s deletion from the fourth to the fifth position. The result is “scat”.",
+          "Ben’s copy already says “cat”. Adding the prefix there also gives “scat”."
         ],
         "teaches": [
           "ot"
@@ -2983,8 +3673,8 @@
       {
         "id": "t73-c4",
         "kind": "text",
-        "title": "Last-write-wins deletes one person’s whole edit",
-        "body": "Using last-write-wins on whole documents. One user’s entire edit disappears. Merge at the operation or character level.",
+        "title": "Agreement can still lose work",
+        "body": "If the app keeps only the last saved document, everyone can end up with “cat”. Their copies agree, but Isha’s work vanished. Even a character-level merge can produce an awkward sentence. Offer history and a way to review overlapping edits.",
         "teaches": [
           "lww-docs"
         ]
@@ -2995,7 +3685,7 @@
         "id": "t73-a1",
         "concept": "crdt",
         "type": "multiple_choice",
-        "prompt": "Users edit notes offline on flights and merge later without a central server. Which fits better?",
+        "prompt": "Teammates edit different parts of a note offline. Devices sync directly later. Which option is designed to merge the text without a central sequencer?",
         "choices": [
           {
             "id": "d",
@@ -3003,27 +3693,27 @@
           },
           {
             "id": "b",
-            "label": "Operational transformation"
+            "label": "Server-ordered OT"
           },
           {
             "id": "a",
-            "label": "CRDTs"
+            "label": "A sequence CRDT"
           },
           {
             "id": "c",
-            "label": "Last-write-wins on the whole note"
+            "label": "Last-write-wins on each note"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "CRDTs let each copy apply edits locally and merge in any order to the same result, which is exactly what offline edits need. Classic OT wants a central server to order operations, and last-write-wins loses whole edits."
+        "explanation": "A sequence CRDT can converge once peers have the same updates under its delivery rules. A server-ordered OT design depends on that service. A whole-file replacement can lose one edit."
       },
       {
         "id": "t73-a2",
         "concept": "lww-docs",
         "type": "multiple_choice",
-        "prompt": "What goes wrong with last-write-wins on a whole document?",
+        "prompt": "Two people independently add a paragraph. The app keeps only the last full file saved. What is the risk?",
         "choices": [
           {
             "id": "d",
@@ -3035,23 +3725,23 @@
           },
           {
             "id": "a",
-            "label": "One person’s entire edit disappears"
+            "label": "A contribution can disappear"
           },
           {
             "id": "b",
-            "label": "The document gets duplicated"
+            "label": "The document gets duplicated into two copies"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Last-write-wins treats the document as one value, so the second writer erases the other’s entire paragraph. OT and CRDTs merge at the operation level, per character or per field, so both edits survive."
+        "explanation": "Each writer started with a copy that lacked the other’s new paragraph. Choosing one saved file can discard text even if the edits were far apart."
       },
       {
         "id": "t73-a3",
         "concept": "ot",
         "type": "multiple_choice",
-        "prompt": "Why does classic OT usually have a central server?",
+        "prompt": "What does a central server contribute in a typical OT editor?",
         "choices": [
           {
             "id": "c",
@@ -3067,35 +3757,35 @@
           },
           {
             "id": "a",
-            "label": "It orders ops so all clients transform alike"
+            "label": "A shared order for the edits"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A single order keeps transforms consistent."
+        "explanation": "A common order and version history tell each operation which concurrent changes it needs to account for. Clients can also adjust edits they’ve already applied locally."
       },
       {
         "id": "t73-a4",
         "concept": "ot",
         "type": "drag_order",
-        "prompt": "Order two concurrent edits under OT.",
+        "prompt": "A server receives an insertion before a concurrent deletion. Order its work to preserve the intended target.",
         "items": [
           {
             "id": "s1",
-            "label": "A inserts “X” at position 5"
+            "label": "Accept the insertion at the start of “cats”"
           },
           {
             "id": "s2",
-            "label": "B deletes position 2"
+            "label": "Read Ben’s request to delete the original fourth letter"
           },
           {
             "id": "s3",
-            "label": "Server transforms A’s insert to position 4"
+            "label": "Shift the target to the fifth letter of “scats”"
           },
           {
             "id": "s4",
-            "label": "Both copies converge"
+            "label": "Apply the deletion and distribute the result “scat”"
           }
         ],
         "correctOrder": [
@@ -3104,27 +3794,27 @@
           "s3",
           "s4"
         ],
-        "explanation": "Positions are adjusted for concurrent ops."
+        "explanation": "The insertion moves letters after it to the right. Transform the deletion against that change before applying it to the server copy."
       },
       {
         "id": "t73-a5",
         "concept": "ot",
         "type": "tradeoff",
-        "prompt": "Collaboration engine for an always-online editor with a central server.",
+        "prompt": "Choose a way to keep simultaneous keystrokes in an editor that already has a central ordering service.",
         "constraints": [
-          "A central server is always available",
-          "A proven, mature approach is wanted"
+          "Each connected client sends individual edits.",
+          "Two people can type in different paragraphs at once."
         ],
         "approaches": [
           {
             "id": "p2",
-            "label": "Last-write-wins per document",
-            "description": "Simplest possible"
+            "label": "Latest complete file",
+            "description": "Publish the newest snapshot as the shared text"
           },
           {
             "id": "p1",
-            "label": "Operational transformation through the server",
-            "description": "Server orders operations"
+            "label": "Operational transformation",
+            "description": "Adjust each edit for earlier concurrent operations"
           }
         ],
         "correctApproachId": "p1",
@@ -3135,7 +3825,7 @@
           },
           {
             "id": "r3",
-            "label": "Last-write-wins is simple and safe for documents"
+            "label": "Saving the latest snapshot preserves independent edits"
           },
           {
             "id": "r2",
@@ -3152,35 +3842,85 @@
         "rationaleConflicts": {
           "r3": "It silently drops one user’s edits."
         },
-        "explanation": "With a central server, OT is a natural fit."
+        "explanation": "The server can order operations and adjust their targets as needed. A whole-file save lacks enough information to preserve both writers’ insertions."
       }
     ],
     "flashcards": [
       {
         "id": "t73-f1",
-        "front": "What does OT usually rely on?",
-        "back": "A central server that orders and transforms operations."
+        "front": "What happens to a delete if a concurrent insert adds one character before its target?",
+        "back": "After applying the insert, shift the delete one place to the right so it reaches the same character."
       },
       {
         "id": "t73-f2",
-        "front": "Main CRDT advantage?",
-        "back": "Replicas converge regardless of merge order, so offline sync works."
+        "front": "How can a text CRDT remember which “s” to remove?",
+        "back": "A stable identifier distinguishes the original character from another “s” inserted elsewhere."
       },
       {
         "id": "t73-f3",
-        "front": "Why not last-write-wins for documents?",
-        "back": "It silently discards concurrent edits."
+        "front": "Can all replicas agree and still lose a useful edit?",
+        "back": "Yes. Keeping only the latest complete file can bring every copy into agreement by discarding another writer’s work."
       }
     ],
     "sources": [
       {
-        "title": "Google SRE Book (table of contents)",
-        "url": "https://sre.google/sre-book/table-of-contents/"
+        "title": "ShareDB · A server-based OT approach",
+        "url": "https://share.github.io/sharedb/"
       },
       {
-        "title": "AWS Well-Architected Framework",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html"
+        "title": "Yjs · Exchanging document updates",
+        "url": "https://docs.yjs.dev/api/document-updates"
+      },
+      {
+        "title": "Automerge · Resolving conflicting field changes",
+        "url": "https://automerge.org/docs/reference/documents/conflicts/"
       }
-    ]
+    ],
+    "problem": {
+      "view": "screen",
+      "title": "Who deleted the wrong letter?",
+      "prompt": "Isha adds “s” at the front of “cats”. Ben removes the final “s” on his original copy. Apply both edits to make “scat”.",
+      "caption": "Live document",
+      "labels": [
+        "Isha",
+        "Ben",
+        "Shared text"
+      ],
+      "before": [
+        "scats",
+        "cat",
+        "cats"
+      ],
+      "actions": [
+        {
+          "label": "Use Ben’s whole document",
+          "values": [
+            "scats",
+            "cat",
+            "cat"
+          ],
+          "feedback": "The final letter disappears, but so does Isha’s new first letter. Ben’s copy didn’t include her edit."
+        },
+        {
+          "label": "Delete at the original fourth position",
+          "values": [
+            "scats",
+            "cat",
+            "scas"
+          ],
+          "feedback": "After the insertion, the fourth letter is “t”. The original final “s” moved one position to the right."
+        },
+        {
+          "label": "Move the deletion one place right",
+          "values": [
+            "scats",
+            "cat",
+            "scat"
+          ],
+          "feedback": "The original “s” is now fifth. Adjusting the delete position preserves both edits. This is the idea behind operational transformation.",
+          "solved": true
+        }
+      ]
+    }
   }
 ]

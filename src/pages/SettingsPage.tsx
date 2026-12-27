@@ -97,7 +97,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-2xl">
+    <div className="space-y-5 max-w-2xl mx-auto">
       <SaveWhere>{(c) => (
       <PageHero meta={c.eyebrow} title="Settings" icon="settings" tone="slate">
         {c.text}
@@ -108,13 +108,13 @@ export function SettingsPage() {
         <h2 id="prefs" className="sr-only">Preferences</h2>
         <Toggle
           label="Reduce motion"
-          hint="Turns off confetti, pulsing stations and card slides."
+          hint="Turn off confetti, pulsing map icons and transitions."
           checked={prefs.reducedMotion}
           onChange={(v) => setPreferences({ reducedMotion: v })}
         />
         <Toggle
           label="Celebration sound"
-          hint="A short chime when you clear a topic. Plays only after you have interacted with the page."
+          hint="Play a short chime the first time you pass a lesson quiz."
           checked={prefs.soundEnabled}
           onChange={(v) => setPreferences({ soundEnabled: v, hasGestureForSound: true })}
         />
@@ -122,7 +122,7 @@ export function SettingsPage() {
 
       <section className="panel p-5 space-y-3" aria-labelledby="goal" data-testid="settings-goal">
         <h2 id="goal" className="font-display text-lg font-bold text-chalk">Daily goal</h2>
-        <p className="text-sm text-dim">Quiz answers, quick play and reviews count toward your daily goal. You can change it anytime.</p>
+        <p className="text-sm text-dim">Each quiz answer, quick play answer and review counts as one. Pick a goal or practise without one.</p>
         <div className="flex flex-wrap gap-2">
           <GoalPicker goal={practice.goal} onPick={setGoal} />
           <button type="button" className={`play-pill ${practice.goal === 0 ? 'play-pill-on' : ''}`} aria-pressed={practice.goal === 0} onClick={() => setGoal(0)} data-testid="goal-0">No goal</button>
@@ -179,8 +179,8 @@ export function SettingsPage() {
       </section>
 
       <section className="panel p-5 space-y-2 border-wrong-edge-soft" aria-labelledby="danger">
-        <h2 id="danger" className="font-display text-lg font-bold text-[var(--color-fault)]">Danger zone</h2>
-        <p className="text-sm text-dim">Clears XP, badges, opened lessons, review history and drafts. This cannot be undone.</p>
+        <h2 id="danger" className="font-display text-lg font-bold text-chalk">Start over</h2>
+        <p className="text-sm text-dim">Resetting removes your lesson progress, XP, badges, review history and drafts. Download a backup first if you want to keep a copy.</p>
         <button type="button" className="btn-danger" onClick={() => dialogRef.current?.showModal()}>
           Reset all progress
         </button>
@@ -188,7 +188,7 @@ export function SettingsPage() {
         <dialog ref={dialogRef} className="confirm-dialog" aria-labelledby="reset-title">
           <Mascot mood="sad" size={90} className="mx-auto" />
           <h3 id="reset-title" className="font-display text-2xl text-chalk text-center mt-1">Reset all progress?</h3>
-          <p className="font-bold text-dim mt-2 text-center">XP, badges, cleared stations, review history and drafts will be deleted. Download a backup first if you might want them back.</p>
+          <p className="font-bold text-dim mt-2 text-center">You’ll lose your saved lessons, XP, badges, review history and drafts. You can’t undo this.</p>
           <div className="mt-5 flex flex-col gap-3">
             <button type="button" className="btn-cta" autoFocus onClick={() => dialogRef.current?.close()}>Keep my progress</button>
             <button

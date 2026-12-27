@@ -7,9 +7,9 @@
   "title": "HTTP Caching and Conditional Requests",
   "kind": "lesson",
   "objectives": [
-   "Choose Cache-Control directives for public, private and changing responses",
-   "Use ETags and conditional requests to revalidate cheaply",
-   "Avoid caching personal data in shared caches"
+   "Find which cache served a response",
+   "Set separate rules for public prices and personal carts",
+   "Use a version tag to check a read or protect an edit"
   ],
   "difficulty": 2,
   "durationMinutes": 12,
@@ -20,51 +20,55 @@
    {
     "id": "t235-c1",
     "kind": "text",
-    "title": "From the browser cache to shared caches",
-    "body": "Browser Caching (205) covers freshness, no-cache versus no-store and 304 revalidation from the browser’s side. This lesson is about the server and shared caches such as CDNs and reverse proxies: which directives they obey, how they key responses, and how writes stay safe.",
+    "title": "Which copy answers?",
+    "body": "A browser keeps a private copy. A content delivery network (CDN) can serve one copy to many people. Here the browser can reuse the price for 60 seconds and the CDN for 600. Try returning at 30, 120 and 600 seconds.",
     "teaches": [
      "freshness"
-    ]
+    ],
+    "demo": "shared-cache"
    },
    {
     "id": "t235-c2",
     "kind": "text",
-    "title": "max-age vs s-maxage, private vs public",
-    "body": "max-age sets freshness for every cache; s-maxage overrides it for shared caches only, so a CDN can keep a copy for 10 minutes while browsers revalidate after 1. private forbids shared caches from storing a response at all; public lets them store it even when they otherwise would not, for example on an authenticated request.",
+    "title": "Two clocks and one version tag",
+    "body": "max-age sets a freshness lifetime in seconds. For a shared cache, s-maxage takes priority. A stale copy can send its version tag, or ETag, in If-None-Match. A 304 reply means the saved body is still good.",
     "teaches": [
-     "freshness"
+     "freshness",
+     "cache-control",
+     "etag"
     ]
    },
    {
     "id": "t235-c3",
     "kind": "diagram",
-    "title": "Worked example: an API behind a CDN",
-    "body": "One service, three kinds of response, each with headers chosen for shared caches.",
+    "title": "Worked example · Two people edit a price",
+    "body": "A version tag can also prevent one editor from undoing another person’s change.",
     "teaches": [
-     "freshness"
+     "freshness",
+     "etag"
     ],
     "steps": [
-     "Product list, same for everyone: Cache-Control: public, max-age=60, s-maxage=600",
-     "Responses compressed per client: add Vary: Accept-Encoding so each encoding is cached separately",
-     "Per-user cart: Cache-Control: private, so the CDN never stores it",
-     "When a product changes, purge it from the CDN by URL, or by a tag that many CDNs let you attach to responses",
-     "Writes to a product use If-Match with its ETag, so concurrent edits fail with 412 instead of overwriting"
+     "Both editors load a product with the strong ETag \"v7\".",
+     "The first sends a price change with If-Match: \"v7\".",
+     "The server saves it and returns ETag: \"v8\".",
+     "The second sends a different price with the old tag. The server returns 412.",
+     "Show the latest price and let the second editor decide whether to change it."
     ]
    },
    {
     "id": "t235-c4",
     "kind": "text",
-    "title": "The Authorization rule",
-    "body": "RFC 9111 says a shared cache must not reuse a response to a request that carried an Authorization header unless the response explicitly allows it with public, s-maxage or must-revalidate. Adding any of those to an authenticated response is a decision to share it across users, so it is only safe when the content really is the same for everyone.",
+    "title": "One URL, two languages",
+    "body": "If the shop picks a language from Accept-Language, include Vary: Accept-Language on the response. The CDN can then tell a Hindi copy from an English one at the same URL.",
     "teaches": [
-     "freshness"
+     "cache-control"
     ]
    },
    {
     "id": "t235-c5",
     "kind": "text",
-    "title": "Trap: a shared cache storing personal pages",
-    "body": "A CDN or proxy is shared by many users. If an account page goes out with Cache-Control: public or a long s-maxage, one user’s data can be served to the next. Mark per-user responses private (or no-store for sensitive data), and use Vary when the response depends on a request header.",
+    "title": "Trap: a personal cart gets shared",
+    "body": "Mark a personal response private so shared caches cannot store it. Use no-store for sensitive data that HTTP caches should forget after use. A login cookie alone may leave two shoppers sharing the same cache entry.",
     "teaches": [
      "cache-control"
     ]
@@ -75,7 +79,7 @@
     "id": "t235-a1",
     "concept": "cache-control",
     "type": "multiple_choice",
-    "prompt": "A response has Cache-Control: max-age=60, s-maxage=600. How long may a CDN serve it without revalidating?",
+    "prompt": "A new product response has max-age=60 and s-maxage=600. How long is the fresh lifetime at the CDN?",
     "choices": [
      {
       "id": "a",
@@ -97,69 +101,69 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "s-maxage overrides max-age for shared caches; browsers still use 60 seconds."
+    "explanation": "Shared caches use s-maxage here. The browser uses 60 seconds. The two clocks run from the response’s age, so their lifetimes do not add together."
    },
    {
     "id": "t235-a2",
     "concept": "cache-control",
     "type": "multiple_choice",
-    "prompt": "A GET request carries an Authorization header and the response has only Cache-Control: max-age=300. May a CDN store and reuse it?",
+    "prompt": "A request carries Authorization. The reply includes only Cache-Control: max-age=300. May the CDN reuse it for another request?",
     "choices": [
      {
       "id": "a",
-      "label": "Yes: max-age alone allows any cache to store it"
+      "label": "Yes, max-age gives permission to share"
      },
      {
       "id": "b",
-      "label": "No: it needs public, s-maxage or must-revalidate"
+      "label": "No, shared reuse needs explicit permission"
      },
      {
       "id": "c",
-      "label": "Yes, but only for requests from the same address"
+      "label": "Yes, if both requests use the same address"
      },
      {
       "id": "d",
-      "label": "Only if the response also carries an ETag"
+      "label": "Yes, if the server adds a strong ETag"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "RFC 9111 §3.5 forbids shared caches from reusing authenticated responses unless the response explicitly allows it."
+    "explanation": "The freshness lifetime alone gives no permission to share this reply. RFC 9111 lists public, s-maxage and must-revalidate as directives that can permit reuse if the other cache rules allow it."
    },
    {
     "id": "t235-a3",
     "concept": "etag",
     "type": "multiple_choice",
-    "prompt": "Two editors load a document with ETag \"v7\". The first saves with If-Match: \"v7\". What should happen when the second saves with the same header?",
+    "prompt": "Two editors read \"v7\". After one saves \"v8\", the other sends a different change with If-Match: \"v7\". How should the server respond?",
     "choices": [
      {
       "id": "a",
-      "label": "The save succeeds and replaces the first editor’s text"
+      "label": "Accept the second price and replace the first"
      },
      {
       "id": "b",
-      "label": "The server merges both edits line by line"
+      "label": "Combine the two changes without asking"
      },
      {
       "id": "c",
-      "label": "The server rejects it with 412 Precondition Failed"
+      "label": "Reject it with 412 Precondition Failed"
      },
      {
       "id": "d",
-      "label": "The server returns 304 Not Modified"
+      "label": "Send 304 and keep the previous screen"
      }
     ],
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "After the first save the ETag changed, so the precondition fails and the lost update is prevented."
+    "explanation": "The old tag fails the write condition. A 412 lets the editor review the newer version. A 304 belongs to a conditional read, where the saved body still matches."
    },
    {
     "id": "t235-a4",
     "concept": "cache-control",
     "type": "multiple_choice",
-    "prompt": "An API response depends on the Accept-Language header and sits behind a CDN. What must the response include so each language is cached separately?",
+    "prompt": "A product URL serves Hindi or English according to Accept-Language. How should it tell a cache to keep those variants apart?",
     "choices": [
      {
       "id": "a",
@@ -181,13 +185,13 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Vary tells caches which request headers form part of the cache key."
+    "explanation": "Vary identifies the request headers the cache must compare before reusing a stored response. Content-Language describes the reply itself."
    },
    {
     "id": "t235-a5",
     "concept": "freshness",
     "type": "drag_order",
-    "prompt": "Order a safe update that uses an ETag precondition.",
+    "prompt": "Update a price with a strong ETag and recover when another editor wins the race.",
     "items": [
      {
       "id": "s3",
@@ -199,7 +203,7 @@
      },
      {
       "id": "s4",
-      "label": "On 412, fetch again, reapply the edit and retry"
+      "label": "On 412, read the new price and review the draft"
      },
      {
       "id": "s2",
@@ -212,22 +216,22 @@
      "s3",
      "s4"
     ],
-    "explanation": "If-Match makes the server refuse a write based on an old version, so the client must re-read before retrying."
+    "explanation": "Recheck the latest data before deciding whether the draft still makes sense. Retrying with the old tag repeats the failed condition."
    },
    {
     "id": "t235-a6",
     "concept": "freshness",
     "type": "estimation",
-    "prompt": "A client asks for a resource every 60 seconds for one hour, starting at second 0. The response has max-age=600 and the client caches it. How many requests reach the server in that hour?",
+    "prompt": "A browser requests a timetable once a minute from 0 through 59 minutes. Each response stays fresh for ten minutes. How many requests reach the origin?",
     "unit": "requests",
     "target": 6,
     "assumptions": [
-     "Requests at 0, 60, 120 … 3,540 seconds",
-     "Each server response is fresh for 600 s"
+     "Start with an empty browser cache. There is no CDN.",
+     "A copy becomes stale at 600 seconds and is immediately refreshed on that visit."
     ],
-    "formula": "3,600 s ÷ 600 s per refresh",
-    "workedAnswer": "Server contacts at 0, 600, 1,200, 1,800, 2,400 and 3,000 s: 6",
-    "explanation": "Design implication: freshness cut 60 requests to 6, and if those 6 are conditional most of them are bodiless 304s, so the origin pays mostly for headers.",
+    "formula": "60 minutes ÷ 10 minutes",
+    "workedAnswer": "The server hears from the browser at minutes 0, 10, 20, 30, 40 and 50. That’s six requests.",
+    "explanation": "Design implication. Freshness avoids 54 trips. If the other five visits after the first download use a matching ETag, the server can answer those with headers only.",
     "tolerance": 0,
     "trapAnswers": [
      60,
@@ -238,18 +242,18 @@
   "flashcards": [
    {
     "id": "t235-f1",
-    "front": "no-cache vs no-store?",
-    "back": "no-cache: store but revalidate before reuse. no-store: do not store."
+    "front": "Can a cache keep a no-cache response?",
+    "back": "Yes, but it must check before reuse. Use no-store to prevent storage."
    },
    {
     "id": "t235-f2",
-    "front": "What does If-None-Match do?",
-    "back": "Asks for the body only if the ETag changed; otherwise 304."
+    "front": "What can If-None-Match save on a GET?",
+    "back": "A matching tag lets the server reply 304 with no body."
    },
    {
     "id": "t235-f3",
-    "front": "What does If-Match protect against?",
-    "back": "Lost updates: the write fails with 412 if the resource changed."
+    "front": "How does If-Match protect a price edit?",
+    "back": "An out-of-date tag can stop the write with 412 before it replaces a newer price."
    }
   ],
   "sources": [
@@ -273,128 +277,174 @@
     "cache-control"
    ],
    "mechanism": {
-    "title": "How HTTP caches decide to reuse, revalidate or refetch",
+    "title": "Follow a normal visit through two caches",
     "steps": [
-     "A cache stores a response under a key built from the method and URL, plus any request headers named in Vary. Browsers have a private cache per user; CDNs and reverse proxies are shared caches that serve many users from one copy.",
-     "Freshness comes from Cache-Control: max-age gives seconds of freshness for any cache, s-maxage overrides it for shared caches only. While a copy is fresh, the cache answers without contacting the server. Without explicit freshness, caches may apply a heuristic based on Last-Modified, which is why important responses should state their policy.",
-     "When a copy goes stale, the cache can revalidate: it sends the request with If-None-Match (carrying the stored ETag) or If-Modified-Since (carrying Last-Modified). If nothing changed, the server sends 304 Not Modified with no body, and the cache refreshes the copy’s freshness from the new headers.",
-     "An ETag is an opaque version tag chosen by the server: a content hash or a version number from the database. Strong ETags mean byte-identical; weak ETags (W/\"…\") mean semantically equivalent and are used for revalidation, not for byte-range requests.",
-     "The same validators guard writes. If-Match on PUT, PATCH or DELETE makes the server apply the change only if the current ETag matches, otherwise 412 Precondition Failed. This is optimistic concurrency over HTTP.",
-     "When content changes before it expires, shared caches must be told. CDNs accept purges by URL, and many also by tags attached to responses, so updating one product can purge every page that shows it. Versioned URLs avoid purging for static files altogether."
+     "A shopper opens a product page. The browser looks for the method and URL in its own cache and checks the headers named by Vary. Two languages or compression formats might share a URL. The right URL alone cannot guarantee the right copy.",
+     "Compare the copy’s current age to its freshness lifetime. A response that spent 50 seconds at the CDN may have only ten seconds left on a browser policy of 60 seconds. The Age header helps carry that time forward. Serving a cached response does not start a fresh minute at each hop.",
+     "When the copy goes stale, a cache can send its ETag with If-None-Match. A matching version allows a 304 response with updated headers and no new body. A changed product usually gets a 200 with the new body and a fresh validator.",
+     "A strong ETag distinguishes changes in the representation’s bytes. A weak one, marked W/, may treat two representations as equivalent even when the bytes differ. A weak comparison can help validate a read. If-Match needs a strong comparison for a write.",
+     "At the origin, check the write condition and change the product as one operation. If two handlers first check the tag and later save independently, both could pass. A conditional database update that includes the expected version can close that gap.",
+     "After saving, clear affected shared entries if waiting for expiry would show the wrong price for too long. A purge cannot reach into a returning customer’s browser. Set a short private lifetime for mutable prices and recheck the charge at checkout."
     ]
    },
    "useWhen": [
-    "Public, slowly changing responses such as product pages, images and configuration: explicit max-age plus an ETag.",
-    "Resources edited by several clients: If-Match to prevent lost updates."
+    "Give identical public results a freshness lifetime and an ETag.",
+    "Use If-Match when two editors could overwrite the same change."
    ],
    "avoidWhen": [
-    "Avoid public or s-maxage on responses that contain one user’s data.",
-    "Avoid long max-age on URLs whose content changes in place without a new name."
+    "Keep personalised carts out of shared caches.",
+    "Avoid long browser lifetimes on a price that changes in place."
    ],
    "tradeoffs": {
     "columns": [
      "Policy",
-     "Requests to the server",
-     "Staleness risk"
+     "What a repeat visit does",
+     "What can get out of date"
     ],
     "rows": [
      [
       "no-store",
-      "Each use downloads the full body",
-      "None from caches"
+      "Requests the response again",
+      "No stored copy of this response"
      ],
      [
-      "no-cache + ETag",
-      "Each use, but unchanged responses are a 304 without a body",
-      "None: each reuse is confirmed"
+      "no-cache and ETag",
+      "Checks before reuse",
+      "Server confirms the saved body"
      ],
      [
-      "max-age=N + ETag",
-      "At most one revalidation per N seconds per cache",
-      "Up to N seconds old"
+      "max-age and ETag",
+      "Reuses while fresh",
+      "Edits made during the lifetime"
      ],
      [
-      "Hashed file name + long max-age, immutable",
-      "Only on first use of each version",
-      "None: a new version gets a new URL"
+      "Versioned asset URL",
+      "Fetches on the first visit to a new URL",
+      "Old pages still link to old files"
      ]
     ]
    },
    "numbers": {
-    "title": "What revalidation saves on bandwidth",
+    "title": "What does a 304 save?",
     "assumptions": [
-     "An API response body of 200 KB (illustrative)",
-     "A 304 response of about 300 bytes of headers (illustrative)",
-     "10,000 revalidations per minute, 95% unchanged"
+     "10,000 requests revalidate each minute. 95% find an unchanged result.",
+     "A full body is 200 KB. A 304 carries about 300 bytes of headers.",
+     "Use decimal units and ignore headers on full responses."
     ],
     "steps": [
-     "Without validators: 10,000 × 200 KB = 2,000,000 KB, about 2 GB per minute.",
-     "With ETags: 9,500 × 0.3 KB ≈ 2,850 KB for the 304s.",
-     "The 500 changed responses still send 500 × 200 KB = 100,000 KB, about 100 MB.",
-     "Total is about 103 MB per minute instead of 2 GB."
+     "Full bodies would send 10,000 × 200 KB = 2 GB per minute.",
+     "9,500 replies now carry 0.3 KB apiece, about 2.85 MB.",
+     "The other 500 still send 500 × 200 KB = 100 MB.",
+     "The total is about 103 MB per minute for the same number of requests."
     ],
-    "result": "Under these assumptions, conditional requests cut transfer by about 95%. The request count is unchanged, so server CPU still matters; max-age is what removes requests."
+    "result": "Revalidation saves about 95% of the transfer here. To avoid trips as well, decide how long a result can safely stay fresh."
    },
    "india": {
-    "title": "What RFC 9111 says about shared caches and Authorization",
-    "label": "Official documentation",
-    "body": "RFC 9111 states that a shared cache must not use a stored response to a request carrying an Authorization header unless the response explicitly allows it, for example with public, s-maxage or must-revalidate. It also defines private, which allows only the user’s own cache to store the response. RFC 9110 defines If-None-Match, If-Match and 412 Precondition Failed. Together they mean safety comes from explicit headers, not from hoping a CDN guesses correctly."
+    "title": "A public catalogue behind a login",
+    "label": "Official guidance applied",
+    "body": "RFC 9111 sets an extra condition on shared reuse when a request includes Authorization. A public catalogue that is identical for all shoppers can explicitly permit sharing. The same handler might also return a personal discount. Split that part into a private response before allowing the CDN to reuse the catalogue."
    },
    "pitfalls": [
     {
-     "trap": "“no-cache disables caching.”",
-     "say": "“no-cache means revalidate before reuse; I’d use no-store when the data must not be stored.”"
+     "trap": "“no-cache keeps this out of storage.”",
+     "say": "“It still allows storage. I’ll choose no-store for this sensitive response.”"
     },
     {
-     "trap": "“The CDN will figure out which pages are personal.”",
-     "say": "“I’d mark per-user responses private and add Vary for headers that change the response.”"
+     "trap": "“Purging the CDN will update all the screens.”",
+     "say": "“A browser may still have a fresh copy. I’ll check the browser lifetime too.”"
     }
    ],
    "takeaways": [
-    "max-age removes requests; ETags make the remaining ones cheap.",
-    "304 Not Modified has no body.",
-    "If-Match turns ETags into protection against lost updates.",
-    "Personal data: private or no-store, not public."
+    "Use max-age for freshness and s-maxage for a shared override.",
+    "A matching ETag can save a body on a read.",
+    "If-Match guards a write against a stale version.",
+    "Keep personal responses private or use no-store."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which header leaks data?",
-   "prompt": "An account page is served through a CDN. Which response header can show one user’s page to another user?",
+   "title": "Could another shopper see this?",
+   "prompt": "Two customers visit /account through a shared CDN. Both use the same URL and the cache key has no account ID. Which response policy risks sharing a page?",
    "choices": [
     {
      "id": "a",
      "label": "Cache-Control: public, s-maxage=300",
-     "feedback": "Right: the shared cache may store it for 300 seconds and serve it to anyone who requests that URL."
+     "feedback": "The shared copy can stay fresh for five minutes. A second customer could receive it."
     },
     {
      "id": "b",
      "label": "Cache-Control: private, max-age=300",
-     "feedback": "private allows only the user’s own browser cache to store it."
+     "feedback": "Only a private cache such as the browser’s can keep this copy."
     },
     {
      "id": "c",
      "label": "Cache-Control: no-store",
-     "feedback": "no-store forbids any cache from storing it."
+     "feedback": "HTTP caches must skip storage for this response."
     }
    ],
    "correctId": "a",
-   "reveal": "Shared caches key responses by URL and Vary headers, not by who is logged in. Per-user responses need private or no-store; public and s-maxage are for content that is the same for everyone."
+   "reveal": "Decide whether it is safe to share a response before choosing its lifetime. An account page needs a private policy, even if the information changes rarely."
   },
   "seeAlso": [
    {
     "topicId": 15,
-    "why": "Where caches sit across a whole system"
+    "why": "Decide where to keep a shared copy"
    },
    {
     "topicId": 223,
-    "why": "The methods and status codes that caching builds on"
+    "why": "Distinguish a conditional read from a failed write"
    },
    {
     "topicId": 205,
-    "why": "Browser caching basics: freshness, no-cache vs no-store and 304 revalidation"
+    "why": "Try a timetable update in the browser cache"
    }
-  ]
+  ],
+  "problem": {
+   "view": "trace",
+   "title": "The old price survives a refresh",
+   "prompt": "The shop changed ₹90 to ₹80. On a normal visit 120 seconds later, the browser checks again but the CDN still answers ₹90. Get the new price to this shopper.",
+   "caption": "Look up the product again",
+   "labels": [
+    "Browser",
+    "Shared CDN",
+    "Price shown"
+   ],
+   "before": [
+    "Stale",
+    "Fresh for 480 s",
+    "₹90"
+   ],
+   "actions": [
+    {
+     "label": "Wait for the browser copy to expire",
+     "values": [
+      "Already stale",
+      "Fresh for 480 s",
+      "₹90"
+     ],
+     "feedback": "The browser already asked for a newer copy. The shared cache answered without going back to the shop."
+    },
+    {
+     "label": "Publish a new tag at the origin",
+     "values": [
+      "Checks again",
+      "Still fresh",
+      "₹90"
+     ],
+     "feedback": "A new version tag helps when the request reaches the origin. The CDN can still answer from its fresh copy."
+    },
+    {
+     "label": "Purge this product from the CDN",
+     "values": [
+      "Checks again",
+      "Fetches new copy",
+      "₹80"
+     ],
+     "feedback": "The next request now reaches the shop. Try the same purge earlier and see whether the browser asks for anything.",
+     "solved": true
+    }
+   ]
+  }
  },
  {
   "id": 236,
@@ -404,9 +454,9 @@
   "title": "Pagination and Filtering in APIs",
   "kind": "lesson",
   "objectives": [
-   "Compare offset and cursor (keyset) pagination",
-   "Design stable sort orders and opaque cursors",
-   "Validate filters and cap page sizes"
+   "Keep the next page steady as new posts arrive",
+   "Tie a position to the right filter and sort",
+   "Find out whether there’s another page with one extra row"
   ],
   "difficulty": 2,
   "durationMinutes": 12,
@@ -417,42 +467,45 @@
    {
     "id": "t236-c1",
     "kind": "text",
-    "title": "Recap: offset versus cursor",
-    "body": "Offset vs Cursor Pagination (71) covers why OFFSET slows down with depth and how a keyset cursor continues after the last row seen, with a unique tiebreaker. This lesson assumes that and covers the contract around a list endpoint: filters, cursor integrity, page-size caps, links and counts.",
+    "title": "You’ve already read these two",
+    "body": "A page number counts rows from the top. A cursor remembers the last row you saw. Add two new posts before page two loads. Which strategy still brings back unread posts?",
     "teaches": [
      "offset"
-    ]
+    ],
+    "demo": "feed"
    },
    {
     "id": "t236-c2",
     "kind": "diagram",
-    "title": "Worked example: a cursor bound to its filters",
-    "body": "A list of orders filtered by status, sorted by creation time.",
+    "title": "Worked example · An order history in pages of 20",
+    "body": "Two orders can share a timestamp. Sort by time, then by the unique order ID. Keep both in the cursor so you know where to resume.",
     "teaches": [
-     "offset"
+     "filters",
+     "cursor"
     ],
     "steps": [
-     "Request: ?status=paid&sort=created_at&limit=500",
-     "Server clamps limit to its documented maximum of 100 and checks sort is on the allowlist",
-     "Next cursor = the last (created_at, id), the sort and a hash of the filters, signed with a server key and base64url-encoded",
-     "Response: 100 rows, has_more: true, and Link: <…?cursor=…>; rel=\"next\"",
-     "A request that reuses the cursor with status=refunded fails the filter-hash check and gets 400"
+     "Validate the requested status and sort. Cap the page size at 100.",
+     "Read the first 21 paid orders for this shop, newest first.",
+     "Return 20. The extra row tells you that another page exists.",
+     "Give the client a token for row 20, its filters and sort.",
+     "If the status changes, ask the client to restart without that token."
     ]
    },
    {
     "id": "t236-c3",
     "kind": "text",
-    "title": "Counts, has_more and going backwards",
-    "body": "An exact total needs every matching row counted, which can cost more than the page itself. Fetching limit + 1 rows tells you whether another page exists (has_more) for free; if a total is shown, label it as an estimate. Backward paging uses a previous cursor with the comparison and sort order reversed, then reverses the page before returning it.",
+    "title": "Does the screen need a total?",
+    "body": "A “Next” button only needs to know whether another row exists. Return has_more and a next link. An exact count can require reading millions of matching entries. If the screen needs an approximate total, label it as an estimate.",
     "teaches": [
-     "offset"
+     "offset",
+     "cursor"
     ]
    },
    {
     "id": "t236-c4",
     "kind": "text",
-    "title": "Filters are input too",
-    "body": "Filters and sort fields arrive as strings. Allowlist which fields can be filtered and sorted, cap the page size on the server, and fold the filter into the cursor or reject a cursor used with different filters, otherwise a page can mix two result sets.",
+    "title": "Which inputs are allowed?",
+    "body": "Offer a short list of filter and sort fields. Validate values, bind them as parameters and keep the page limit on the server. Document whether an oversized request gets a smaller page or an error.",
     "teaches": [
      "filters"
     ]
@@ -460,10 +513,11 @@
    {
     "id": "t236-c5",
     "kind": "text",
-    "title": "Trap: cursors clients can edit",
-    "body": "A cursor that is plain base64 JSON can be decoded and edited: a client can change the stored filter, jump to another tenant’s ids or force an expensive scan. Sign cursors or keep their state on the server, and still apply authorisation to every page, not just the first.",
+    "title": "Trap: a cursor doubles as permission",
+    "body": "A bookmark tells the server where to continue. Check who can see those orders again on the next request. Keep the bookmark’s details on the server or use a token the server can verify.",
     "teaches": [
-     "offset"
+     "cursor",
+     "filters"
     ]
    }
   ],
@@ -472,35 +526,35 @@
     "id": "t236-a1",
     "concept": "offset",
     "type": "multiple_choice",
-    "prompt": "A client reuses a next-page cursor but changes the status filter from paid to refunded. What should the server do?",
+    "prompt": "This API rejects a mismatched cursor. A client sends a paid-orders bookmark with status=refunded. What response helps it recover?",
     "choices": [
      {
       "id": "a",
-      "label": "Reject the cursor with 400"
+      "label": "Return 400 and suggest a fresh search"
      },
      {
       "id": "b",
-      "label": "Apply the new filter from that position"
+      "label": "Apply the new filter below the old row"
      },
      {
       "id": "c",
-      "label": "Ignore the new filter and continue the old list"
+      "label": "Keep sending paid orders in the same order"
      },
      {
       "id": "d",
-      "label": "Restart from the first page silently"
+      "label": "Restart at the top without telling the app"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "A cursor is only valid for the filters and sort it was made for; mixing them returns a list that matches neither."
+    "explanation": "Return 400 and explain that the cursor belongs to a different list. The client can drop it and start at the newest refund without silently skipping any."
    },
    {
     "id": "t236-a2",
     "concept": "cursor",
     "type": "multiple_choice",
-    "prompt": "How can an endpoint tell the client whether another page exists without counting every match?",
+    "prompt": "A screen shows 20 orders and a “Next” button. Which query tells you whether to enable the button without counting the full list?",
     "choices": [
      {
       "id": "a",
@@ -508,11 +562,11 @@
      },
      {
       "id": "b",
-      "label": "Fetch limit + 1 rows and report has_more"
+      "label": "Ask for 21 rows and show up to 20"
      },
      {
       "id": "c",
-      "label": "Return an empty page at the end"
+      "label": "Stop when the page has 20 rows"
      },
      {
       "id": "d",
@@ -522,13 +576,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "One extra row answers “is there more?” at the cost of a single row."
+    "explanation": "Request up to 21 rows and return at most 20. If row 21 exists, make row 20 the bookmark so row 21 starts the next page."
    },
    {
     "id": "t236-a3",
     "concept": "cursor",
     "type": "multiple_choice",
-    "prompt": "Where can an API put the next page’s URL so generic HTTP clients can follow it?",
+    "prompt": "How can a paged HTTP response advertise its next URL without adding a field to the JSON body?",
     "choices": [
      {
       "id": "a",
@@ -550,13 +604,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "RFC 8288 web links with rel=\"next\" are the standard way to point at the next page."
+    "explanation": "Use the Link header with rel=\"next\". The client can follow the URL without interpreting the cursor or constructing its own query."
    },
    {
     "id": "t236-a4",
     "concept": "filters",
     "type": "multiple_choice",
-    "prompt": "A client asks for ?limit=1000000. What should the server do?",
+    "prompt": "The API promises to cap pages at 100 orders. A caller asks for a million. How should it handle that request?",
     "choices": [
      {
       "id": "a",
@@ -572,23 +626,23 @@
      },
      {
       "id": "d",
-      "label": "Clamp to a documented maximum or reject with 400"
+      "label": "Return up to 100 with a next link if needed"
      }
     ],
     "correctChoiceIds": [
      "d"
     ],
-    "explanation": "Page size is input: enforce a maximum so one request cannot exhaust memory or the database."
+    "explanation": "A cap bounds the work per request. Tell clients how to get the next page so they can finish their export without forcing the server to buffer the whole list."
    },
    {
     "id": "t236-a5",
     "concept": "cursor",
     "type": "drag_order",
-    "prompt": "Order the server’s work for a cursor page request.",
+    "prompt": "Trace a non-final page from a valid cursor to the next bookmark.",
     "items": [
      {
       "id": "s4",
-      "label": "Encode the last row’s keys as the next cursor"
+      "label": "Return the page and a token for its last visible row"
      },
      {
       "id": "s2",
@@ -600,7 +654,7 @@
      },
      {
       "id": "s3",
-      "label": "Query rows after the cursor keys, ordered, with the limit"
+      "label": "Fetch the next page plus one row in the chosen order"
      }
     ],
     "correctOrder": [
@@ -609,7 +663,7 @@
      "s3",
      "s4"
     ],
-    "explanation": "Validate input, seek past the cursor, then hand back where this page ended.",
+    "explanation": "Read rows in the promised order. Build the cursor from the final row actually delivered so the extra row is still available on the next page.",
     "alternativeOrders": [
      [
       "s2",
@@ -623,7 +677,7 @@
     "id": "t236-a6",
     "concept": "offset",
     "type": "estimation",
-    "prompt": "An endpoint returns 50 items per page and fetches limit + 1 rows to set has_more. A client reads 7 full pages, then a final page of 12 items. How many rows does the database return across the 8 requests?",
+    "prompt": "Seven pages show 50 orders each. The last page shows 12. If the database fetches one extra row whenever available, how many rows reach the API?",
     "unit": "rows",
     "target": 369,
     "tolerance": 0,
@@ -636,49 +690,49 @@
      "The last page returns all 12 remaining rows"
     ],
     "formula": "7 × (50 + 1) + 12",
-    "workedAnswer": "7 × 51 = 357, plus 12 = 369 rows",
-    "explanation": "Sanity check: the extra row adds only 7 rows over 8 requests, far cheaper than counting the full result each time."
+    "workedAnswer": "Seven lots of 51 give 357. Add 12 for a total of 369 rows.",
+    "explanation": "Sanity check. The shopper sees 362 orders. The database returns another seven rows because it looks one ahead on each full page."
    },
    {
     "id": "t236-a7",
     "concept": "filters",
     "type": "tradeoff",
-    "prompt": "A public API lists a merchant’s orders for an export tool and for a scrolling screen.",
+    "prompt": "Pick a paging strategy for a merchant scrolling years of orders as new sales arrive.",
     "constraints": [
-     "Orders are inserted continuously",
-     "Users scroll far back in history",
-     "Jumping to an exact page number is not needed"
+     "New sales arrive at the top",
+     "Created times and IDs stay fixed and have a matching index",
+     "The screen needs “Next” but no numbered jumps"
     ],
     "approaches": [
      {
       "id": "p2",
-      "label": "Offset pages with page numbers",
-      "description": "Simple to build"
+      "label": "Offset with page numbers",
+      "description": "Skip a fixed number of orders from the top"
      },
      {
       "id": "p1",
       "label": "Keyset cursor on (created_at, id)",
-      "description": "Opaque next cursor"
+      "description": "Return a bookmark for the last visible order"
      },
      {
       "id": "p3",
-      "label": "Return the full list once and let clients slice it",
-      "description": "One request"
+      "label": "Return the entire order list",
+      "description": "Page through the result on the device"
      }
     ],
     "correctApproachId": "p1",
     "rationaleOptions": [
      {
       "id": "r3",
-      "label": "Page numbers are needed for scrolling"
+      "label": "Numbered jumps are essential here"
      },
      {
       "id": "r1",
-      "label": "Cost stays flat however far back the user goes"
+      "label": "The index can seek past the last visible key"
      },
      {
       "id": "r2",
-      "label": "Inserts do not shift or duplicate later pages"
+      "label": "Newer sales do not shift the bookmark"
      }
     ],
     "correctRationaleIds": [
@@ -689,26 +743,26 @@
      "r3"
     ],
     "rationaleConflicts": {
-     "r3": "The constraints say exact page jumps are not needed, which is the main reason to keep offsets."
+     "r3": "The merchant asks to continue scrolling. An exact jump to page 37 is outside this requirement."
     },
-    "explanation": "Use cursors when data changes and lists are deep; keep offsets for small, stable lists that need page numbers."
+    "explanation": "With a matching index and a stable pair of keys, the next lookup starts after the last order seen. An insertion at the top leaves that boundary in place. An exact export at a single moment needs a snapshot too."
    }
   ],
   "flashcards": [
    {
     "id": "t236-f1",
-    "front": "Offset pagination cost?",
-    "back": "Grows with the offset: skipped rows are still computed."
+    "front": "Why does an offset get slower deeper in a list?",
+    "back": "The database still has to produce the rows it skips."
    },
    {
     "id": "t236-f2",
-    "front": "What goes in a cursor?",
-    "back": "The last row’s sort keys, including a unique tiebreaker, encoded opaquely."
+    "front": "What keeps two orders with the same time in a stable order?",
+    "back": "Add a unique ID to the sort and carry it in the cursor alongside the time."
    },
    {
     "id": "t236-f3",
-    "front": "Page size from the client?",
-    "back": "Clamp to a documented maximum."
+    "front": "Who limits the number of rows per request?",
+    "back": "The server enforces a documented maximum, even for a custom client."
    }
   ],
   "sources": [
@@ -732,93 +786,93 @@
     "filters"
    ],
    "mechanism": {
-    "title": "How offset and keyset pagination execute",
+    "title": "Build the second page from the first",
     "steps": [
-     "Offset pagination translates page p into OFFSET (p − 1) × size LIMIT size. It is easy to build and allows jumping to any page number, but the database must walk past the skipped rows, so latency grows with depth, and inserts or deletes before the current page shift later pages.",
-     "Keyset (cursor) pagination sorts by a unique, stable key and asks for rows after the last key seen: WHERE (created_at, id) > (:t, :id) ORDER BY created_at, id LIMIT 20. Engines without row-value comparison (or that do not use the index for it) need the expanded form: created_at > :t OR (created_at = :t AND id > :id). With a matching index the database seeks directly to the start.",
-     "The server returns the cursor as an opaque token, often the keys encoded and optionally signed, so clients cannot depend on its format and the server can change it later. Links to the next page can go in the body or in a Link header with rel=next, as defined by RFC 8288.",
-     "Filters and sort options become part of the query. Allowlist fields, validate types and ranges, and bind values as parameters. A cursor should only be valid with the filters and sort it was created for; embed them or a hash of them in the cursor and reject mismatches.",
-     "Total counts are expensive on large tables because they need a scan or a maintained counter. Many APIs return has_more instead, or an approximate count labelled as such.",
-     "Cursor pagination gives up jumping to page 37, and going backwards needs a second cursor direction. For admin tables with a few thousand rows, offsets are often the simpler right choice."
+     "Suppose a shop sells three items during the minute a merchant studies the first page. The rows that used to occupy positions 18 to 20 now sit at 21 to 23. An offset of 20 brings those same orders back, because it counts positions in today’s list.",
+     "Choose an order that cannot tie. For the newest sales first, sort by created_at descending, then id descending. If page one ends at 10 am on order 90, look for orders before 10 am or orders at 10 am with IDs below 90. Index the matching filter and sort keys so the database can seek to that boundary.",
+     "Give the client a link containing an opaque cursor. It can follow the link without decoding anything. A server-side record can hold the shop, filters, sort direction and last visible key. If you carry those values in the token itself, verify its integrity when it comes back.",
+     "Apply the current caller’s access rules to each page. Compare the requested filters with the cursor and reject mismatches. A shop assistant might have lost access since the first request. A valid position cannot give that access back.",
+     "For a “Previous” button, reverse the comparison and sort from the first visible row. Read one page of newer rows and reverse them again for display. Now the screen still reads newest first. Keep separate links for the two directions.",
+     "A cursor tracks position while the data changes. If an old sale becomes a refund, it can still enter or leave the filtered set. For an export that must balance to a fixed report, capture a consistent snapshot and page over that result."
     ]
    },
    "useWhen": [
-    "Cursors for feeds, logs, exports and any list that is deep or changes while being read.",
-    "Offsets for small, mostly static lists where users need page numbers."
+    "Use a cursor for a long activity feed with new entries at the top.",
+    "Keep page numbers for a small, stable catalogue that people browse by position."
    ],
    "avoidWhen": [
-    "Avoid unbounded page sizes taken straight from the client.",
-    "Avoid sorting by a non-unique column without a tiebreaker."
+    "Avoid a timestamp alone when two events can occur in the same clock tick.",
+    "Skip an exact count if the interface needs only a “Next” button."
    ],
    "tradeoffs": {
     "columns": [
-     "Approach",
-     "Deep-page cost",
-     "Stable while data changes",
-     "Jump to page N"
+     "Method",
+     "Work deep in the list",
+     "When rows change",
+     "Jump to a number"
     ],
     "rows": [
      [
-      "Offset + limit",
-      "Grows with the offset",
-      "No: inserts shift pages",
+      "Offset",
+      "Grows with position",
+      "Insertions move pages",
       "Yes"
      ],
      [
-      "Keyset cursor",
-      "Flat with a matching index",
-      "Yes, continues after the last key",
-      "No"
+      "Indexed keyset",
+      "Seek plus a page",
+      "Stable boundary for fixed keys",
+      "Needs a bookmark"
      ],
      [
-      "Snapshot then page",
-      "Cost paid at snapshot time",
-      "Yes, for the snapshot",
-      "Yes, within the snapshot"
+      "Numbered snapshot",
+      "Build the snapshot first",
+      "Frozen result",
+      "Yes"
      ]
     ]
    },
    "numbers": {
-    "title": "The cost of an exact total (illustrative)",
+    "title": "What does “2 million results” cost?",
     "assumptions": [
-     "A filtered list with 2,000,000 matching rows",
-     "An index scan reads about 500,000 entries a second",
-     "Pages of 50 rows"
+     "Two million matching entries in an index.",
+     "A scan can read about 500,000 entries per second.",
+     "A page holds 50 orders. Ignore other request costs."
     ],
     "steps": [
-     "An exact count reads all 2,000,000 matching entries: about 4 s per request.",
-     "A page with limit + 1 reads 51 rows: a few milliseconds.",
-     "So the count costs on the order of a thousand times more than the page.",
-     "has_more, or a cached estimate labelled as such, keeps every page fast."
+     "Counting the full result takes 2,000,000 ÷ 500,000 = 4 seconds of scanning.",
+     "Reading 51 adjacent matching entries after a seek answers whether a next page exists.",
+     "That’s about 39,000 times fewer entries to visit for this question alone.",
+     "Real response times include index lookups, network travel and row data. Measure them separately."
     ],
-    "result": "Exact totals on large filtered lists can cost more than the data; prefer has_more or labelled estimates."
+    "result": "Count when a report needs the number. A scrolling screen can usually spend those four seconds elsewhere."
    },
    "india": {
-    "title": "What the PostgreSQL manual says about OFFSET",
+    "title": "Why a fast first page can hide a slow last one",
     "label": "Official documentation",
-    "body": "The PostgreSQL documentation on LIMIT and OFFSET notes that the rows skipped by an OFFSET clause still have to be computed inside the server, so a large OFFSET might be inefficient. It also warns that without ORDER BY the order of rows is unpredictable, so different pages may not be consistent with each other. Both points are the reason to use a unique, indexed sort key and continue after it."
+    "body": "The PostgreSQL manual notes that offset rows still require work inside the server. An engineer can check this on an order list by comparing the same 20-row query near the beginning and near the end. The manual also recommends a predictable order. Without a unique sort, two queries can disagree about which tied order should appear first."
    },
    "pitfalls": [
     {
-     "trap": "“We page with OFFSET; it worked in testing.”",
-     "say": "“Test data is shallow; I’d use a keyset cursor for deep or changing lists.”"
+     "trap": "“We tested page one. It was quick.”",
+     "say": "“Try page 5,000 with a sale arriving between requests. Measure time and repeats.”"
     },
     {
-     "trap": "“The cursor is just the timestamp.”",
-     "say": "“I’d add the id as a tiebreaker so pages do not skip or repeat rows.”"
+     "trap": "“Use the creation time as a cursor.”",
+     "say": "“If two orders tie, I’ll include their unique IDs in the order and the bookmark.”"
     }
    ],
    "takeaways": [
-    "Cap page size and allowlist filter and sort fields.",
-    "Bind cursors to their filters and sort; sign them or keep them opaque.",
-    "Use Link rel=\"next\" and has_more instead of costly exact counts.",
-    "Keyset cursors need a unique, stable sort and a matching index."
+    "Cap the page size on the server.",
+    "Keep filters and sort with the cursor. Recheck access.",
+    "Read one extra row to decide whether to show “Next”.",
+    "Use a stable, unique order and an index that matches it."
    ]
   },
   "interactive": {
    "kind": "slider",
-   "title": "Scroll deeper",
-   "prompt": "A feed uses OFFSET pagination with 20 rows per page. Slide to the page the user has reached and watch the rows the database produces.",
+   "title": "How far does the database walk?",
+   "prompt": "Go to page 5,000. Each page has 20 posts. How many rows must an offset query pass over before it can show them?",
    "model": "offset-scan",
    "params": {
     "pageSize": 20
@@ -831,26 +885,81 @@
     "initial": 50,
     "unit": "page"
    },
-   "takeaway": "Offset work grows with each page: page 5,000 produces 100,000 rows to return 20. A keyset cursor reads about 20 rows at any depth, because the index seeks straight to the last key seen."
+   "takeaway": "The offset query produces 100,000 rows to deliver 20. With a matching index and no extra filtering, a keyset lookup can seek to the last post and read the next 20."
   },
   "seeAlso": [
    {
     "topicId": 71,
-    "why": "The offset-versus-cursor basics this lesson builds on"
+    "why": "Watch a new post change the second page"
    },
    {
     "topicId": 234,
-    "why": "Filters and sort fields are untrusted input"
+    "why": "Handle a user-selected sort column safely"
    },
    {
     "topicId": 538,
-    "why": "Batch jobs walk big tables with the same keyset idea"
+    "why": "Resume a batch job at its last completed record"
    },
    {
     "topicId": 539,
-    "why": "Activity-log exports page through years of records by time and id"
+    "why": "Continue a long export without exposing another account’s data"
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "The missing refunds",
+   "prompt": "A shop switches from paid orders to refunds. The first refund has ID 97, but the app resumes below order 90. Recover the full refund list.",
+   "caption": "Orders · newest first",
+   "labels": [
+    "Filter",
+    "Page starts",
+    "Refund 97"
+   ],
+   "before": [
+    "Refunded",
+    "Below 90",
+    "Missing"
+   ],
+   "actions": [
+    {
+     "label": "Start a new refund search",
+     "values": [
+      "Refunded",
+      "Newest refund",
+      "Visible"
+     ],
+     "feedback": "Changing the filter changes the list. Drop the old position and ask for the first page of refunds.",
+     "solved": true
+    },
+    {
+     "label": "Reuse the paid cursor",
+     "values": [
+      "Refunded",
+      "Below 90",
+      "Missing"
+     ],
+     "feedback": "That position belonged to the paid list. Reading older orders skips refund 97 even if the new query matches it."
+    },
+    {
+     "label": "Increase the page size",
+     "values": [
+      "Refunded",
+      "Below 90",
+      "Missing"
+     ],
+     "feedback": "The page reaches further back in time. Nothing can bring in a newer row while you start below 90."
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Inspect the next request",
+    "details": [
+     "status=refunded",
+     "status=refunded & cursor=paid90",
+     "status=refunded & cursor=paid90 & limit=100"
+    ]
+   }
+  }
  },
  {
   "id": 237,
@@ -860,9 +969,9 @@
   "title": "Sending and Receiving Webhooks",
   "kind": "lesson",
   "objectives": [
-   "Sign and verify webhook payloads with an HMAC and a timestamp",
-   "Design retries with backoff and receivers that tolerate duplicates",
-   "Protect the sender from server-side request forgery"
+   "Follow a webhook from a sale to a receipt",
+   "Check a signed delivery before trusting its contents",
+   "Process a duplicate without awarding points twice"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
@@ -874,8 +983,8 @@
    {
     "id": "t237-c1",
     "kind": "text",
-    "title": "An HTTP call in the other direction",
-    "body": "A webhook is your server calling a URL that a customer registered, to tell them an event happened: a payment succeeded, a build finished. The receiver is someone else’s server, which may be slow, down or under attack, so delivery is designed like any unreliable network call.",
+    "title": "Who makes the request?",
+    "body": "A payment service could wait for your shop to ask about sales. A webhook reverses that call. The service sends an HTTP request to the shop when a sale happens. A lost reply can make a single sale arrive twice.",
     "teaches": [
      "delivery"
     ]
@@ -883,8 +992,8 @@
    {
     "id": "t237-c2",
     "kind": "text",
-    "title": "Misconception: HTTPS proves who sent it",
-    "body": "HTTPS protects the connection, but anyone who learns the receiver’s URL can post to it. The sender signs each payload with a shared secret, typically an HMAC over the timestamp and body, and the receiver recomputes the signature before trusting anything.",
+    "title": "Misconception · An HTTPS address proves the sender",
+    "body": "HTTPS protects the connection. To check a delivery, use the provider’s verification library with the original body bytes and signature header. Some providers also sign a timestamp so you can check how recently the delivery was sent.",
     "teaches": [
      "signing"
     ]
@@ -892,35 +1001,36 @@
    {
     "id": "t237-c3",
     "kind": "diagram",
-    "title": "Verifying a signed delivery",
-    "body": "The receiver checks signature, freshness and duplicates before acting.",
+    "title": "Worked example · Accept a signed event",
+    "body": "This provider signs a timestamp and the original body with a shared secret. The same event ID can arrive on more than one attempt.",
     "teaches": [
      "signing",
      "dedupe"
     ],
     "steps": [
-     "Read the raw body bytes and the signature and timestamp headers",
-     "Compute HMAC-SHA256(secret, timestamp + “.” + body)",
-     "Compare with a constant-time comparison; reject on mismatch",
-     "Reject if the timestamp is outside a short window, to stop replays",
-     "Skip the event if its id was already processed, otherwise handle it and reply 2xx"
+     "Keep the original request bytes and the provider’s headers.",
+     "Use its verifier to check the signature and time window.",
+     "Read the verified event ID in the context of this subscription.",
+     "Record a new event and its pending job together. A repeat needs no new job.",
+     "Acknowledge durable acceptance with a 2xx reply. Process the job separately."
     ]
    },
    {
     "id": "t237-c4",
     "kind": "text",
-    "title": "Retries mean duplicates",
-    "body": "The sender retries on timeouts and 5xx responses with growing delays, so the receiver can see the same event more than once, and out of order. Receivers store processed event ids and acknowledge quickly with 2xx, moving slow work to a queue.",
+    "title": "A receipt can go missing",
+    "body": "A sender can retry after a timeout. Deliver the same sale twice and watch the balance. Then change how the receiver counts events and send another sale.",
     "teaches": [
      "delivery",
      "dedupe"
-    ]
+    ],
+    "demo": "deliveries"
    },
    {
     "id": "t237-c5",
     "kind": "text",
-    "title": "Trap: letting customers aim your server anywhere",
-    "body": "The sender calls whatever URL a customer saves. Without checks, a URL like http://169.254.169.254/ or an internal host turns the webhook system into a tool for server-side request forgery. Resolve the host, block private and link-local ranges in IPv4 and IPv6, connect to the address you checked, refuse redirects, and send from an isolated network.",
+    "title": "Trap: a delivery URL reaches a private service",
+    "body": "Keep webhook senders on a network that cannot reach internal services. Allow only approved public HTTPS destinations, check again at delivery time and refuse redirects. These controls help prevent server-side request forgery (SSRF).",
     "teaches": [
      "ssrf"
     ]
@@ -931,135 +1041,135 @@
     "id": "t237-a1",
     "concept": "signing",
     "type": "multiple_choice",
-    "prompt": "What lets a receiver confirm a webhook came from the real sender?",
+    "prompt": "A provider signs deliveries with a secret shared with your shop. Which check establishes that a delivery matches this subscription?",
     "choices": [
      {
       "id": "a",
-      "label": "The request arrived over HTTPS"
+      "label": "Check for a familiar service name in the body"
      },
      {
       "id": "b",
-      "label": "The source IP is in a cloud provider’s range"
+      "label": "Check the provider’s cloud hosting region"
      },
      {
       "id": "c",
-      "label": "An HMAC of the body with a shared secret matches"
+      "label": "Verify the signature over the original body"
      },
      {
       "id": "d",
-      "label": "The JSON body includes the sender’s name"
+      "label": "Confirm the URL starts with HTTPS"
      }
     ],
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Only a holder of the secret can produce a matching HMAC over that exact body."
+    "explanation": "Use the provider’s verifier with the correct subscription secret, headers and unmodified body. A name in the payload or a cloud address cannot establish that relationship."
    },
    {
     "id": "t237-a2",
     "concept": "signing",
     "type": "multiple_choice",
-    "prompt": "Why should the signed content include a timestamp that the receiver checks?",
+    "prompt": "A provider signs the time of each delivery attempt. Why should a receiver check it against a short tolerance window?",
     "choices": [
      {
       "id": "a",
-      "label": "It stops an old captured request being replayed"
+      "label": "To reject attempts outside the allowed time"
      },
      {
       "id": "b",
-      "label": "It lets the receiver sort events by arrival time"
+      "label": "To order the underlying sales by delivery time"
      },
      {
       "id": "c",
-      "label": "It makes the HMAC shorter to transmit"
+      "label": "To reduce the size of each notification"
      },
      {
       "id": "d",
-      "label": "It removes the need for a shared secret"
+      "label": "To replace the subscription’s shared secret"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "A captured request with a valid signature is rejected once its timestamp is outside the window."
+    "explanation": "The time check rejects deliveries that are too old under this policy. A duplicate can still arrive within the allowed window, so keep the event ID too."
    },
    {
     "id": "t237-a3",
     "concept": "dedupe",
     "type": "multiple_choice",
-    "prompt": "A receiver awards loyalty points per payment webhook. Some payments get points twice. What is the most likely fix?",
+    "prompt": "Two workers receive the same sale event at once. What prevents them both awarding points?",
     "choices": [
      {
       "id": "a",
-      "label": "Ask the sender to stop retrying deliveries"
+      "label": "Ask the service to make fewer attempts"
      },
      {
       "id": "b",
-      "label": "Record processed event ids and skip repeats"
+      "label": "Commit the unique event ID with the award"
      },
      {
       "id": "c",
-      "label": "Respond with 500 so the sender slows down"
+      "label": "Reply more slowly to the second delivery"
      },
      {
       "id": "d",
-      "label": "Verify the signature twice per request"
+      "label": "Run the signature check in both workers"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Retries create duplicates by design; idempotent handling keyed on the event id removes the double effect."
+    "explanation": "A unique event record and a balance update in one transaction let only one worker make the award. A separate read followed by a write could race."
    },
    {
     "id": "t237-a4",
     "concept": "ssrf",
     "type": "multiple_choice",
-    "prompt": "An endpoint has failed every delivery for three days. What should the sender do?",
+    "prompt": "A shop registers an HTTPS callback. What should keep the sender from contacting a private service if the destination changes later?",
     "choices": [
      {
       "id": "a",
-      "label": "Keep retrying each event every minute"
+      "label": "Reuse the initial registration check"
      },
      {
       "id": "b",
-      "label": "Drop events silently but keep it enabled"
+      "label": "Require a successful JSON response"
      },
      {
       "id": "c",
-      "label": "Disable it and notify its owner"
+      "label": "Recheck destinations and limit outbound access"
      },
      {
       "id": "d",
-      "label": "Switch it to plain HTTP to save time"
+      "label": "Keep a shorter timeout for the delivery"
      }
     ],
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Endless retries waste capacity; disabling with a notice lets the owner fix it and replay."
+    "explanation": "Validate the destination at delivery as well as registration. Isolate the sender so network policy also blocks private destinations. A successful registration is only an earlier observation."
    },
    {
     "id": "t237-a5",
     "concept": "signing",
     "type": "drag_order",
-    "prompt": "Order a signing-secret rotation that does not break deliveries.",
+    "prompt": "This provider supports two signatures during rotation. Change a subscription secret while the shop keeps receiving events.",
     "items": [
      {
       "id": "s3",
-      "label": "The receiver switches to verifying with the new secret"
+      "label": "Confirm that the receiver now verifies the new one"
      },
      {
       "id": "s1",
-      "label": "Generate a new secret for the subscription"
+      "label": "Create the replacement subscription secret"
      },
      {
       "id": "s4",
-      "label": "Stop signing with the old secret and delete it"
+      "label": "Retire the old secret after confirmation"
      },
      {
       "id": "s2",
-      "label": "Sign each delivery with both secrets, sending two signatures"
+      "label": "Start the overlap period with both signatures"
      }
     ],
     "correctOrder": [
@@ -1068,22 +1178,22 @@
      "s3",
      "s4"
     ],
-    "explanation": "Overlap first, switch the receiver, then retire the old secret."
+    "explanation": "Give the receiver a period when it can verify the new secret while the old one still works. Confirm the change before retiring the old secret."
    },
    {
     "id": "t237-a6",
     "concept": "delivery",
     "type": "estimation",
-    "prompt": "A sender retries a failed webhook after 1 minute, then doubles the wait each time (1, 2, 4 … minutes) for 9 retries. About how many minutes pass from the first failure to the last retry?",
+    "prompt": "A webhook sender makes nine retries. Its first wait is one minute and the delay doubles each time. In minutes, when does the last retry start after the first failure?",
     "unit": "minutes",
     "target": 511,
     "assumptions": [
-     "Waits of 1, 2, 4, 8, 16, 32, 64, 128 and 256 minutes",
-     "Delivery time itself ignored"
+     "Count the nine gaps after the first attempt.",
+     "Ignore delivery time, jitter and any delay cap."
     ],
-    "formula": "2^9 − 1",
-    "workedAnswer": "1 + 2 + 4 + … + 256 = 511 minutes, about 8.5 hours",
-    "explanation": "Design implication: a receiver that is down for a long maintenance window can still miss events, so senders also offer a way to list or replay recent events.",
+    "formula": "2⁹ − 1",
+    "workedAnswer": "1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 256 = 511 minutes.",
+    "explanation": "Design implication. A maintenance window lasting a day exceeds this schedule. Offer a way to list missed events so the shop can catch up afterwards.",
     "tolerance": 0.05,
     "trapAnswers": [
      256,
@@ -1094,18 +1204,18 @@
   "flashcards": [
    {
     "id": "t237-f1",
-    "front": "How is a webhook signed?",
-    "back": "HMAC with a shared secret over the timestamp and raw body."
+    "front": "What bytes should the provider’s verifier receive?",
+    "back": "The original signed bytes, before any parsing or reformatting."
    },
    {
     "id": "t237-f2",
-    "front": "Why include a timestamp?",
-    "back": "So old captured requests cannot be replayed."
+    "front": "Can a fresh, signed delivery be a duplicate?",
+    "back": "Yes. A retry can arrive inside the time window. Check its event ID."
    },
    {
     "id": "t237-f3",
-    "front": "Why do receivers dedupe?",
-    "back": "Retries deliver the same event more than once."
+    "front": "How can a shop award points once for event E1?",
+    "back": "Record E1 and the award in one transaction under a unique event key."
    }
   ],
   "sources": [
@@ -1116,6 +1226,14 @@
    {
     "title": "OWASP: Server-Side Request Forgery Prevention Cheat Sheet",
     "url": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+   },
+   {
+    "title": "GitHub · Validating webhook deliveries",
+    "url": "https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries"
+   },
+   {
+    "title": "GitHub · Webhook delivery practices",
+    "url": "https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks"
    }
   ],
   "deep": {
@@ -1126,131 +1244,176 @@
     "ssrf"
    ],
    "mechanism": {
-    "title": "How a dependable webhook pipeline works end to end",
+    "title": "Make a receipt mean something",
     "steps": [
-     "When an event happens, the sender records it durably in the same transaction as the change, so an event is not lost if the process crashes before delivery. A separate dispatcher reads pending deliveries.",
-     "For each subscription the dispatcher builds the payload, adds an event id and timestamp, and signs timestamp and body with HMAC using that subscription’s secret. The signature goes in a header; the secret itself is not sent.",
-     "The dispatcher sends with a short timeout. A 2xx marks the delivery done. Timeouts, connection errors, 429 and 5xx are retried with exponential backoff and jitter up to a limit; whether other 4xx responses are retried is a design choice: many senders treat them as permanent, while others retry every non-2xx because a receiver’s 4xx is often a temporary misconfiguration. After the limit the delivery is marked failed, and repeated failures can disable the endpoint and notify its owner.",
-     "The receiver verifies over the raw bytes: re-serialising parsed JSON can change whitespace or key order and break the signature. It compares in constant time, checks the timestamp window, and deduplicates on the event id.",
-     "Because retries and parallel dispatch can reorder events, payloads carry enough to resolve order, such as a version or updated_at, or receivers fetch the current state from the sender’s API instead of trusting the payload’s snapshot.",
-     "On the sender side, customer-supplied URLs are validated at registration and at delivery time: resolve the name, reject private, loopback and link-local addresses (including IPv6 and IPv4-mapped forms), connect to the address that was validated so a second DNS answer cannot change it (DNS rebinding), do not follow redirects or re-check every hop, and send from a network segment with no route to internal services."
+     "At the payment service, save the sale and a pending event together. If the process stops before it sends a notification, another worker can find that durable record. Give the sale event a stable ID that stays the same across delivery attempts.",
+     "At dispatch, check the subscription and its approved destination. Use the provider’s signing scheme. An HMAC is a tag made with a shared secret and the agreed message bytes. The receiver can check the tag without the sender putting the secret into the request.",
+     "Keep the original body intact at the shop. A verifier may require a timestamp and a signature header as well as the bytes. Check the document for this exact provider. Schemes differ in which values they sign and what freshness window they expect.",
+     "Once verified, save the event in a durable inbox with a unique key scoped to the subscription. Commit the pending work before replying. If the response disappears, a second worker can find the saved event and acknowledge it again without scheduling another award.",
+     "The job can also run twice if a worker stops just after writing the points. Commit the points and the processed ID together. For an effect in another service, pass a stable operation key if supported. Do not assume that a single inbox entry means a worker can run only once.",
+     "Limit retries and spread them out. Track failed endpoints and notify their owners. Even two distinct events can arrive out of order. For an order status screen, compare versions or read the current order again instead of overwriting a refund with an older payment notification."
     ]
    },
    "useWhen": [
-    "Notifying other systems of events they would otherwise poll for.",
-    "Integrations where the receiver can expose an HTTPS endpoint."
+    "Push new sales promptly to a shop that can accept HTTPS deliveries.",
+    "Offer a listing endpoint when a receiver must catch up after an outage."
    ],
    "avoidWhen": [
-    "Avoid trusting a webhook body without verifying its signature.",
-    "Avoid doing slow work before replying; the sender will time out and retry."
+    "Avoid slow fulfilment work before acknowledging a stored event.",
+    "Keep delivery workers away from private network destinations."
    ],
    "tradeoffs": {
     "columns": [
      "Approach",
-     "Latency",
-     "Receiver effort",
-     "Failure handling"
+     "Time to learn of a sale",
+     "Receiver needs",
+     "After an outage"
     ],
     "rows": [
      [
-      "Webhooks (push)",
-      "Seconds after the event",
-      "Public endpoint, verification, dedupe",
-      "Sender retries with backoff"
+      "Webhook",
+      "Usually soon after the sale",
+      "An endpoint and durable inbox",
+      "Check delivery retries"
      ],
      [
-      "Polling an events API",
-      "Up to the polling interval",
-      "Store a cursor and poll",
-      "Receiver resumes from its cursor"
+      "Periodic lookup",
+      "Up to a polling interval",
+      "A saved position",
+      "Continue the listing"
      ],
      [
-      "Push plus events API for catch-up",
-      "Seconds, with a recovery path",
-      "Public endpoint plus a stored cursor",
-      "Missed pushes are recovered by listing events"
+      "Both",
+      "Prompt when available",
+      "An inbox and position",
+      "List the missing events"
      ]
     ]
    },
    "numbers": {
-    "title": "How long a retry schedule keeps trying",
+    "title": "When does the last retry arrive?",
     "assumptions": [
-     "First retry after 1 minute, doubling each time",
-     "9 retries",
-     "Jitter ignored for the calculation"
+     "There are nine retries. The first wait is one minute.",
+     "Each interval doubles. Ignore random delays and delivery time."
     ],
     "steps": [
-     "Waits: 1, 2, 4, 8, 16, 32, 64, 128, 256 minutes.",
-     "Sum of a doubling series: 2^9 − 1 = 511 minutes.",
-     "511 ÷ 60 ≈ 8.5 hours of retrying.",
-     "Capping each wait at 60 minutes instead: 1 + 2 + 4 + 8 + 16 + 32 + 60 + 60 + 60 = 243 minutes, about 4 hours, with more frequent tries later on."
+     "Without a cap, the waits are 1, 2, 4, 8, 16, 32, 64, 128 and 256 minutes.",
+     "They add to 511 minutes, about eight and a half hours.",
+     "A 60-minute cap changes the last three intervals to one hour each.",
+     "Now the total is 1 + 2 + 4 + 8 + 16 + 32 + 60 + 60 + 60 = 243 minutes."
     ],
-    "result": "The schedule sets how long an outage a receiver can survive without losing events; outages longer than that need a replay or list-events path."
+    "result": "Capping the wait brings the last attempt forward. To cover a longer outage, keep a separate recovery path."
    },
    "india": {
-    "title": "A replayed and forged webhook",
+    "title": "The points that appeared twice",
     "label": "Illustrative scenario",
-    "body": "Illustrative: a shop marks orders paid when a payment webhook arrives, but only checks that the JSON says status succeeded. Anyone who finds the endpoint can post a fake body and receive goods. Adding an HMAC check stops forgery, but an attacker who captures one real request can still replay it later, so the shop also signs the timestamp, rejects requests older than a few minutes, and records event ids so a genuine retry does not mark the order twice."
+    "body": "The shop commits 20 points and sends a receipt just as its network drops. The sender retries. Both attempts pass verification because both are genuine. Support sees the same event ID on two awards. The team adds one unique event record to the award transaction and tests two simultaneous deliveries before enabling the change."
    },
    "pitfalls": [
     {
-     "trap": "“Our endpoint URL is secret, so we skip verification.”",
-     "say": "“URLs leak through logs and screenshots; I’d verify an HMAC and a timestamp on each request.”"
+     "trap": "“The signature passed, so this must be new.”",
+     "say": "“A genuine delivery can be a retry. I’ll look for the event ID.”"
     },
     {
-     "trap": "“Each event arrives once and in order.”",
-     "say": "“Retries cause duplicates and reordering, so I’d dedupe by event id and check versions.”"
+     "trap": "“Reply before saving so the sender won’t time out.”",
+     "say": "“Save the event first, then acknowledge. A worker can handle the slower steps.”"
     }
    ],
    "takeaways": [
-    "Sign timestamp and raw body with HMAC; verify in constant time.",
-    "Retries with backoff mean duplicates; dedupe on event id.",
-    "Reply 2xx fast and queue the work.",
-    "Customer URLs are an SSRF risk: block internal addresses."
+    "Verify the original message with the provider’s library.",
+    "Commit acceptance before replying.",
+    "Deduplicate the effect as well as the delivery.",
+    "Limit where the sender can connect."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Why did verification fail?",
-   "prompt": "A receiver parses the JSON body, re-serialises it, then computes the HMAC over that string. Genuine webhooks often fail verification. Why?",
+   "title": "A valid delivery fails the check",
+   "prompt": "Your handler reads the JSON, prints it again and passes that new text to the provider’s verifier. Why might a genuine event fail?",
    "choices": [
     {
      "id": "a",
-     "label": "Re-serialising changes bytes such as spacing or key order",
-     "feedback": "Right: HMAC is over exact bytes, so any change to whitespace or key order produces a different signature."
+     "label": "Printing it can change the signed bytes",
+     "feedback": "Spacing and key order can change even when the parsed values agree."
     },
     {
      "id": "b",
-     "label": "The shared secret expires after each request",
-     "feedback": "Secrets are rotated deliberately, not per request; a wrong secret would fail on each request, not some."
+     "label": "A delivery uses up the shared secret",
+     "feedback": "The subscription secret remains valid until it is rotated or revoked."
     },
     {
      "id": "c",
-     "label": "HMAC-SHA256 gives a different result on each run",
-     "feedback": "HMAC is deterministic: the same key and bytes give the same tag."
+     "label": "Identical inputs give different checks each time",
+     "feedback": "A verifier can repeat the same check on the same key and signed bytes."
     }
    ],
    "correctId": "a",
-   "reveal": "Verify over the raw body bytes as received, before any parsing. Parsing and printing JSON can change formatting, number representation and key order, and the HMAC is sensitive to each byte."
+   "reveal": "Keep the original body intact until verification succeeds. Parsing and printing again can change the bytes even when the resulting objects look identical."
   },
   "seeAlso": [
    {
     "topicId": 224,
-    "why": "Idempotent handling makes duplicate deliveries harmless"
+    "why": "Recognise the same operation after a timeout"
    },
    {
     "topicId": 230,
-    "why": "The retry and backoff rules webhook senders follow"
+    "why": "Spread repeat attempts across a recovery window"
    },
    {
     "topicId": 302,
-    "why": "The HMAC and constant-time comparison behind webhook signatures"
+    "why": "Verify the sender with a shared secret"
    },
    {
     "topicId": 308,
-    "why": "Server-side request forgery, which customer-supplied URLs invite"
+    "why": "Put a boundary around outbound requests"
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "One sale earns points twice",
+   "prompt": "The shop saved a sale, but the confirmation went missing. The sender delivered event E1 again. Keep one 20-point award and still accept a new event.",
+   "caption": "Loyalty history",
+   "labels": [
+    "First E1",
+    "Second E1",
+    "Balance"
+   ],
+   "before": [
+    "+20",
+    "+20",
+    "40 points"
+   ],
+   "actions": [
+    {
+     "label": "Check the signature again",
+     "values": [
+      "Valid · +20",
+      "Valid · +20",
+      "40 points"
+     ],
+     "feedback": "Both deliveries are genuine. A signature can confirm who sent the event without telling you whether you already counted it."
+    },
+    {
+     "label": "Save E1 with the award",
+     "values": [
+      "Recorded · +20",
+      "Seen · +0",
+      "20 points"
+     ],
+     "feedback": "A single transaction records the event ID and awards the points. A second delivery can get its receipt without changing the balance.",
+     "solved": true
+    },
+    {
+     "label": "Ignore later sales from this shop",
+     "values": [
+      "Recorded · +20",
+      "Blocked",
+      "New sales blocked"
+     ],
+     "feedback": "That hides this duplicate but would also lose a legitimate new sale. The event ID identifies the work more precisely than the shop."
+    }
+   ]
+  }
  },
  {
   "id": 238,
@@ -1260,9 +1423,9 @@
   "title": "Transactions in Code and the Dual-Write Problem",
   "kind": "lesson",
   "objectives": [
-   "Keep a transaction’s scope to one database and short",
-   "Explain why writing to a database and a broker separately loses or invents events",
-   "Apply the transactional outbox and idempotent consumers"
+   "Find the gap between a database write and a message",
+   "Stop a relay at three different points",
+   "Make a receiver record the event and its effect together"
   ],
   "difficulty": 3,
   "durationMinutes": 13,
@@ -1273,42 +1436,44 @@
    {
     "id": "t238-c1",
     "kind": "text",
-    "title": "One transaction, one resource",
-    "body": "A database transaction makes several changes to that database all happen or none happen. It does not cover a message broker, an email service or another database. Code that updates a row and then publishes an event is doing two separate writes, and either can fail alone.",
+    "title": "Two writes can disagree",
+    "body": "The shop saves an order and sends an event to the warehouse. A local database transaction covers the order and its lines. A separate message broker has its own record of success. What happens if only one side finishes?",
     "teaches": [
-     "transaction-scope"
+     "transaction-scope",
+     "dual-write"
     ]
    },
    {
     "id": "t238-c2",
     "kind": "text",
-    "title": "Recap: dual writes and the outbox",
-    "body": "Commit-then-publish can lose events and publish-then-commit can invent them; the outbox (Outbox Pattern & CDC, 44) writes the event in the same transaction and relays it later, at least once. Keep remote calls out of open transactions too (Transactions in Practice, 266). What remains is the consumer side and side effects that are not messages.",
+    "title": "Stop the relay",
+    "body": "An outbox is a table of messages to send, stored alongside the order. A relay reads it and publishes the messages. Try stopping it before delivery, then after. Which setting fixes a missing shipment? Which fixes a duplicate?",
     "teaches": [
-     "transaction-scope"
-    ]
+     "outbox",
+     "dual-write"
+    ],
+    "demo": "relay"
    },
    {
     "id": "t238-c3",
     "kind": "diagram",
-    "title": "Worked example: the consumer’s inbox table",
-    "body": "Make “have I handled this event?” and the effect commit together.",
+    "title": "Worked example · One packing job for E7",
+    "body": "The warehouse needs its own record of handled events. Call this table the inbox. A unique key lets the database decide which worker got there first.",
     "teaches": [
-     "transaction-scope"
+     "idempotent-consumer"
     ],
     "steps": [
-     "Begin a transaction in the consumer’s own database",
-     "Insert the event id into processed_events, which has a unique key on it",
-     "If the insert conflicts, the event was handled: commit and acknowledge",
-     "Otherwise apply the state change",
-     "Commit: the id and the effect are stored together or not at all"
+     "Begin a transaction in the warehouse database.",
+     "Try to insert E7 into the inbox, ignoring a duplicate key.",
+     "If E7 is new, create the packing job in this transaction.",
+     "Commit the transaction, then acknowledge delivery. A repeat skips the job."
     ]
    },
    {
     "id": "t238-c4",
     "kind": "text",
-    "title": "Side effects outside any database",
-    "body": "Emails and payment calls cannot join a transaction. Record the intent as a row with the change, then let a worker perform it with an idempotency key derived from the event id. Payment providers that support idempotency keys return the original result for a repeated key; for email, record the send against the event id before acknowledging.",
+    "title": "When the effect is an email",
+    "body": "A local row cannot tell you whether the provider accepted a message just before a timeout. Save the intent to send it. Ask the provider to recognise the same operation ID, or reconcile the outcome before retrying.",
     "teaches": [
      "transaction-scope"
     ]
@@ -1316,19 +1481,20 @@
    {
     "id": "t238-c5",
     "kind": "text",
-    "title": "Trap: polling the outbox by id",
-    "body": "A relay that polls WHERE id > last_seen can skip rows for good. Ids are assigned when a row is inserted, but transactions commit in a different order: if id 101 commits after id 102 has been read, the watermark has already moved past it. Read the change log (CDC), track a sent flag per row, or re-scan a recent window.",
+    "title": "Trap: the higher ID commits first",
+    "body": "Order 101 starts first, but 102 commits first. A relay that remembers only “I’ve reached 102” can miss 101 when it appears later. Find rows still marked unsent or read the database’s committed change stream.",
     "teaches": [
-     "transaction-scope"
+     "outbox"
     ]
    },
    {
     "id": "t238-c6",
     "kind": "text",
-    "title": "Ordering and cleanup",
-    "body": "Events for one entity should be applied in order: carry a per-entity sequence number and route all events for an entity through one partition or queue key. Sent outbox rows are only needed briefly; delete or archive them on a schedule so the table and its index stay small.",
+    "title": "What should happen first?",
+    "body": "A cancellation should follow the order it cancels. Give each order a sequence and check for gaps before applying a later event. Keep unsent rows available until delivery succeeds. Archive older sent rows on a retention schedule.",
     "teaches": [
-     "transaction-scope"
+     "outbox",
+     "idempotent-consumer"
     ]
    }
   ],
@@ -1337,7 +1503,7 @@
     "id": "t238-a1",
     "concept": "dual-write",
     "type": "multiple_choice",
-    "prompt": "A consumer records handled event ids in a separate cache and updates its database separately. It crashes after the database commit, before recording the id. What happens on redelivery?",
+    "prompt": "A shop adds 20 points, then crashes before saving the event ID in a separate cache. What can happen on redelivery?",
     "choices": [
      {
       "id": "a",
@@ -1345,7 +1511,7 @@
      },
      {
       "id": "b",
-      "label": "The effect is applied a second time"
+      "label": "The worker adds another 20 points"
      },
      {
       "id": "c",
@@ -1359,17 +1525,17 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Dedupe and effect must commit together, or a crash between them causes a repeat."
+    "explanation": "The saved balance changed but the separate cache missed the update. Without another guard the worker awards the points again. Commit the ID with the balance change."
    },
    {
     "id": "t238-a2",
     "concept": "outbox",
     "type": "multiple_choice",
-    "prompt": "Why does the outbox row need to be written in the same transaction as the business change?",
+    "prompt": "Why save an order and its pending event in the same database transaction?",
     "choices": [
      {
       "id": "a",
-      "label": "So the event exists if and only if the change commits"
+      "label": "Both records survive or both roll back"
      },
      {
       "id": "b",
@@ -1387,73 +1553,73 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Atomic commit ties the event’s existence to the change’s existence."
+    "explanation": "A rollback removes both rows. A commit leaves a durable instruction to publish, even if the service stops before contacting the message broker."
    },
    {
     "id": "t238-a3",
-    "concept": "idempotent-consumer",
+    "concept": "outbox",
     "type": "multiple_choice",
-    "prompt": "A relay polls WHERE id > last_seen. Transaction A gets id 101 but commits after transaction B, which has id 102. What can go wrong?",
+    "prompt": "A relay reads visible IDs above its saved position. It reaches 102 before transaction 101 commits. What can happen next?",
     "choices": [
      {
       "id": "a",
-      "label": "Row 101 is skipped for good"
+      "label": "The relay misses 101 on subsequent polls"
      },
      {
       "id": "b",
-      "label": "Row 102 is published twice"
+      "label": "The relay must publish 102 a second time"
      },
      {
       "id": "c",
-      "label": "Both rows wait for a restart"
+      "label": "Both records remain locked until restart"
      },
      {
       "id": "d",
-      "label": "The relay locks the whole table"
+      "label": "The database moves 101 above 102"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "B committed first, so the watermark moved to 102 while row 101 was still invisible; once A commits, the poll never looks back. A relay that reads in commit order or re-checks just-missed ids closes the gap."
+    "explanation": "When 101 finally appears, a search for IDs above 102 excludes it. Look for unsent work or follow a reliable stream of committed changes."
    },
    {
     "id": "t238-a4",
     "concept": "transaction-scope",
     "type": "multiple_choice",
-    "prompt": "A worker sends a confirmation email for each OrderPlaced event and may see the same event twice. What makes the email go out once?",
+    "prompt": "An email provider supports duplicate suppression by message ID. Which choice protects a send that succeeds just before a crash?",
     "choices": [
      {
       "id": "a",
-      "label": "Record the send in a table keyed by event id"
+      "label": "Reuse the event ID for that email on retry"
      },
      {
       "id": "b",
-      "label": "Send only when the broker queue is idle"
+      "label": "Send only while the broker queue is idle"
      },
      {
       "id": "c",
-      "label": "Add a random delay before each send"
+      "label": "Choose a new message ID after each timeout"
      },
      {
       "id": "d",
-      "label": "Turn on the broker’s exactly-once mode"
+      "label": "Record success before calling the provider"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "An idempotency record keyed by the event id turns a repeat into a no-op."
+    "explanation": "Use the same stable key throughout the provider’s deduplication period. A database row in your own service cannot by itself close the gap between the send and the saved acknowledgement."
    },
    {
     "id": "t238-a5",
-    "concept": "outbox",
+    "concept": "idempotent-consumer",
     "type": "drag_order",
-    "prompt": "Order what a consumer does with one event so a redelivery changes nothing.",
+    "prompt": "Trace a first delivery through a consumer that uses an inbox to prevent repeated effects.",
     "items": [
      {
       "id": "s3",
-      "label": "Insert the event id into the inbox table (unique key)"
+      "label": "Try to claim the new event ID under a unique key"
      },
      {
       "id": "s5",
@@ -1465,7 +1631,7 @@
      },
      {
       "id": "s4",
-      "label": "Apply the change to its own tables"
+      "label": "Create the job only if the claim succeeded"
      },
      {
       "id": "s2",
@@ -1479,22 +1645,22 @@
      "s4",
      "s5"
     ],
-    "explanation": "The inbox insert and the change commit together; acknowledging only after commit means a crash leads to redelivery, and the unique key turns that redelivery into a no-op."
+    "explanation": "A unique insert determines whether this event is new. Commit the inbox record with the job before acknowledging. A retry after the commit can safely skip the effect."
    },
    {
     "id": "t238-a6",
     "concept": "dual-write",
     "type": "estimation",
-    "prompt": "A service places 10,000 orders a day with commit-then-publish. In 0.1% of orders the publish fails after the commit and is not retried. About how many OrderPlaced events are lost per day?",
+    "prompt": "A store commits 10,000 orders a day. In 0.1% of cases, publishing fails after the commit and no one retries. How many events go missing per day on average?",
     "unit": "events",
     "target": 10,
     "assumptions": [
      "10,000 orders per day",
      "0.1% publish failures after commit (illustrative)"
     ],
-    "formula": "10,000 × 0.001",
-    "workedAnswer": "10,000 × 0.001 = 10 lost events per day",
-    "explanation": "Design implication: ten silent gaps a day means ten customers with no confirmation email or warehouse pick; an outbox turns them into retries instead of losses.",
+    "formula": "daily orders × fraction missing",
+    "workedAnswer": "0.1% is one in 1,000. Ten groups of 1,000 orders lose about ten events.",
+    "explanation": "Design implication. Even a small failure rate can leave hundreds of orders waiting each month. A pending row gives the team something to retry and monitor.",
     "tolerance": 0,
     "trapAnswers": [
      100,
@@ -1505,18 +1671,18 @@
   "flashcards": [
    {
     "id": "t238-f1",
-    "front": "What is the dual-write problem?",
-    "back": "Writing to two systems separately; a failure between them leaves them inconsistent."
+    "front": "Why can two successful systems disagree?",
+    "back": "The first write can finish and the process can stop before the second."
    },
    {
     "id": "t238-f2",
-    "front": "Transactional outbox?",
-    "back": "Store the event in the same DB transaction, then relay it."
+    "front": "What does an outbox preserve?",
+    "back": "A durable instruction to publish an event, saved with the original change."
    },
    {
     "id": "t238-f3",
-    "front": "Outbox delivery guarantee?",
-    "back": "At least once; consumers dedupe by event id."
+    "front": "Why does the warehouse also need an inbox?",
+    "back": "The relay can deliver twice. The inbox and the packing job commit together so a repeat changes nothing."
    }
   ],
   "sources": [
@@ -1537,137 +1703,191 @@
     "idempotent-consumer"
    ],
    "mechanism": {
-    "title": "Why dual writes break and how the outbox fixes them",
+    "title": "Follow E7 across the two databases",
     "steps": [
-     "A transaction is atomic only inside one resource manager. The database makes the order row and its order lines commit together; it knows nothing about a message broker. Any sequence of two independent writes has a window where one has happened and the other has not.",
-     "Commit then publish can lose events (crash after commit). Publish then commit can invent events (commit fails after publish). Retrying the publish on error helps with transient failures but not with a crash, because the intent to publish lived only in memory.",
-     "A relay moves outbox rows to the broker. It can poll for unsent rows in order, or read the database’s change log (change data capture). It publishes, then marks the row sent or advances its position; a crash between those two steps causes a re-publish rather than a loss.",
-     "Polling relays must not rely on a monotonically advancing id: ids are assigned at insert time, transactions commit in another order, so a row can become visible behind the watermark. Change data capture reads the commit log in commit order; pollers can track a sent flag or re-scan a recent window instead.",
-     "Consumers therefore receive each event at least once. They store handled event ids, ideally in the same transaction as their own state change, so the effect is applied once. Events carry ids and, where order matters, a per-entity sequence number.",
-     "The same reasoning applies to other side effects: sending email, calling a payment provider, updating a search index. Record the intent durably with the change, then perform the effect with retries and idempotency keys."
+     "The order database can commit several changes together. That includes order 123, its lines and a pending warehouse event named E7. An ordinary publish to an independent broker sits outside this transaction. Placing the network call inside a transaction block does not bring it under the same commit.",
+     "Test both sequences. Save the order first, then stop the process. The warehouse has no event. Publish first and force the order to roll back. Now the warehouse has a packing request for an order that doesn’t exist. Moving the network call changes which failure is possible.",
+     "Replace the second write with a durable instruction. A relay finds committed outbox rows, sends their contents to the broker and records success after acknowledgement. It can resume after a restart because pending events still live in the database.",
+     "Poll by delivery state if ordinary IDs can commit out of order. A worker can claim a batch briefly, then release the database transaction before doing network work. Recover abandoned claims after a timeout. Another approach follows a committed change log, often called change data capture.",
+     "There is still a gap between publishing and recording success. When the relay repeats E7, the warehouse should receive the same event ID. Its own local transaction inserts that ID and creates a packing job only when the ID is new. A failure halfway through rolls back both writes.",
+     "Distinguish creating the packing job from printing a real label. The printer belongs to another system. A label service that accepts a stable operation ID can recognise a repeat. Otherwise the team needs a way to check whether a label already exists before requesting a replacement."
     ]
    },
    "useWhen": [
-    "A state change must reliably produce an event or side effect in another system.",
-    "The broker or service cannot join a distributed transaction."
+    "Save a pending event when another service depends on a local change.",
+    "Keep an inbox when a repeated event could create a second job."
    ],
    "avoidWhen": [
-    "Avoid commit-then-publish for events other systems depend on.",
-    "Avoid holding database transactions open across remote calls."
+    "Avoid publishing a result before the change it describes is committed.",
+    "Do not keep a row locked while you wait on a broker or email provider."
    ],
    "tradeoffs": {
     "columns": [
      "Approach",
-     "Lost events",
-     "Phantom events",
-     "Cost"
+     "If the process stops",
+     "If the order rolls back",
+     "What it needs"
     ],
     "rows": [
      [
-      "Commit, then publish",
-      "Possible on crash",
-      "No",
-      "Simplest"
+      "Save then send",
+      "Notification can go missing",
+      "Nothing sent yet",
+      "Recovery scan or durable intent"
      ],
      [
-      "Publish, then commit",
-      "No",
-      "Possible if the commit fails",
-      "Simple"
+      "Send then save",
+      "Orphan notification possible",
+      "Notification can survive",
+      "Reconciliation"
      ],
      [
-      "Two-phase commit",
-      "No",
-      "No",
-      "Needs support in each resource; blocking coordinator"
+      "Coordinated commit",
+      "Recovery may block",
+      "Both participants roll back",
+      "Compatible participants and coordinator"
      ],
      [
-      "Transactional outbox",
-      "No",
-      "No",
-      "Outbox table, relay, idempotent consumers"
+      "Outbox",
+      "Relay resumes or repeats",
+      "Pending event rolls back",
+      "Relay and duplicate handling"
      ]
     ]
    },
    "numbers": {
-    "title": "How small failure rates add up",
+    "title": "Count one month of missing events",
     "assumptions": [
-     "10,000 orders per day",
-     "0.1% of publishes fail after the commit and are not retried (illustrative)",
-     "30 days per month"
+     "10,000 orders a day for 30 days.",
+     "0.1% of notifications fail after commit. The original approach has no recovery path."
     ],
     "steps": [
-     "Lost per day: 10,000 × 0.001 = 10.",
-     "Lost per month: 10 × 30 = 300 orders with no downstream event.",
-     "With an outbox, failed publishes are retried by the relay, so losses go to zero and duplicates appear instead.",
-     "If 0.1% of publishes are duplicated, consumers see about 10 repeats a day, which idempotent handling absorbs."
+     "10,000 × 0.001 = 10 missing events a day on average.",
+     "Over 30 days, expect about 300 orders with no warehouse event.",
+     "With a durable outbox, those failures leave pending rows. Their age tells you how long customers have been waiting.",
+     "If 0.1% of orders instead lead to duplicate deliveries, expect about ten repeat checks per day."
     ],
-    "result": "The outbox converts silent losses into visible, harmless duplicates, which is why it is paired with idempotent consumers."
+    "result": "The outbox makes failed delivery visible. Someone still needs to watch the backlog and fix a stalled relay."
    },
    "india": {
-    "title": "How cloud providers document the dual-write problem",
-    "label": "Official documentation",
-    "body": "AWS Prescriptive Guidance describes the transactional outbox pattern as a fix for the dual-write problem that occurs when one operation writes to a database and sends a message: if one write fails, the two systems disagree. It stores the event in an outbox table in the same transaction and relays it separately. Microsoft’s architecture guide describes the same pattern and notes that consumers must handle duplicates because messages can be delivered more than once."
+    "title": "When one write outlives another",
+    "label": "Official guidance",
+    "body": "AWS describes an order service that needs to change local state and publish a message. Its transactional outbox guidance links those writes by storing the event locally first. It also calls out duplicate delivery and ordering. A team adopting this pattern needs a policy for consumers as well as a way to move events to the broker."
    },
    "pitfalls": [
     {
-     "trap": "“We publish inside the transaction, so it is atomic.”",
-     "say": "“The broker is outside the transaction; I’d write an outbox row and relay it.”"
+     "trap": "“We called the broker inside the transaction.”",
+     "say": "“If that database transaction rolls back, what tells the broker to undo the message?”"
     },
     {
-     "trap": "“The outbox gives exactly-once delivery.”",
-     "say": "“It gives at-least-once delivery; consumers dedupe by event id so the effect happens once.”"
+     "trap": "“A saved event can only arrive once.”",
+     "say": "“The relay can lose the broker’s reply. I’ll keep the event ID stable and check it at the warehouse.”"
     }
    ],
    "takeaways": [
-    "A transaction covers one database, not the broker.",
-    "Two independent writes can end half done.",
-    "Outbox: event row in the same transaction, relayed later.",
-    "At-least-once delivery plus idempotent consumers."
+    "Save the pending event with the original change.",
+    "Keep network calls outside local transactions.",
+    "Expect redelivery after a lost receipt.",
+    "Record the ID and the receiver’s local effect together."
    ]
   },
   "interactive": {
    "kind": "tradeoff",
-   "title": "Pick the order of writes",
-   "prompt": "An order service must update its database and notify the warehouse through a broker. Which design keeps both in agreement through crashes?",
+   "title": "A crash before the warehouse hears",
+   "prompt": "An order and its shipping event must survive a restart together. Which design leaves recoverable work when the broker is offline?",
    "choices": [
     {
      "id": "a",
-     "label": "Commit the order, then publish to the broker",
-     "feedback": "A crash after the commit loses the event, so the warehouse does not ship."
+     "label": "Save the order, then call the broker",
+     "feedback": "A crash between the steps leaves a real order with no saved instruction to notify the warehouse."
     },
     {
      "id": "b",
-     "label": "Publish to the broker, then commit the order",
-     "feedback": "If the commit fails, the warehouse ships an order that does not exist."
+     "label": "Publish first, then save the order",
+     "feedback": "If the save fails, the warehouse could act on a purchase that doesn’t exist."
     },
     {
      "id": "c",
-     "label": "Commit the order and an outbox row together; relay later",
-     "feedback": "Right: the event exists if and only if the order does, and the relay retries until published."
+     "label": "Commit the order with a pending event",
+     "feedback": "Both local rows survive together. A relay can retry the pending event once the broker recovers."
     }
    ],
    "correctId": "c",
-   "reveal": "Any two independent writes have a failure window. The outbox moves the second write into the same transaction as the first, and the relay’s retries plus idempotent consumers deal with the duplicates that remain."
+   "reveal": "A local transaction can preserve the intent to publish. The relay may deliver more than once, so the receiving warehouse still needs a way to recognise repeats."
   },
   "seeAlso": [
    {
     "topicId": 44,
-    "why": "The outbox pattern and change data capture this lesson builds on"
+    "why": "See what the relay reads after a restart"
    },
    {
     "topicId": 227,
-    "why": "The background workers that relay and consume events"
+    "why": "Choose how long a worker can claim a job"
    },
    {
     "topicId": 266,
-    "why": "Why remote calls stay out of open transactions"
+    "why": "Keep a slow call outside a transaction"
    },
    {
     "topicId": 537,
-    "why": "Cross-service deletion events leave through an outbox like any other event"
+    "why": "Track deletion requests as they cross services"
    }
-  ]
+  ],
+  "problem": {
+   "view": "trace",
+   "title": "The warehouse packs twice",
+   "prompt": "The relay delivered event E7, then stopped before recording success. The warehouse gets E7 again. Let it accept retries without creating two packing jobs.",
+   "caption": "Order 123 · second delivery",
+   "labels": [
+    "Seen ID",
+    "Warehouse",
+    "Packing jobs"
+   ],
+   "before": [
+    "Not recorded",
+    "Runs again",
+    "2"
+   ],
+   "actions": [
+    {
+     "label": "Save E7 and the job together",
+     "values": [
+      "E7 stored",
+      "Skips repeat",
+      "1"
+     ],
+     "feedback": "A unique event record and the job commit together. A second delivery finds the saved ID and can acknowledge it.",
+     "solved": true
+    },
+    {
+     "label": "Remember E7 in process memory",
+     "values": [
+      "Lost on restart",
+      "Runs again",
+      "2"
+     ],
+     "feedback": "The next delivery might reach a different process. It has no dependable record of what the first one did."
+    },
+    {
+     "label": "Mark E7 before creating the job",
+     "values": [
+      "E7 stored",
+      "Crash after mark",
+      "0"
+     ],
+     "feedback": "A crash between those writes leaves a marker for work that never happened. The next attempt skips the missing job."
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Test the crash window",
+    "details": [
+     "One database transaction",
+     "Local set of event IDs",
+     "Two independent commits"
+    ]
+   }
+  }
  },
  {
   "id": 239,
@@ -1677,9 +1897,9 @@
   "title": "Timeouts and Deadline Propagation",
   "kind": "lesson",
   "objectives": [
-   "Set a time limit on each remote call",
-   "Propagate a request deadline so downstream work stops when nobody is waiting",
-   "Size per-call timeouts from the remaining budget"
+   "Tell a quiet connection from a slow request",
+   "Carry one deadline across several services",
+   "Decide when to skip optional work"
   ],
   "difficulty": 3,
   "durationMinutes": 12,
@@ -1691,8 +1911,8 @@
    {
     "id": "t239-c1",
     "kind": "text",
-    "title": "Each remote call needs a limit",
-    "body": "A call with no timeout can wait as long as the connection stays open. While it waits it holds a thread, a connection and memory. Under a slow dependency, those pile up until the service itself stops answering, which spreads the outage upstream.",
+    "title": "Who is still waiting?",
+    "body": "A slow request keeps a connection, memory or a place in a worker pool busy. If the caller stops waiting after a second, a result delivered five seconds later may help nobody. Put a total time limit on the call.",
     "teaches": [
      "timeouts"
     ]
@@ -1700,8 +1920,8 @@
    {
     "id": "t239-c2",
     "kind": "text",
-    "title": "Worked example: the remaining budget",
-    "body": "A client gives the request 2,000 ms. Service A spends 300 ms, so it passes a deadline of 1,700 ms left to B. B spends 500 ms before calling C, so C gets 1,200 ms. If C sees its budget is already too small for its work, it fails fast instead of starting.",
+    "title": "Worked example · Pass the time left",
+    "body": "A search starts with 2,000 ms. The gateway spends 300 ms, so the catalogue gets 1,700 ms. It spends 500 ms before asking for stock. How long can that last call run? At most 1,200 ms, and less if the response still needs work.",
     "teaches": [
      "deadline"
     ]
@@ -1709,24 +1929,24 @@
    {
     "id": "t239-c3",
     "kind": "diagram",
-    "title": "Passing the deadline down the chain",
-    "body": "Each hop learns how long is left, not a fresh fixed timeout.",
+    "title": "Share a deadline",
+    "body": "The deadline is when the answer stops being useful. A timeout limits how long one operation can run.",
     "teaches": [
      "deadline"
     ],
     "steps": [
-     "The edge sets a deadline: now + 2,000 ms",
-     "Each service sends the remaining time (or the absolute deadline) in a request header",
-     "Each call uses min(its own timeout, time remaining)",
-     "Work stops once the deadline passes; queued requests already past it are dropped",
-     "The caller gets one clear timeout error instead of late results"
+     "Set the deadline when the request arrives.",
+     "Subtract time spent locally, including any queue wait.",
+     "Keep time for the response. Cap the next call by its own limit and the budget left.",
+     "Pass the reduced budget onwards. Stop optional work that cannot finish in time.",
+     "Signal cancellation when the caller gives up."
     ]
    },
    {
     "id": "t239-c4",
     "kind": "text",
-    "title": "Connect, read and total timeouts",
-    "body": "A connect timeout bounds how long establishing a connection may take; a read timeout bounds the gap between bytes; neither bounds the whole call, because a server can trickle one byte at a time. Set an overall per-call limit as well, derived from the request deadline.",
+    "title": "The connection is alive. The request is stuck.",
+    "body": "A connect timeout limits setup. An idle read timeout limits the silence between reads. A response can send one byte just before each idle timer expires. Use a total timeout to bound the whole exchange.",
     "teaches": [
      "timeouts"
     ]
@@ -1734,8 +1954,8 @@
    {
     "id": "t239-c5",
     "kind": "text",
-    "title": "Trap: nested timeouts that do not fit",
-    "body": "If a front service times out at 1 s but calls a service that retries three times with 1 s timeouts each, the inner work runs long after the caller gave up. Inner timeouts and retries must fit inside the outer budget, or the extra work only adds load.",
+    "title": "Trap: a retry gets a fresh second",
+    "body": "A search used 800 ms of its one-second deadline. Waiting 250 ms before trying again already takes it past the limit. Count the wait and the next attempt together before deciding to retry.",
     "teaches": [
      "deadline",
      "timeouts"
@@ -1747,91 +1967,91 @@
     "id": "t239-a1",
     "concept": "timeouts",
     "type": "multiple_choice",
-    "prompt": "A dependency starts answering in 30 s instead of 50 ms, and the caller has no timeout. What usually fails first?",
+    "prompt": "A lookup that took 50 ms now takes 30 seconds. Requests keep arriving at the old rate. What is most likely to run short on the caller?",
     "choices": [
      {
       "id": "a",
-      "label": "The dependency’s disk fills up"
+      "label": "Space on the dependency’s disk"
      },
      {
       "id": "b",
-      "label": "The caller runs out of threads or connections"
+      "label": "Free connections or worker slots"
      },
      {
       "id": "c",
-      "label": "The network drops the slow packets"
+      "label": "Available domain names"
      },
      {
       "id": "d",
-      "label": "The load balancer restarts the dependency"
+      "label": "Space in the browser’s history"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Waiting requests hold resources; without a limit they accumulate until the caller is exhausted."
+    "explanation": "The caller needs resources for each unfinished request. With no timeout, a growing number of waiting requests can fill a connection or worker pool."
    },
    {
     "id": "t239-a2",
     "concept": "deadline",
     "type": "multiple_choice",
-    "prompt": "Why pass the remaining deadline downstream instead of giving each service its own fixed timeout?",
+    "prompt": "The gateway has used most of the search budget. Why tell the catalogue how much remains?",
     "choices": [
      {
       "id": "a",
-      "label": "Fixed timeouts are rejected by HTTP servers"
+      "label": "To compress the search result"
      },
      {
       "id": "b",
-      "label": "It makes each call send fewer bytes"
+      "label": "To make later queries run faster"
      },
      {
       "id": "c",
-      "label": "It lets servers skip authentication checks"
+      "label": "To restore the original time limit"
      },
      {
       "id": "d",
-      "label": "Downstream work can stop once the caller gave up"
+      "label": "To avoid starting work that can’t finish"
      }
     ],
     "correctChoiceIds": [
      "d"
     ],
-    "explanation": "Work done after the original caller timed out is wasted load."
+    "explanation": "A service that knows the caller’s deadline can skip work or cancel a lookup when the result would arrive too late. A new fixed timer loses that context."
    },
    {
     "id": "t239-a3",
     "concept": "timeouts",
     "type": "multiple_choice",
-    "prompt": "A server sends one byte every 9 s and the client has a 10 s read timeout. What bounds the total call time?",
+    "prompt": "A response sends one byte every nine seconds. The idle read limit is ten seconds. What can still end this slow transfer on time?",
     "choices": [
      {
       "id": "a",
-      "label": "The read timeout, as no gap exceeds it"
+      "label": "The idle timer after each byte"
      },
      {
       "id": "b",
-      "label": "Only an overall per-call time limit"
+      "label": "A total limit for the request"
      },
      {
       "id": "c",
-      "label": "The connect timeout of 2 s"
+      "label": "A two-second connection limit"
      },
      {
       "id": "d",
-      "label": "The server’s keep-alive setting"
+      "label": "Reusing a persistent connection"
      }
     ],
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Read timeouts reset with each byte; only a total limit caps the whole call."
+    "explanation": "Each byte resets this idle timer. A total timeout measures elapsed time across the entire operation, including periods when data is arriving."
    },
    {
     "id": "t239-a4",
     "concept": "deadline",
     "type": "multiple_choice",
-    "prompt": "A request waits 3 s in a queue; its deadline was 2 s. What should the worker do when it dequeues it?",
+    "prompt": "A live search suggestion has spent three seconds in a queue. Its user stopped waiting after two. What should the worker do?",
     "choices": [
      {
       "id": "a",
@@ -1843,7 +2063,7 @@
      },
      {
       "id": "c",
-      "label": "Drop it, since nobody is waiting for the answer"
+      "label": "Discard the expired suggestion request"
      },
      {
       "id": "d",
@@ -1853,29 +2073,29 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Checking the deadline before starting avoids spending capacity on answers nobody will read."
+    "explanation": "A late suggestion has no use. Discard it before it consumes more capacity. A durable job such as a paid order needs a separate completion policy."
    },
    {
     "id": "t239-a5",
     "concept": "deadline",
     "type": "drag_order",
-    "prompt": "Order how a mid-chain service handles a call to the next service.",
+    "prompt": "Set up a catalogue call using the time left on an incoming search request.",
     "items": [
      {
       "id": "s3",
-      "label": "Set the call timeout to the smaller of its default and the time left"
+      "label": "Cap that allowance at the catalogue’s local limit"
      },
      {
       "id": "s1",
-      "label": "Read the incoming deadline"
+      "label": "Read the search deadline"
      },
      {
       "id": "s4",
-      "label": "Send the call with the deadline header"
+      "label": "Send the call with the reduced allowance"
      },
      {
       "id": "s2",
-      "label": "Subtract the time already spent here"
+      "label": "Work out the time left after local processing"
      }
     ],
     "correctOrder": [
@@ -1884,22 +2104,22 @@
      "s3",
      "s4"
     ],
-    "explanation": "Know the budget, account for local work, cap the call, pass the deadline on."
+    "explanation": "Subtract elapsed time first. The catalogue receives a limit that fits the caller’s deadline and its own local policy."
    },
    {
     "id": "t239-a6",
     "concept": "deadline",
     "type": "estimation",
-    "prompt": "A client sets a 2,000 ms deadline. Service A uses 300 ms, then calls B; B uses 500 ms, then calls C. How many milliseconds does C have left?",
+    "prompt": "A search has 2,000 ms in total. The gateway uses 300 ms and the catalogue uses 500 ms. What is left in milliseconds for a stock check?",
     "unit": "ms",
     "target": 1200,
     "assumptions": [
-     "Network time is counted in each service’s time",
-     "The deadline is passed down"
+     "Elapsed times already include travel between services.",
+     "Ignore the time to render the result."
     ],
-    "formula": "2,000 − 300 − 500",
-    "workedAnswer": "2,000 − 300 − 500 = 1,200 ms",
-    "explanation": "Sanity check: if C normally needs 1,500 ms, failing at once is better than starting work that cannot finish in time.",
+    "formula": "total budget − elapsed time",
+    "workedAnswer": "The first two stages use 800 ms, leaving 2,000 − 800 = 1,200 ms.",
+    "explanation": "Sanity check. An optional stock check that needs at least 1,500 ms cannot finish before this deadline. The catalogue could show the product without live availability.",
     "tolerance": 0,
     "trapAnswers": [
      2000,
@@ -1910,18 +2130,18 @@
   "flashcards": [
    {
     "id": "t239-f1",
-    "front": "Why a timeout on each call?",
-    "back": "A slow dependency otherwise holds threads and connections until the caller fails."
+    "front": "What does a total timeout protect?",
+    "back": "It limits how long a slow call can occupy local resources."
    },
    {
     "id": "t239-f2",
-    "front": "Deadline propagation?",
-    "back": "Pass the remaining time downstream so work stops when the caller gives up."
+    "front": "What does a downstream service inherit?",
+    "back": "The time still available on the original request, capped by any shorter local limit."
    },
    {
     "id": "t239-f3",
-    "front": "Read timeout vs total timeout?",
-    "back": "A read timeout resets per byte; only a total limit caps the whole call."
+    "front": "Can data keep arriving while a total timeout expires?",
+    "back": "Yes. New bytes reset an idle timer but do not restart a total timeout."
    }
   ],
   "sources": [
@@ -1940,89 +2160,89 @@
     "deadline"
    ],
    "mechanism": {
-    "title": "How timeouts and deadlines contain slow failures",
+    "title": "Follow the last 300 ms of a search",
     "steps": [
-     "Each in-flight request holds resources for its whole duration. By Little’s law, busy resources = arrival rate × time in system, so when a dependency slows from 50 ms to 5 s, the same traffic needs 100 times the threads and connections. A timeout caps the time term.",
-     "A per-call timeout is chosen from the dependency’s observed latency, for example a little above its p99, so normal slow requests succeed but stuck ones are cut off. Too tight causes false failures and retries; too loose gives no protection.",
-     "A deadline is a property of the whole request: the time after which the result is useless. The edge sets it and each hop forwards it, as gRPC does with its deadline and as HTTP services can with a header carrying the remaining milliseconds. Absolute times need reasonably synchronised clocks; remaining-time values avoid that by being recomputed at each hop.",
-     "Each hop uses the smaller of its own timeout and the time left. Before expensive work, it checks whether enough budget remains and fails fast if not. Requests that waited in a queue past their deadline are dropped instead of processed.",
-     "Retries must fit in the budget too. A retry is attempted only if the remaining time can cover another attempt, and ideally only one layer retries, so attempts do not multiply.",
-     "When a deadline expires, the caller should cancel the in-flight downstream calls so they free their resources, and return a clear error such as 504 or a deadline-exceeded status."
+     "Start the clock at the edge of the service. Pick a deadline based on how long the result is useful. Reserve a little time at the end to format and send the response. This makes the budget smaller than the full wait the user is willing to accept.",
+     "Measure the normal latency distribution of the next dependency. A very tight timeout cuts off ordinary slow requests. A generous one can hold a connection long after the result is useful. Set a local cap and shorten it when the incoming budget is tighter.",
+     "Send the deadline or time remaining to the next service. An absolute timestamp assumes the machines’ clocks agree closely enough. With a relative duration, subtract elapsed time before forwarding it and account for network travel. Keep enforcing the parent’s own timer.",
+     "Recheck when a worker takes a job from a queue. With 300 ms left, an optional offer lookup that normally needs 200 ms might be worth starting. With 50 ms left, skip it and show the rest of the page. That choice preserves capacity for the next request too.",
+     "Treat retry delays as spent time. If the next attempt needs at least 150 ms and the server asks for a 200 ms pause, a remaining budget of 300 ms cannot cover both. Repeating the call would consume resources without a usable answer.",
+     "When a user leaves, signal cancellation to work that only serves this request. A downstream handler still needs to check for cancellation and release its resources. Stopping a wait does not undo a write that has already committed. Track durable work separately from a live screen."
     ]
    },
    "useWhen": [
-    "Services that call other services, databases or third-party APIs.",
-    "Request chains where the user stops waiting after a known time."
+    "Carry a deadline across a search that calls several services.",
+    "Check the remaining time before expensive, optional work."
    ],
    "avoidWhen": [
-    "Avoid calls with no timeout, including database queries.",
-    "Avoid inner timeouts and retries that add up to more than the outer budget."
+    "Keep an accepted order’s fulfilment independent of the shopper’s open connection.",
+    "Avoid resetting the full deadline after a queue wait or retry."
    ],
    "tradeoffs": {
     "columns": [
-     "Setting",
-     "If too short",
-     "If too long"
+     "Limit",
+     "Too short",
+     "Too long"
     ],
     "rows": [
      [
-      "Per-call timeout",
-      "Healthy slow calls fail and are retried",
-      "Stuck calls hold resources and pile up"
+      "Call timeout",
+      "Ordinary slow replies fail",
+      "Stuck calls occupy capacity"
      ],
      [
       "Request deadline",
-      "Users see errors for work that would have finished",
-      "Downstream keeps working after the user left"
+      "Useful results get cut off",
+      "The user leaves before the answer"
      ],
      [
-      "Retries within the deadline",
-      "Too few to ride out a blip",
-      "Retries amplify load on a struggling service"
+      "Retry budget",
+      "No room for a brief delay",
+      "Repeated calls add more load"
      ]
     ]
    },
    "numbers": {
-    "title": "Why a missing timeout exhausts a pool",
+    "title": "How many lookups are waiting?",
     "assumptions": [
-     "200 requests per second reach a handler",
-     "Normal dependency latency 50 ms",
-     "During an incident the dependency takes 30 s"
+     "200 requests arrive per second at a steady rate.",
+     "A healthy lookup takes 50 ms. During an incident it takes 30 s.",
+     "Each request needs one slot. Assume enough slots to estimate demand and no retries."
     ],
     "steps": [
-     "Normal: 200 × 0.05 = 10 requests waiting on the dependency at a time.",
-     "Incident, no timeout: 200 × 30 = 6,000 requests waiting at a time.",
-     "With a 500 ms timeout: 200 × 0.5 = 100 at most, and each fails fast.",
-     "A pool of a few hundred threads survives the 500 ms case and is exhausted in the no-timeout case."
+     "At 50 ms the average is 200 × 0.05 = 10 occupied slots.",
+     "At 30 s demand grows to 200 × 30 = 6,000 slots.",
+     "With a 500 ms timeout that frees the slot promptly, the average during this incident is 200 × 0.5 = 100 slots.",
+     "Compare that with a pool of 300 slots. It cannot meet the unbounded demand."
     ],
-    "result": "The timeout does not fix the dependency, but it caps how much of the caller the dependency can tie up."
+    "result": "A timeout can contain the local damage even while the dependency is still slow. Bursts can push demand above this average."
    },
    "india": {
-    "title": "What the Google SRE book recommends",
+    "title": "The work behind a cancelled call",
     "label": "Official documentation",
-    "body": "The Google SRE book’s chapter on addressing cascading failures recommends setting deadlines on requests and propagating them, so that servers deep in the stack stop working on requests whose callers have already given up. It also recommends checking the remaining deadline before each stage of work, and it describes how unlimited retries multiply load. The gRPC deadlines guide describes the same practice of propagating deadlines between services."
+    "body": "The gRPC deadline guide explains how a server can pass an incoming time limit to another call. It also distinguishes ending a request from stopping the work it started. A handler running a long search can check for cancellation between batches and release its database connection when the result is no longer needed."
    },
    "pitfalls": [
     {
-     "trap": "“The library default timeout is fine.”",
-     "say": "“Defaults are often very long or absent; I’d set connect, read and total limits from measured latency.”"
+     "trap": "“The library has a read timeout.”",
+     "say": "“Does that bound the whole response or just the gap between reads?”"
     },
     {
-     "trap": "“Each service has a 5 s timeout, so we are covered.”",
-     "say": "“I’d propagate one request deadline so inner calls do not outlive the caller.”"
+     "trap": "“The downstream service has its own one-second timer.”",
+     "say": "“How much of that second is left by the time the request reaches it?”"
     }
    ],
    "takeaways": [
-    "Each remote call needs a total time limit.",
-    "Propagate the remaining deadline; use min(own timeout, time left).",
-    "Check the budget before work; drop expired queued requests.",
-    "Retries and inner timeouts must fit inside the outer deadline."
+    "Set a total timeout as well as connection and idle limits.",
+    "Pass the budget left after local work.",
+    "Skip expired lookups and signal cancellation.",
+    "Count retry waits against the same deadline."
    ]
   },
   "interactive": {
    "kind": "slider",
-   "title": "Fit the chain into the deadline",
-   "prompt": "A handler makes 3 calls one after another and the user’s deadline is 1,000 ms. Slide the timeout each call is given and see the worst case.",
+   "title": "Fit three calls into one second",
+   "prompt": "A handler tries three lookups in sequence even if one times out. Find the largest equal limit on the slider that keeps the total within 1,000 ms. Ignore other work.",
    "model": "deadline-chain",
    "params": {
     "calls": 3,
@@ -2036,18 +2256,104 @@
     "initial": 500,
     "unit": "ms"
    },
-   "takeaway": "Fixed per-call timeouts add up: three 500 ms limits allow 1,500 ms, past a 1,000 ms deadline. About 300 ms each fits, or better, give each call whatever time is left so the total cannot exceed the budget."
+   "takeaway": "Three limits of 300 ms leave 100 ms to spare. At 350 ms each they allow 1,050 ms. Forwarding the remaining budget lets a later call use time an earlier one saved."
   },
   "seeAlso": [
    {
     "topicId": 53,
-    "why": "Timeouts, retries and circuit breakers across a system"
+    "why": "Keep a slow dependency from exhausting its callers"
    },
    {
     "topicId": 230,
-    "why": "Retries that must fit inside the deadline"
+    "why": "Fit a retry and its delay inside the remaining time"
    }
-  ]
+  ],
+  "problem": {
+   "view": "trace",
+   "title": "The offer arrives after the page closes",
+   "prompt": "The screen waits 1,000 ms. Product details used 700 ms. Offers need 200 ms and the page needs 50 ms to render. Give offers the largest safe window.",
+   "caption": "Optional offer lookup",
+   "labels": [
+    "Time left",
+    "Offer limit",
+    "Render time left"
+   ],
+   "before": [
+    "300 ms",
+    "500 ms",
+    "None reserved"
+   ],
+   "actions": [
+    {
+     "label": "Start a new 500 ms timer",
+     "values": [
+      "300 ms",
+      "500 ms",
+      "200 ms short"
+     ],
+     "feedback": "The offers service could still be working when the shopper has already left. A fresh timer forgets the first 700 ms."
+    },
+    {
+     "label": "Reserve 50 ms and pass the rest",
+     "values": [
+      "300 ms",
+      "250 ms",
+      "50 ms"
+     ],
+     "feedback": "The 200 ms lookup has room to finish. Even if it uses the full 250 ms, the page still has its rendering time.",
+     "solved": true
+    },
+    {
+     "label": "Skip the offer lookup",
+     "values": [
+      "300 ms",
+      "No request",
+      "300 ms"
+     ],
+     "feedback": "The page loads, but the shopper misses an offer that could have arrived in time."
+    }
+   ],
+   "experiment": {
+    "kind": "test",
+    "conditions": [
+     "Normal load",
+     "Slow product"
+    ],
+    "prompt": "Product details used 900 ms. Offers need at least 200 ms. Keep 50 ms for rendering and avoid starting work that cannot finish.",
+    "before": [
+     "100 ms",
+     "500 ms",
+     "None reserved"
+    ],
+    "outcomes": [
+     {
+      "values": [
+       "100 ms",
+       "500 ms",
+       "400 ms short"
+      ],
+      "feedback": "The timer outlasts the entire remaining visit. The offer arrives too late to be useful."
+     },
+     {
+      "values": [
+       "100 ms",
+       "50 ms",
+       "50 ms"
+      ],
+      "feedback": "A timeout protects rendering, but a lookup that needs 200 ms has no chance to finish in 50 ms. Skip it now."
+     },
+     {
+      "values": [
+       "100 ms",
+       "No request",
+       "100 ms"
+      ],
+      "feedback": "There is enough time to show the product. Leave out the optional offer and save the server a doomed request.",
+      "solved": true
+     }
+    ]
+   }
+  }
  },
  {
   "id": 240,
@@ -2057,9 +2363,9 @@
   "title": "Serialisation Formats and Schema Evolution",
   "kind": "lesson",
   "objectives": [
-   "Compare text formats like JSON with schema-based binary formats",
-   "Make changes old and new readers can both handle",
-   "Avoid number-precision and field-reuse pitfalls"
+   "Watch a browser round a large ID",
+   "Read an old message with a new schema and vice versa",
+   "Keep a retired field number out of future messages"
   ],
   "difficulty": 2,
   "durationMinutes": 12,
@@ -2070,17 +2376,18 @@
    {
     "id": "t240-c1",
     "kind": "text",
-    "title": "Bytes on the wire outlive the code",
-    "body": "Serialisation turns in-memory data into bytes for a network message, a queue or a file. Those bytes are often read by a different version of the program, written months ago or deployed tomorrow, so the format has to survive change.",
+    "title": "What happened to the last digit?",
+    "body": "Serialisation turns a value into bytes another program can read. JSON can carry all these digits, but a browser normally reads a number into a double with limited precision. Try two neighbouring IDs. Then send the digits as text.",
     "teaches": [
      "formats"
-    ]
+    ],
+    "demo": "identifier"
    },
    {
     "id": "t240-c2",
     "kind": "text",
-    "title": "Misconception: binary formats are just smaller JSON",
-    "body": "Schema-based binary formats replace field names with numbered tags defined in a shared schema. That makes messages smaller and parsing faster, but a reader needs the schema to interpret them, and the tag numbers become a permanent contract.",
+    "title": "Misconception · A smaller message is the whole point",
+    "body": "In a tagged format such as Protocol Buffers, an order might send field 7 instead of the name quantity. Both programs need a schema, a shared description of what 7 means and how to read its value.",
     "teaches": [
      "formats",
      "field-numbers"
@@ -2089,24 +2396,23 @@
    {
     "id": "t240-c3",
     "kind": "diagram",
-    "title": "Adding a field safely",
-    "body": "Old and new versions must keep working during a rolling deploy.",
+    "title": "Worked example · A new discount field",
+    "body": "A worker may still be reading yesterday’s orders when a new checkout goes live. Pick a default that makes sense for those old orders.",
     "teaches": [
      "compatibility"
     ],
     "steps": [
-     "Add the new field as optional with a sensible default",
-     "Deploy readers that understand the field but do not require it",
-     "Deploy writers that start sending it",
-     "Old readers skip the unknown field; new readers default it when absent",
-     "Only after all readers are updated may the field be relied on"
+     "Define an optional discount. Missing means no discount for these orders.",
+     "Update workers to handle messages with or without the field.",
+     "Once strict old workers have retired, let checkout send the field.",
+     "Replay yesterday’s messages and check that their totals still match."
     ]
    },
    {
     "id": "t240-c4",
     "kind": "text",
-    "title": "Backward and forward compatibility",
-    "body": "Backward compatible: new code reads data written by old code. Forward compatible: old code reads data written by new code, usually by ignoring unknown fields. Rolling deploys and queued messages need both at once.",
+    "title": "Which direction does the message travel?",
+    "body": "A new worker reading an old order tests backward compatibility. An old worker reading a new order tests forward compatibility. A reader that skips unknown fields can still miss their meaning. Check the amount it calculates too.",
     "teaches": [
      "compatibility"
     ]
@@ -2114,8 +2420,8 @@
    {
     "id": "t240-c5",
     "kind": "text",
-    "title": "Trap: reusing a deleted field’s number",
-    "body": "If field 7 once meant price in paise and is deleted, a later field 7 meaning quantity will make old messages and old readers misread data silently. Reserve removed field numbers and names so they cannot be reused.",
+    "title": "Trap: field 7 gets a new job",
+    "body": "Yesterday, 7 meant price in paise. Today it means quantity. The new worker can read the old number perfectly and ship 5,000 items by mistake. Reserve retired numbers and use a fresh one for a new idea.",
     "teaches": [
      "field-numbers"
     ]
@@ -2126,35 +2432,35 @@
     "id": "t240-a1",
     "concept": "compatibility",
     "type": "multiple_choice",
-    "prompt": "Old consumers are still running when a producer adds a new optional field. What lets the old consumers keep working?",
+    "prompt": "A new event adds an optional tracking label. Old consumers need only the existing fields. What keeps them running?",
     "choices": [
      {
       "id": "a",
-      "label": "They skip fields they do not recognise"
+      "label": "They can skip an unfamiliar field"
      },
      {
       "id": "b",
-      "label": "The producer sends both versions of each message"
+      "label": "Writers send a second copy of the new event"
      },
      {
       "id": "c",
-      "label": "The field is placed at the end of the message"
+      "label": "The new field comes last in the record"
      },
      {
       "id": "d",
-      "label": "The broker strips unknown fields before delivery"
+      "label": "The queue holds each message for a minute"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Forward compatibility comes from readers skipping unknown fields."
+    "explanation": "An old consumer can ignore a field it doesn’t use, provided it can still read the fields it needs. Field order alone cannot guarantee that."
    },
    {
     "id": "t240-a2",
     "concept": "field-numbers",
     "type": "multiple_choice",
-    "prompt": "A field with tag 4 is removed from a binary schema. What should happen to tag 4?",
+    "prompt": "You remove field 4 from a tagged message. Old messages remain in an archive. What should the schema author do next?",
     "choices": [
      {
       "id": "a",
@@ -2176,104 +2482,104 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Old data and old readers still associate tag 4 with the removed meaning."
+    "explanation": "Reserve the number. A new program might read an archived value using the new meaning if another field took its place."
    },
    {
     "id": "t240-a3",
     "concept": "formats",
     "type": "multiple_choice",
-    "prompt": "A JSON API returns a 64-bit order id of 9007199254740993. Some clients show it ending in 992. Why?",
+    "prompt": "A JSON response contains 9007199254740993, but a browser reads the last digit as 2. Where can that change happen?",
     "choices": [
      {
       "id": "a",
-      "label": "JSON forbids integers above 32 bits"
+      "label": "The JSON grammar limits integers to 32 bits"
      },
      {
       "id": "b",
-      "label": "The server rounds ids to even numbers"
+      "label": "The database sorts the IDs before sending"
      },
      {
       "id": "c",
-      "label": "Clients parse numbers as doubles, which cannot hold it"
+      "label": "The parser converts the digits to a double"
      },
      {
       "id": "d",
-      "label": "The id overflowed while being serialised"
+      "label": "The network changes the order of digits"
      }
     ],
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Many JSON parsers use IEEE 754 doubles, exact only up to 2^53; RFC 8259 warns about this. Send large ids as strings."
+    "explanation": "The browser’s default number type cannot distinguish all neighbouring integers above 2⁵³ − 1. This particular ID rounds down by one. Text preserves it."
    },
    {
     "id": "t240-a4",
     "concept": "compatibility",
     "type": "multiple_choice",
-    "prompt": "Which schema change is usually breaking for existing readers?",
+    "prompt": "Which edit would break a reader that expects quantity as an integer and skips unknown fields?",
     "choices": [
      {
       "id": "a",
-      "label": "Adding an optional field with a default"
+      "label": "Add an optional tracking number"
      },
      {
       "id": "b",
-      "label": "Adding an enum value readers map to unknown"
+      "label": "Add a status the reader maps to “other”"
      },
      {
       "id": "c",
-      "label": "Changing a field’s type from integer to string"
+      "label": "Send quantity as a string"
      },
      {
       "id": "d",
-      "label": "Adding a comment to the schema file"
+      "label": "Add a comment to the schema"
      }
     ],
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Readers built for the old type misread or reject the new one."
+    "explanation": "Turning the value into text breaks the reader’s type check. Adding a separate optional field leaves the existing representation intact."
    },
    {
     "id": "t240-a5",
     "concept": "formats",
     "type": "tradeoff",
-    "prompt": "Choose a format for a high-volume internal event stream read by many services.",
+    "prompt": "A team wants smaller event headers and a compatibility check before rollout. Pick a way to encode its order events.",
     "constraints": [
-     "Hundreds of thousands of messages per second",
-     "Producers and consumers deploy independently",
-     "Engineers sometimes inspect messages by hand"
+     "Hundreds of thousands of events per second",
+     "Several languages and independent releases",
+     "Engineers can use a decoder for inspection"
     ],
     "approaches": [
      {
       "id": "p2",
-      "label": "Plain JSON with no schema",
-      "description": "Readable, no tooling"
+      "label": "Plain JSON with no schema checks",
+      "description": "Read samples directly as text"
      },
      {
       "id": "p1",
-      "label": "Schema-based binary format with a schema registry",
-      "description": "Compact, checked changes"
+      "label": "Tagged records and a schema registry",
+      "description": "Use compact field numbers and check proposed changes"
      },
      {
       "id": "p3",
-      "label": "Each language’s native object serialiser",
-      "description": "No extra code"
+      "label": "Native objects from the writer’s language",
+      "description": "Reuse the in-memory representation"
      }
     ],
     "correctApproachId": "p1",
     "rationaleOptions": [
      {
       "id": "r1",
-      "label": "Field names are not repeated in each message"
+      "label": "Short tags replace repeated field names"
      },
      {
       "id": "r2",
-      "label": "Schema changes can be checked for compatibility before deploy"
+      "label": "A registry can check old and new schemas"
      },
      {
       "id": "r3",
-      "label": "Binary messages cannot be inspected by people"
+      "label": "Compact messages rule out manual inspection"
      }
     ],
     "correctRationaleIds": [
@@ -2284,15 +2590,15 @@
      "r3"
     ],
     "rationaleConflicts": {
-     "r3": "Binary messages can be decoded for inspection with the schema and tooling."
+     "r3": "A decoder with the schema can display an event’s fields and values."
     },
-    "explanation": "For high-volume internal streams, a schema plus binary encoding saves bytes and catches breaking changes; JSON stays a good choice for public, low-volume APIs."
+    "explanation": "Numbered tags replace repeated names, and a registry can check the new schema against older versions. Keep a decoder handy to inspect a message. Measure compressed sizes before claiming a saving."
    },
    {
     "id": "t240-a6",
     "concept": "field-numbers",
     "type": "estimation",
-    "prompt": "Each JSON message repeats key text totalling 27 bytes. A binary format uses a 1-byte tag for each of its 3 fields instead. About how many MB of key overhead are saved per million messages?",
+    "prompt": "One event spends 27 bytes on quoted JSON keys or three bytes on binary tags. How many decimal MB of key overhead does the switch save across a million events?",
     "unit": "MB",
     "target": 24,
     "assumptions": [
@@ -2301,8 +2607,8 @@
      "1 MB = 1,000,000 bytes"
     ],
     "formula": "(27 − 3) × 1,000,000 bytes",
-    "workedAnswer": "24 bytes × 1,000,000 = 24,000,000 bytes = 24 MB",
-    "explanation": "Sanity check: compression such as gzip removes much of this repetition in JSON too, so measure compressed sizes before switching formats for size alone.",
+    "workedAnswer": "Each event saves 24 bytes. One million save 24,000,000 bytes, or 24 MB.",
+    "explanation": "Sanity check. This calculation covers the names alone. Compression can shrink repeated JSON keys, and the values themselves may also change size.",
     "tolerance": 0.1,
     "trapAnswers": [
      27,
@@ -2313,18 +2619,18 @@
   "flashcards": [
    {
     "id": "t240-f1",
-    "front": "Backward vs forward compatibility?",
-    "back": "New reads old vs old reads new."
+    "front": "A new worker reads an order saved last year. Which direction is that?",
+    "back": "Backward compatibility. An old worker reading a new order tests forward compatibility."
    },
    {
     "id": "t240-f2",
-    "front": "Removed field number?",
-    "back": "Reserve it; do not reuse it."
+    "front": "What do you do with a retired field number?",
+    "back": "Reserve it so that an archived message cannot acquire a new meaning."
    },
    {
     "id": "t240-f3",
-    "front": "Large integer ids in JSON?",
-    "back": "Send as strings; doubles are exact only to 2^53."
+    "front": "How can you keep the last digit of a large order ID in a browser?",
+    "back": "Send it as a JSON string and keep it as text."
    }
   ],
   "sources": [
@@ -2348,138 +2654,193 @@
     "field-numbers"
    ],
    "mechanism": {
-    "title": "How formats encode data and how schemas evolve",
+    "title": "Read the message twice, once with each release",
     "steps": [
-     "Text formats such as JSON carry field names and values as text in each message. They are self-describing and readable, but repeat names, need parsing of digits and escapes, and leave number precision to each parser. RFC 8259 notes that numbers beyond the range or precision of IEEE 754 doubles may not be handled interoperably; integers are exact only up to 2^53 − 1.",
-     "Schema-based binary formats define fields in a schema file and encode each value with a small tag naming the field number and wire type. In Protocol Buffers, field numbers 1 to 15 take one byte to encode with their type. Readers decode by tag, so field order and names in code do not matter, but numbers do.",
-     "A reader that meets an unknown tag can skip it because the wire type says how long the value is. That is what gives forward compatibility: old readers ignore fields added later.",
-     "Safe changes are generally: add optional fields with defaults, add enum values that readers handle with an unknown fallback, and remove fields while reserving their numbers. Unsafe changes include changing a field’s type, changing a field’s number, reusing a number, and making an optional field required.",
-     "Schema registries store versions of each schema and check a proposed change against a compatibility rule before it is deployed. For JSON APIs the same discipline is applied by convention and tests: tolerant readers that ignore unknown fields, and additive changes only within a version.",
-     "Language-native object serialisers tie the format to one language and can run code during deserialisation; OWASP warns that deserialising untrusted data this way can lead to remote code execution."
+     "Save the bytes from a real-looking test order. A JSON reader sees the field names and the spelling of each value. Two programs can still disagree on the result. One might keep a 64-bit integer while another converts it to a double. Test the largest ID you expect as well as a small example.",
+     "Try the same order in Protocol Buffers. The schema gives each field a number and a type. A tag carries the field number and a wire type telling the reader how the value is laid out. Field numbers 1 through 15 fit with the wire type in one byte.",
+     "A reader that meets an unfamiliar tag can use the wire type to find the next field. For example, a length-prefixed string states how many bytes to skip. This allows an old label printer to keep reading an address after a new writer adds an optional delivery note.",
+     "Now reverse the direction. Read a saved order with the new program. What should the new discount mean when it is absent? Zero works for old orders that predate discounts. If a missing value means “unknown”, distinguish that state from a genuine zero.",
+     "A schema registry can keep a history and reject an incompatible change before release. It can catch a type change, but two amounts in different units may have identical types. Test the consumer’s interpretation against known orders too.",
+     "Retire a field once its readers no longer need it. Reserve its number and, where names matter to another format, its name. Archives and delayed retries can bring back data written long before the current software existed."
     ]
    },
    "useWhen": [
-    "JSON for public APIs, browsers, configuration and debugging-heavy paths.",
-    "Schema-based binary formats for high-volume internal traffic and long-lived stored events."
+    "Use JSON for a public endpoint whose callers inspect requests as text.",
+    "Consider tagged records when many services exchange a high volume of structured events."
    ],
    "avoidWhen": [
-    "Avoid language-native object serialisers for data crossing a trust boundary.",
-    "Avoid changing a field’s type or number in place."
+    "Avoid changing a field’s type in place when older readers still enforce it.",
+    "Keep language-specific object formats away from untrusted input."
    ],
    "tradeoffs": {
     "columns": [
      "Format",
-     "Size and speed",
-     "Readability",
-     "Change safety"
+     "On the wire",
+     "How to inspect",
+     "Compatibility check"
     ],
     "rows": [
      [
       "JSON",
-      "Larger; text parsing",
-      "Readable as-is",
-      "By convention: tolerant readers, additive changes"
+      "Names and values as text",
+      "Read directly",
+      "Schema or consumer tests"
      ],
      [
-      "Schema-based binary",
-      "Compact tags; fast decode",
-      "Needs the schema to read",
-      "Checked against schema rules"
+      "Protocol Buffers",
+      "Numbered tags and values",
+      "Decode with the schema",
+      "Check tag history and consumer behaviour"
      ],
      [
-      "Language-native serialisers",
-      "Varies",
-      "Opaque",
-      "Tied to one language; unsafe on untrusted input"
+      "Native object format",
+      "Depends on the runtime",
+      "Use matching tooling",
+      "Often tied to the same language"
      ]
     ]
    },
    "numbers": {
-    "title": "Where the bytes go in a small message",
+    "title": "Count the key bytes in one order",
     "assumptions": [
-     "A message with user_id, amount and currency",
-     "Key text in JSON including quotes: 27 bytes (illustrative count)",
-     "Binary tags for field numbers under 16: 1 byte each"
+     "The keys are user_id, amount and currency.",
+     "Count ASCII key names with quotes, excluding colons and commas.",
+     "Use three one-byte tags and no compression."
     ],
     "steps": [
-     "JSON key overhead per message: 27 bytes.",
-     "Binary tag overhead per message: 3 × 1 = 3 bytes.",
-     "Saving per message: 24 bytes; per million messages: 24 MB.",
-     "Values also differ: a small integer such as 250 is 3 text bytes in JSON and 2 bytes as a varint."
+     "The quoted key lengths are 9, 8 and 10 bytes. They add up to 27.",
+     "Three tags occupy 3 bytes.",
+     "The difference is 24 bytes per order, or 24 MB per million.",
+     "The value 250 also has a cost. It takes three decimal digits in JSON or two bytes in an unsigned variable-length integer."
     ],
-    "result": "Field names dominate the overhead of small JSON messages; whether that matters depends on volume and on whether the traffic is already compressed."
+    "result": "Measure real messages with your usual compression before choosing a new format."
    },
    "india": {
-    "title": "What the Protocol Buffers guide says about field numbers",
-    "label": "Official documentation",
-    "body": "The Protocol Buffers language guide says a field number should not be changed once the message type is in use, because the number identifies the field in the encoded data. When a field is deleted, it advises reserving its number, and its name, so that future edits cannot reuse them, since reuse can cause data corruption or privacy bugs when old data is decoded. It also explains that numbers 1 to 15 encode in one byte and should go to frequent fields."
+    "title": "A retired price field",
+    "label": "Official guidance applied",
+    "body": "The Protocol Buffers guide recommends reserving removed field numbers. Imagine a new fulfilment service reading an old order from an archive. A reserved number stops a future author from assigning the old price tag to quantity in the schema. The reader can skip an unknown value instead of silently turning money into a count of boxes."
    },
    "pitfalls": [
     {
-     "trap": "“We renamed the field, so we bumped its number too.”",
-     "say": "“Names can change; the number is the contract, so it stays and old numbers are reserved.”"
+     "trap": "“We renamed a field, so we changed its number too.”",
+     "say": "“Keep its number for binary readers. Check JSON and text clients before changing the name.”"
     },
     {
-     "trap": "“Ids are numbers, so we send them as JSON numbers.”",
-     "say": "“Ids above 2^53 lose precision in many parsers; I’d send them as strings.”"
+     "trap": "“The ID looks fine in the raw reply.”",
+     "say": "“Compare the digits again after the actual client parses the reply.”"
     }
    ],
    "takeaways": [
-    "Readers must ignore unknown fields to allow additive change.",
-    "Field numbers are permanent; reserve removed ones.",
-    "Add optional fields; do not change type or number in place.",
-    "Large integers in JSON travel safely as strings."
+    "Test old readers with new messages and new readers with old messages.",
+    "Reserve retired field numbers.",
+    "Check the meaning of an absent field.",
+    "Carry large IDs as strings for clients that could round them."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Which deploy order is safe?",
-   "prompt": "A new field, discount, is being added to order events. Producers and consumers deploy separately. Which rollout order keeps each message readable?",
+   "title": "Put readers and writers in order",
+   "prompt": "Old workers reject unknown fields. New workers accept both order formats. Checkout is ready to send an optional discount. What should ship first?",
    "choices": [
     {
      "id": "a",
-     "label": "Update consumers to accept the optional field, then update producers",
-     "feedback": "Right: consumers tolerate both shapes before any producer sends the new one."
+     "label": "Update the workers before enabling the field",
+     "feedback": "Once the strict workers are gone, both old orders in the queue and new orders can be processed."
     },
     {
      "id": "b",
-     "label": "Update producers first so the data is ready for consumers",
-     "feedback": "Old consumers that reject unknown fields would fail on the new messages."
+     "label": "Start writing discounts to the queue first",
+     "feedback": "An old worker could pick up an order it cannot read."
     },
     {
      "id": "c",
-     "label": "Update both at the same moment",
-     "feedback": "Rolling deploys and queued messages mean old and new versions overlap anyway."
+     "label": "Schedule both releases for the same minute",
+     "feedback": "A rollout takes time. One new writer could still reach an old worker."
     }
    ],
    "correctId": "a",
-   "reveal": "Readers first is the safe default, because some readers are strict about unknown fields or must act on the new one. With tolerant readers, either order works for an optional field."
+   "reveal": "Update readers to accept both forms first. If the old readers already tolerate the change, you may have more freedom in the release order."
   },
   "seeAlso": [
    {
     "topicId": 231,
-    "why": "Versioning the API that these messages travel through"
+    "why": "Test a new response on an old checkout"
    },
    {
     "topicId": 234,
-    "why": "Deserialising untrusted input safely"
+    "why": "Keep data separate from instructions"
    },
    {
     "topicId": 536,
-    "why": "Contract tests check that consumers and producers still agree"
+    "why": "Test what a consumer assumes about its input"
    },
    {
     "topicId": 531,
-    "why": "Money amounts belong in JSON as integer minor units or decimal strings, never floats"
+    "why": "Preserve amounts down to the last paisa"
    },
    {
     "topicId": 711,
-    "why": "Timestamps travel as RFC 3339 strings; local schedules also need an IANA zone"
+    "why": "Send an instant without losing its time zone context"
    },
    {
     "topicId": 712,
-    "why": "Text travels as UTF-8; length limits and normalisation are the service’s job"
+    "why": "Compare text lengths before and after encoding"
    }
-  ]
+  ],
+  "problem": {
+   "view": "terminal",
+   "title": "Two orders open the same receipt",
+   "prompt": "The server sent order IDs ending in 992 and 993. A JavaScript client displays 992 for both. Keep all the digits on the round trip.",
+   "caption": "Browser · JSON.parse",
+   "labels": [
+    "Sent",
+    "Received",
+    "Distinct IDs"
+   ],
+   "before": [
+    "…993",
+    "…992",
+    "1 of 2"
+   ],
+   "actions": [
+    {
+     "label": "Send each ID as a string",
+     "values": [
+      "“…993”",
+      "…993",
+      "2 of 2"
+     ],
+     "feedback": "An identifier can stay text. The parser preserves both digit sequences because it never converts them into floating-point numbers.",
+     "solved": true
+    },
+    {
+     "label": "Convert to text after parsing",
+     "values": [
+      "…993",
+      "“…992”",
+      "1 of 2"
+     ],
+     "feedback": "Converting a rounded number into text preserves its rounded value. The last digit is already gone."
+    },
+    {
+     "label": "Add a decimal place",
+     "values": [
+      "…993.0",
+      "…992",
+      "1 of 2"
+     ],
+     "feedback": "The parser still has to represent the same large number. A trailing zero doesn’t give it another bit of precision."
+    }
+   ],
+   "experiment": {
+    "kind": "inspect",
+    "instruction": "Inspect the change",
+    "details": [
+     "{\"id\":\"9007199254740993\"}",
+     "String(JSON.parse(body).id)",
+     "{\"id\":9007199254740993.0}"
+    ]
+   }
+  }
  }
 ]

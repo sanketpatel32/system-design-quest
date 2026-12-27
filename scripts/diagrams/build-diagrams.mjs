@@ -1,7 +1,7 @@
 // Builds hand-drawn (Excalidraw-style) diagrams from scripts/diagrams/specs.txt.
 // Output: public/diagrams/<topicId>.svg (text converted to paths, no font shipped),
 //         public/diagrams/<topicId>.excalidraw (open in excalidraw.com),
-//         src/content/generated/diagrams.json (alt text + size per topic).
+//         src/content/generated/diagrams.json (alt text, size and selectable connections).
 // Font: Virgil by Ellinor Rapp (SIL OFL 1.1), see scripts/diagrams/fonts/LICENSE.md.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import opentype from 'opentype.js'
 import wawoff2 from 'wawoff2'
 import { createRequire } from 'node:module'
+import { writeGenerated } from '../write-generated.mjs'
 const rough = createRequire(import.meta.url)('roughjs/bundled/rough.cjs.js')
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -206,9 +207,9 @@ function clip(n, tx, ty) {
   return [cx + dx * s, cy + dy * s]
 }
 
-function hits(n, p, q) {
+function hits(n, p, q, margin = 6) {
   // does segment p-q pass through node n (inflated)?
-  const x0 = n.x - 6, x1 = n.x + n.w + 6, y0 = n.y - 6, y1 = n.y + n.h + 6
+  const x0 = n.x - margin, x1 = n.x + n.w + margin, y0 = n.y - margin, y1 = n.y + n.h + margin
   for (let i = 1; i < 40; i++) {
     const t = i / 40, x = p[0] + (q[0] - p[0]) * t, y = p[1] + (q[1] - p[1]) * t
     if (x > x0 && x < x1 && y > y0 && y < y1) return true
@@ -308,6 +309,10 @@ function renderSvg(spec, g) {
   let maxY = g.H - MARGIN - 18, maxX = 0
   for (const e of g.edges) {
     const { pts, curve, poly } = edgeGeom(e, g)
+    for (let i = 1; i < pts.length; i++) {
+      const blocked = g.nodes.find(n => n !== e.from && n !== e.to && hits(n, pts[i - 1], pts[i], 0))
+      if (blocked) throw new Error(`Diagram ${spec.id}: ${e.from.label} to ${e.to.label} crosses ${blocked.label}`)
+    }
     for (const q of pts) maxY = Math.max(maxY, q[1] + 16)
     const ink = e.alt ? '#c92a2a' : '#343a40'
     const opts = { seed, roughness: 0.9, stroke: ink, strokeWidth: 1.4, ...(e.dashed ? { strokeLineDash: [6, 5] } : e.alt ? { strokeLineDash: [2, 5] } : {}) }
@@ -327,6 +332,9 @@ function renderSvg(spec, g) {
       let found = false
       for (const t of cands) { const x = A[0] + (Bp[0] - A[0]) * t, y = A[1] + (Bp[1] - A[1]) * t + dy; if (free(x, y)) { mx = x; my = y; found = true; break } }
       if (!found) for (const t of cands) for (const oy of [-14, 14, -26, 26]) { const x = A[0] + (Bp[0] - A[0]) * t, y = A[1] + (Bp[1] - A[1]) * t + dy + oy; if (!found && free(x, y)) { mx = x; my = y; found = true } }
+      if (!found || mx - w / 2 < 0 || my - 13 < 0) throw new Error(`Diagram ${spec.id}: no space for “${e.label}”`)
+      // The editable download uses the same collision-free label position as the SVG.
+      e.labelBox = { x: mx - w / 2 + 4, y: my - 13, width: w - 8, height: 16 }
       placed.push([mx - w / 2, my - 13, mx + w / 2, my + 4])
       maxX = Math.max(maxX, mx + w / 2)
       parts.push(`<rect x="${(mx - w / 2).toFixed(1)}" y="${(my - 13).toFixed(1)}" width="${w.toFixed(1)}" height="17" rx="4" fill="#ffffff" opacity="0.9"/>`)
@@ -384,8 +392,9 @@ function renderExcalidraw(spec, g) {
   for (const e of g.edges) {
     const { pts } = edgeGeom(e, g)
     const [x0, y0] = pts[0]
+    const extent = axis => Math.max(...pts.map(p => p[axis])) - Math.min(...pts.map(p => p[axis]))
     const a = base('arrow', {
-      x: x0, y: y0, width: Math.abs(pts.at(-1)[0] - x0), height: Math.abs(pts.at(-1)[1] - y0), strokeStyle: e.dashed ? 'dashed' : e.alt ? 'dotted' : 'solid',
+      x: x0, y: y0, width: extent(0), height: extent(1), strokeStyle: e.dashed ? 'dashed' : e.alt ? 'dotted' : 'solid',
       points: pts.map(([x, y]) => [x - x0, y - y0]), startArrowhead: null, endArrowhead: 'arrow', roundness: { type: 2 },
       startBinding: { elementId: idOf.get(e.from).id, focus: 0, gap: 4 }, endBinding: { elementId: idOf.get(e.to).id, focus: 0, gap: 4 },
     })
@@ -393,8 +402,7 @@ function renderExcalidraw(spec, g) {
     idOf.get(e.to).boundElements.push({ type: 'arrow', id: a.id })
     els.push(a)
     if (e.label) {
-      const mid = pts[Math.floor(pts.length / 2)]
-      const t = base('text', { x: mid[0], y: mid[1] - 18, width: width(e.label, EFS), height: 16, text: e.label, originalText: e.label, fontSize: 14, fontFamily: 1, textAlign: 'left', verticalAlign: 'top', containerId: null, lineHeight: 1.25, autoResize: true })
+      const t = base('text', { ...e.labelBox, text: e.label, originalText: e.label, fontSize: EFS, fontFamily: 1, textAlign: 'left', verticalAlign: 'top', containerId: null, lineHeight: 1.25, autoResize: true })
       els.push(t)
     }
   }
@@ -411,11 +419,23 @@ for (const spec of specs) {
   seen.add(spec.id)
   const g = buildGraph(spec)
   layout(g)
-  fs.writeFileSync(path.join(outDir, `${spec.id}.svg`), renderSvg(spec, g))
-  fs.writeFileSync(path.join(outDir, `${spec.id}.excalidraw`), renderExcalidraw(spec, g))
-  index[spec.id] = { alt: spec.alt, width: g.outW, height: g.outH }
+  await writeGenerated(path.join(outDir, `${spec.id}.svg`), renderSvg(spec, g))
+  await writeGenerated(path.join(outDir, `${spec.id}.excalidraw`), renderExcalidraw(spec, g))
+  // Keep the reading view, highlights and editable drawing on the same graph,
+  // including arrows drawn in reverse or routed around another box.
+  index[spec.id] = {
+    alt: spec.alt, width: g.outW, height: g.outH,
+    nodes: g.nodes.map(n => ({ text: n.lines.join(' · '), box: [n.x, n.y, n.w, n.h].map(Math.round) })),
+    arrows: g.edges.map(e => ({
+      from: g.nodes.indexOf(e.from), to: g.nodes.indexOf(e.to),
+      label: e.label || undefined, kind: e.alt ? 'alternative' : e.dashed ? 'later' : undefined,
+      path: edgeGeom(e, g).pts.map(p => p.map(Math.round)),
+    })),
+  }
 }
 const keep = new Set(Object.keys(index).flatMap((id) => [`${id}.svg`, `${id}.excalidraw`]))
-for (const f of fs.readdirSync(outDir)) if (!keep.has(f)) fs.rmSync(path.join(outDir, f))
-fs.writeFileSync(indexFile, JSON.stringify(index, null, 2) + '\n')
+for (const f of fs.readdirSync(outDir)) {
+  if (/^\d+\.(svg|excalidraw)$/.test(f) && !keep.has(f)) fs.rmSync(path.join(outDir, f))
+}
+await writeGenerated(indexFile, JSON.stringify(index, null, 2) + '\n')
 console.log(`diagrams: ${specs.length} built`)

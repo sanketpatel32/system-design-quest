@@ -22,9 +22,139 @@ export type TopicKind = 'lesson' | 'boss' | 'tutorial'
 
 export type CardKind = 'text' | 'diagram' | 'animation'
 
+export interface Outcome {
+  values: string[]
+  feedback: string
+  solved?: boolean
+}
+
+/** An ungraded case. Each change runs against the same starting state. */
+export interface Problem {
+  view: 'receipt' | 'chat' | 'screen' | 'table' | 'trace' | 'terminal' | 'bars'
+  title: string
+  prompt: string
+  caption: string
+  labels: string[]
+  before: string[]
+  /** The initial scene, then one display state for each proposed change. */
+  preview?: { kind: 'coupon' | 'waterfall' | 'badge' | 'columns' | 'literal'; states: string[] }
+    | { kind: 'player' | 'office' | 'customers' }
+  /** Optional hands-on controls on the artefact itself. */
+  experiment?:
+    | { kind: 'checkout'; amount: number }
+    | { kind: 'scores'; demand: [number, number, number]; rates: number[]; capacity: number }
+    | { kind: 'share'; required: number[] }
+    | { kind: 'pack'; required: number[]; capacity: number }
+    | { kind: 'links'; destinations: string[]; target: number }
+    | { kind: 'dispatch'; jobs: number; capacity: number }
+    | { kind: 'ring'; positions: number[] }
+    | { kind: 'inspect'; instruction: string; details: string[] }
+    | { kind: 'test'; conditions: [string, string]; prompt: string; before: string[]; outcomes: Outcome[] }
+  actions: (Outcome & {
+    label: string
+    /** A checkout retry can create a new charge or recover the first receipt. */
+    retry?: 'charge' | 'replay'
+  })[]
+}
+
 export interface LessonCard {
   id: string
   kind: CardKind
+  /** A worked example whose inputs the learner can change on this card. */
+  demo?: 'postings' | 'rack' | 'interview' | 'nearby' | 'nearest' | 'feed' | 'buffer' | 'seat' | 'suggest' | 'labels' | 'book' | 'live' | 'fragments'
+    | 'image-slot' | 'locale' | 'toggle' | 'validation' | 'phone-fit' | 'focus' | 'event-loop' | 'propagation' | 'machine'
+    | 'hydration' | 'history'
+    | 'basket-scripts' | 'text-preview' | 'target-pages' | 'selector-game'
+    | 'fare-deadline' | 'counter-owners' | 'wallet-view' | 'shop-cells' | 'export-slots'
+    | 'report-views' | 'upload-path' | 'song-count' | 'vote-time' | 'spike-series' | 'letter-id'
+    | 'fruit-bits' | 'module-calls' | 'order-banner' | 'payment-registry' | 'recovery-clocks'
+    | 'order-offsets' | 'timeline-post' | 'cancel-trip' | 'rota-lease'
+    | 'checkout-stop' | 'partition-seat' | 'read-path' | 'versions-seen'
+    | 'pending-requests' | 'lunch-price' | 'price-rebuilds' | 'score-order'
+    | 'restore-seat' | 'rehearsal'
+    | 'ticket-incident' | 'route-alerts' | 'payback'
+    | 'photo-concurrency' | 'day-bill'
+    | 'arrival-clock' | 'peak-fit' | 'node-quota' | 'zone-survival'
+    | 'error-budget' | 'slow-span'
+    | 'scale-target' | 'sync-loop'
+    | 'report-trust' | 'rotate-consumers' | 'account-limits' | 'admission-mode'
+    | 'zone-places' | 'zonal-disk' | 'safe-drain'
+    | 'till-connections' | 'service-name' | 'retry-deadline'
+    | 'mesh-count' | 'lunch-route'
+    | 'compare-release' | 'machine-boot' | 'resource-plan'
+    | 'promote-image' | 'test-split' | 'advisory-feed'
+    | 'image-download' | 'pod-fit' | 'probe-streak'
+    | 'archive-window' | 'incident-timeline'
+    | 'release-evidence' | 'release-rights' | 'release-coverage' | 'patch-queue'
+    | 'ticket-holds'
+    | 'referrer' | 'frame-policy' | 'preview-config'
+    | 'batch-scope' | 'approved-photo' | 'unpack-budget'
+    | 'gateway-cert' | 'ledger-call' | 'partner-keys'
+    | 'repeat-calls' | 'backup-versions' | 'change-key'
+    | 'tenant-totals' | 'policy-failure' | 'preview-worker'
+    | 'invoice-check' | 'folder-access' | 'report-access' | 'access-change'
+    | 'calendar-grant' | 'service-pass' | 'session-clock'
+    | 'shared-class' | 'reset-window'
+    | 'upgrade-record' | 'backup-key'
+    | 'signed-board' | 'public-reply'
+    | 'gift-flow'
+    | 'flame-graph' | 'machine-report'
+    | 'two-views' | 'cpu-budget' | 'memory-peak'
+    | 'save-file' | 'inode' | 'send-file'
+    | 'amdahl-bars' | 'rcu'
+    | 'permits' | 'priority'
+    | 'reader-gate' | 'futex' | 'compare-max'
+    | 'carriers' | 'pool-wait' | 'steal' | 'completions'
+    | 'file-limits' | 'pipes' | 'ready-read'
+    | 'cache-lines' | 'tlb-walk' | 'local-ram' | 'page-walk'
+    | 'private-pages' | 'reap' | 'signal-route'
+    | 'file-pages' | 'heap-holes' | 'gc-roots' | 'gc-budget'
+    | 'cover-player' | 'cpu-turns' | 'partial-write'
+    | 'recovery' | 'wal' | 'log-lag' | 'slot-lag' | 'cheers'
+    | 'vacuum' | 'partitions' | 'rename' | 'shards'
+    | 'lock-order' | 'claim-rows' | 'query-timeout' | 'pool-limit'
+    | 'points' | 'rota' | 'seat-snapshot'
+    | 'refresh-age' | 'disk-budget' | 'recent-pages'
+    | 'column-pair' | 'reuse-plan' | 'fixed-plan'
+    | 'heap-visits' | 'block-range'
+    | 'index-path' | 'leaf-cache' | 'worker-id'
+    | 'chat-buckets'
+    | 'restaurant-batch' | 'folder-move'
+    | 'decimal'
+    | 'sql'
+    | 'dns-checks' | 'mail-alignment' | 'keep-checkout'
+    | 'uplinks' | 'edge-copies'
+    | 'chat-frames' | 'call-status' | 'handover' | 'relay-budget'
+    | 'proxy-notes' | 'flow-balance' | 'reuse-race'
+    | 'failure-report' | 'hop-times' | 'reassembly' | 'burst'
+    | 'loss-rate'
+    | 'transfer' | 'split-writes' | 'jitter' | 'radio'
+    | 'name-coverage' | 'page-streams' | 'page-timing'
+    | 'lookup' | 'two-resolvers' | 'office-dns' | 'missing-name'
+    | 'position-race' | 'byte-stream' | 'send-window' | 'tracking-table'
+    | 'nat' | 'tunnel' | 'anycast'
+    | 'first-hop' | 'lease-clock' | 'broadcast-net'
+    | 'packet' | 'ipv6' | 'subnet'
+    | 'pay-trip' | 'timetable' | 'score-cache'
+    | 'config' | 'tests' | 'shutdown'
+    | 'limit-key' | 'pressure' | 'gap'
+    | 'checkpoint' | 'deletion'
+    | 'split' | 'skew' | 'reminder'
+    | 'sorted-files' | 'relay' | 'booking'
+    | 'counter' | 'lease' | 'export-poll' | 'parked'
+    | 'deliveries'
+    | 'shared-cache' | 'contract' | 'identifier'
+    | 'http-cache' | 'storage' | 'outbox' | 'broadcast'
+    | 'spread' | 'edit-race' | 'window'
+    | 'origin' | 'release-policy'
+    | 'visits' | 'load-budget' | 'font-timing' | 'widget'
+    | 'reserve' | 'worker' | 'layers' | 'retain'
+    | 'selector' | 'field-segments'
+    | 'latency' | 'method-repeat'
+    | 'sessions' | 'refund-policy' | 'fields'
+    | 'binding' | 'unicode' | 'upload'
+  /** Free response, followed by a model answer and a self-check. */
+  rehearsal?: { example: string; checks: string[] }
   title: string
   body: string
   /** SVG or mermaid-like description rendered as diagram */
@@ -48,7 +178,7 @@ export interface InteractiveSlider {
   title: string
   /** What to try, e.g. "Find the lowest hit rate the database survives" */
   prompt: string
-  model: import('../lib/interactive/models').ModelId
+  model: import('../lib/interactive/models.ts').ModelId
   params: Record<string, number>
   control: { label: string; min: number; max: number; step: number; initial: number; unit?: string; /** Show 10^x instead of x */ log10?: boolean }
   /** Shown once the learner has moved the slider */
@@ -63,7 +193,7 @@ export interface InteractivePredict {
   setup?: string[]
   choices: { id: string; label: string; feedback: string }[]
   correctId: string
-  /** The reasoning, shown after any answer */
+  /** The reasoning, shown after a correct prediction or an explicit reveal. */
   reveal: string
 }
 
@@ -190,6 +320,8 @@ export interface GraphNodeSpec {
   id: string
   type: CanvasComponentType
   label?: string
+  /** What this stop contributes to a worked request, including the terminal outcome. */
+  result?: string
 }
 
 export interface GraphEdgeSpec {
@@ -256,7 +388,21 @@ export interface BossDeep {
   rubric: string[]
 }
 
+export interface Sketch {
+  alt: string
+  width: number
+  height: number
+  nodes: { text: string; box: [x: number, y: number, width: number, height: number] }[]
+  arrows: {
+    from: number; to: number; path: [number, number][]
+    label?: string; kind?: 'later' | 'alternative'
+  }[]
+}
+
 export interface Topic {
+  /** Included in the one lesson payload, never in the course index. */
+  sketch?: Sketch
+  problem: Problem
   interactive?: Interactive
   /** Fundamentals: existing system-design lessons that cover the same ground at the architecture level */
   seeAlso?: { topicId: number; why: string }[]
@@ -278,6 +424,19 @@ export interface Topic {
   deep?: DeepLesson
   bossDeep?: BossDeep
   bossStages?: BossStage[]
+}
+
+/** Enough to browse, try a fix, resume, or review flashcards without downloading the whole library. */
+export interface TopicSummary extends Pick<Topic, 'id' | 'slug' | 'region' | 'title' | 'kind' | 'problem' | 'prereqIds' | 'flashcards'> {
+  file: string
+  minutes: number
+  cardCount: number
+  hasPractice: boolean
+  /** One-based walkthrough positions for direct entry from the problem finder. */
+  experiments: { step: number; title: string; concepts?: string[]; sql?: true; kind?: 'trace' | 'rehearsal' }[]
+  questions: Pick<Question, 'id' | 'type'>[]
+  seeAlso?: { topicId: number }[]
+  takeaways?: string[]
 }
 
 export interface RegionMeta {

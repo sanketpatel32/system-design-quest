@@ -6,14 +6,14 @@
       "raft-commit"
     ],
     "mechanism": {
-      "title": "How Raft elects a leader and commits an entry",
+      "title": "Keep one history through a leadership change",
       "steps": [
-        "Every node is a follower, a candidate or the leader, and time is divided into numbered terms.",
+        "Raft divides time into numbered terms. A machine can be a follower, a candidate or the leader. The term helps machines recognise out-of-date instructions. A term can end without any leader if the candidates split the vote.",
         "Followers expect regular heartbeats from the leader. If none arrives within a randomised election timeout (for example 150–300 ms), a follower becomes a candidate, increments the term, votes for itself and asks others for votes.",
-        "A node grants at most one vote per term, and only to a candidate whose log is at least as up to date as its own. A candidate with votes from a majority becomes leader; randomised timeouts make split votes rare.",
-        "Clients send commands to the leader, which appends each command to its log and sends AppendEntries to followers.",
-        "Once a majority of nodes (including the leader) have stored the entry, the leader marks it committed, applies it to its state machine and replies to the client. Followers apply it when they learn the commit index.",
-        "A leader from an old term that comes back sees a higher term in any reply and steps down, so there is at most one leader per term whose entries can commit."
+        "A voter compares the candidate’s last log term with its own and uses the last log index to break ties. It votes at most once in a term. Since two majorities must overlap, only one candidate can obtain a majority in that term. Randomised timeouts reduce repeated ties.",
+        "A client submits a command. The leader appends an entry containing the term and sends AppendEntries requests to followers. Each follower checks whether the preceding log position matches. The leader can send earlier entries if a follower has fallen behind.",
+        "An entry from the leader’s current term can commit once a majority have stored it. The leader applies committed commands in order and responds. Raft treats entries inherited from earlier terms differently. Counting copies alone doesn’t commit them directly. Committing a new entry also commits the earlier prefix.",
+        "An old leader that learns of a higher term steps down. During a split, two machines can temporarily believe they are leaders in different terms. The important safety property is that they cannot commit conflicting commands at the same log position."
       ]
     },
     "useWhen": [
@@ -54,28 +54,28 @@
           "7",
           "4",
           "3",
-          "Slower writes; rarely needed"
+          "Use when surviving three failures justifies the cost"
         ]
       ]
     },
     "numbers": {
-      "title": "Commit latency of a three-region Raft group",
+      "title": "How much does a distant voter cost?",
       "assumptions": [
-        "Leader in Mumbai; followers in Hyderabad (about 20 ms round trip) and Singapore (about 60 ms), illustrative",
-        "Local disk fsync 1 ms"
+        "Mumbai holds the leader. The round trips to two followers take 20 ms and 60 ms in a test.",
+        "Each durable log write takes 1 ms.",
+        "For this estimate the leader saves locally before sending to both followers in parallel."
       ],
       "steps": [
-        "The leader needs one follower’s acknowledgement for a majority of 2 out of 3.",
-        "The fastest follower is Hyderabad at about 20 ms, plus about 1 ms fsync on each side.",
-        "Commit latency is therefore roughly 22 ms, set by the second-fastest node (counting the leader), not the slowest.",
-        "If Hyderabad fails, commits wait for Singapore and latency rises to roughly 62 ms."
+        "A three-voter cluster needs the leader and one follower.",
+        "The nearer reply costs 20 ms of network time and 1 ms of storage time. Include the leader’s 1 ms for about 22 ms total.",
+        "If the nearer follower fails, wait for the other. The same estimate becomes 1 + 60 + 1 = 62 ms."
       ],
-      "result": "Raft commit latency is the round trip to the nearest majority; placing replicas decides both latency and which failures you survive."
+      "result": "The cluster is still available after losing one follower. Its write latency can nearly triple. Measure the failover path as well as the healthy one."
     },
     "india": {
-      "title": "Configuration store for a payments platform",
-      "label": "Illustrative estimate",
-      "body": "A payments company might keep feature flags, routing rules for bank partners and service leadership in an etcd or ZooKeeper cluster of five nodes spread across three availability zones. If one zone goes down, the remaining nodes still form a majority of three, so a new leader is elected within about a second and configuration stays writable. Because every write goes through the Raft log, two services can never see conflicting answers to “which node is the settlement leader”. The trade-off is that this store is slow for bulk data, so transaction records live elsewhere; only small, critical metadata goes through consensus."
+      "title": "Keep the configuration service writable during a zone outage",
+      "label": "Illustrative design",
+      "body": "Five voters store a delivery service’s routing rules. Place two in one zone, two in another and one in a third. Losing any one zone leaves at least three, enough to elect a leader and accept changes if they can communicate. Now try a placement of three, one and one. The total is the same but losing the largest zone leaves only two voters."
     },
     "pitfalls": [
       {
@@ -88,17 +88,17 @@
       }
     ],
     "takeaways": [
-      "A majority of 2f + 1 nodes tolerates f failures.",
-      "Randomised election timeouts make split votes rare.",
-      "An entry commits once a majority stores it.",
-      "Terms ensure an old leader steps down when it returns."
+      "Majorities use the configured membership.",
+      "A timeout triggers an election, not an automatic promotion.",
+      "A current-term change needs a majority to commit.",
+      "Distribute voters so a single failure won’t remove the majority."
     ],
     "extraQuestions": [
       {
         "id": "t45-d1",
         "type": "multiple_choice",
         "concept": "majority",
-        "prompt": "A five-node Raft cluster has two nodes down. Can the remaining three still elect a leader and commit writes?",
+        "prompt": "In a five-voter group, two machines are offline. The other three can communicate and have an eligible candidate. Can they make progress?",
         "choices": [
           {
             "id": "a",
@@ -120,10 +120,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Quorums count against the configured cluster size, not the survivors: a majority of 5 is 3, and all three survivors are up, so elections and commits proceed. Recounting against survivors would let a minority partition elect a leader."
+        "explanation": "The threshold is three of the five configured voters. Temporary failures don’t shrink the membership or change that threshold."
       }
     ],
-    "diagram": "client -> LEADER (term 7) --AppendEntries--> F1 ack\n                         \\--AppendEntries--> F2 (slow)\n majority (leader + F1) stored -> commit -> apply -> reply"
+    "diagram": "Five voters split into two groups.\nThree together → can elect a leader\nTwo together → cannot form a majority\nOnly one side can decide a new assignment."
   },
   "46": {
     "teaches": [
@@ -133,14 +133,14 @@
       "fencing"
     ],
     "mechanism": {
-      "title": "Taking a distributed lock safely",
+      "title": "Follow the permission all the way to storage",
       "steps": [
-        "A client asks the lock service (etcd, ZooKeeper, or Redis with care) for lock “invoice-job” with a lease time to live, such as 10 seconds.",
-        "If granted, the service also returns a fencing token: a number that increases with every grant (in etcd the revision, in ZooKeeper the zxid or a sequence node).",
+        "A scheduler requests a lease for one named resource. Agree on its scope first. A single lease for every job can hold up unrelated work. A separate lease per schedule lets two independent teams publish their own rotas in parallel.",
+        "A coordination service can issue a monotonically increasing grant number. Keep it separate from the random value sometimes used to identify the owner for safe release. A random owner ID distinguishes two clients, but can’t tell the store which grant came later.",
         "The holder renews the lease periodically, for example every 3 seconds, while it works.",
         "If the holder pauses (a long garbage-collection pause or a network blip) past the lease, the lease expires and another client gets the lock with a higher token.",
-        "Every write to the protected resource carries the token, and the resource rejects any token lower than the highest it has seen. The paused old holder, waking up with token 33 after token 34 was issued, is rejected.",
-        "Leader election is the same idea: the lock holder is the leader, and it must stop acting as leader once its lease expires."
+        "Each protected write compares its number with the largest grant the resource has accepted. Update the data and record the number atomically. This prevents an older grant overwriting a newer write. It doesn’t tell the resource about a change in ownership it hasn’t yet observed.",
+        "On losing the lease, stop scheduling new work. A replacement can resume from a durable job record. If a downstream service cannot enforce fencing, it may need its own idempotency key or another way to verify that the requested action is still valid."
       ]
     },
     "useWhen": [
@@ -159,9 +159,9 @@
       ],
       "rows": [
         [
-          "etcd / ZooKeeper lease",
-          "Strong (consensus-backed)",
-          "Fencing via revision or zxid"
+          "Consensus-backed lease",
+          "Orders grants",
+          "The protected store still needs to check them"
         ],
         [
           "Single Redis SET NX PX",
@@ -181,46 +181,46 @@
       ]
     },
     "numbers": {
-      "title": "Lease and renewal timing",
+      "title": "How long until another worker can take over?",
       "assumptions": [
-        "Lease TTL 10 s, renewal every 3 s",
-        "Worst observed GC pause 2 s, network delay 1 s"
+        "A lease lasts ten seconds and is renewed successfully every three seconds.",
+        "The last renewal succeeded at 12:00:00.",
+        "The owner crashes at 12:00:02 and the next worker checks once per second."
       ],
       "steps": [
-        "Between renewals there are 3 s of normal work, plus up to 2 s of pause and 1 s of network delay before the renewal lands.",
-        "Worst-case gap is 3 plus 2 plus 1, so 6 s, which is under the 10 s TTL, leaving 4 s of slack.",
-        "Failover takes up to the TTL: if the holder dies, others wait about 10 s before taking over.",
-        "A longer pause, say 12 s, would exceed the TTL, so fencing tokens are still required for safety."
+        "The last grant expires at about 12:00:10, eight seconds after the crash.",
+        "The next check can add up to another second, plus the time to acquire a replacement grant.",
+        "With a thirty-second lease the same crash would leave about twenty-eight seconds before expiry. A longer lease trades quicker recovery for more renewal slack."
       ],
-      "result": "Choose the TTL so normal renewals have slack, and accept that failover takes about one TTL; fencing covers the pauses timing cannot."
+      "result": "Recording the last successful renewal tells you more about the likely wait than measuring from the crash alone."
     },
     "india": {
-      "title": "One settlement job at a time",
-      "label": "Illustrative estimate",
-      "body": "Consider a lending app that runs a nightly job to compute EMIs due and trigger NACH auto-debit instructions to banks. Running it twice would debit customers twice, which is unacceptable. The job runs on three pods for availability, but each must take a lease in etcd before starting, and every debit instruction carries the fencing token and a per-loan idempotency key. If the leader pod stalls during a long pause and a second pod takes over, the stalled pod’s later writes carry the lower token and are rejected by the instruction table. The lock decides who should work, while the token and idempotency keys guarantee that no one does harm."
+      "title": "The old scheduler comes back",
+      "label": "Illustrative example",
+      "body": "A hospital’s shift planner pauses while saving tomorrow’s rota. Another planner takes over, receives grant 34 and publishes a newer schedule. The first planner wakes with grant 33. Checking the lease again can still leave a gap before the write. Ask the store to compare the grant and save the change in one operation. Try sending the old update after the new one. The published rota should remain unchanged."
     },
     "pitfalls": [
       {
-        "trap": "“I’ll use Redis SETNX as a lock for payments.”",
-        "say": "“A single Redis lock can be lost on failover; for correctness I’d use etcd leases plus fencing tokens checked by the resource.”"
+        "trap": "Treating a random owner value as an increasing token.",
+        "say": "A random value is useful for a conditional release. To order writers, use an increasing grant checked by storage."
       },
       {
-        "trap": "Assuming the lock holder knows when its lease expired.",
-        "say": "“A paused process cannot tell its lease expired, so every write carries a fencing token that the storage checks.”"
+        "trap": "Assuming the old leader notices expiry before acting.",
+        "say": "Put the protection on each write and make the scheduled operation safe to resume."
       }
     ],
     "takeaways": [
-      "Locks need leases so a dead holder does not block forever.",
-      "Leases alone are unsafe under pauses; use fencing tokens.",
-      "Use a consensus-backed store for correctness-critical locks.",
-      "Prefer constraints and conditional writes when they suffice."
+      "Use expiry to recover from a dead owner.",
+      "Use an increasing grant to reject late writes after a newer one.",
+      "Release only the lease you own.",
+      "Use a separate operation ID for work that mustn’t repeat."
     ],
     "extraQuestions": [
       {
         "id": "t46-d1",
         "type": "multiple_choice",
         "concept": "fencing",
-        "prompt": "A paused lock holder wakes up after its lease expired and tries to write. What stops it from corrupting data?",
+        "prompt": "Two workers take turns holding a lease. A late request from the earlier worker arrives after the next worker has written. Which protection acts at the right place?",
         "choices": [
           {
             "id": "a",
@@ -228,7 +228,7 @@
           },
           {
             "id": "b",
-            "label": "Its lease automatically renews"
+            "label": "Its lease renews itself in the background"
           },
           {
             "id": "c",
@@ -236,16 +236,16 @@
           },
           {
             "id": "d",
-            "label": "Nothing; this cannot happen"
+            "label": "A longer interval between renewals"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Each new grant gets a higher token, and the resource rejects writes with a token lower than the highest seen."
+        "explanation": "The data store has seen a larger grant number and can refuse the earlier one. Merely increasing the timeout won’t stop a delayed request."
       }
     ],
-    "diagram": "A gets lock (token 33) ... long GC pause ...   lease expires\nB gets lock (token 34) -> write(34) accepted\nA wakes -> write(33) -> storage: 33 < 34 -> REJECTED"
+    "diagram": "A gets grant 33 and pauses.\nB gets grant 34 and saves the schedule.\nA wakes with 33 → store has seen 34 → reject"
   },
   "47": {
     "teaches": [
@@ -254,13 +254,13 @@
       "vector"
     ],
     "mechanism": {
-      "title": "How logical clocks order events without trusting wall clocks",
+      "title": "Follow the information one process can know",
       "steps": [
-        "Physical clocks drift and are corrected by NTP, so two servers may disagree by milliseconds or more; “later timestamp” does not reliably mean “happened later”.",
+        "Separate the order of events on one process from the order across processes. A can finish editing a list and then send the result to B. The receive on B follows the send on A. A separate edit on C may have no connection to either event.",
         "Lamport clock: each process keeps a counter. Increment it before each event; attach it to messages; on receive, set the counter to the maximum of local and received, plus 1.",
-        "This guarantees that if A happened before B, then L(A) < L(B). The reverse is not true: L(A) < L(B) does not prove A caused B.",
-        "Vector clock: each process keeps a vector with one counter per process. It increments its own entry on each event and, on receive, takes the element-wise maximum and then increments its own entry.",
-        "Compare vectors: if every entry of V(A) is less than or equal to V(B) and at least one is smaller, A happened before B. If neither dominates, the events are concurrent: a true conflict.",
+        "If A happened before B in this sense, its Lamport stamp is smaller. A system that must sort every event can break equal stamps with a process ID. That gives a repeatable ordering for display. It doesn’t manufacture a dependency between unrelated edits.",
+        "A vector clock keeps one counter per participant. A local event advances the process’s own position. On receipt, combine the two histories by taking the maximum at each position, then advance the receiver’s own position. The result includes what both sides knew.",
+        "Compare the vectors position by position. If all the counters in A are at most those in B and at least one is smaller, A precedes B. If each is larger somewhere, the updates are concurrent. Whether that needs a human decision depends on the operation. Independent additions to a set may merge automatically.",
         "Stores like the original Dynamo used version vectors to detect concurrent updates and keep both versions as siblings for the application to merge."
       ]
     },
@@ -300,52 +300,53 @@
         ],
         [
           "Hybrid logical clock",
-          "Yes, close to wall time",
+          "Preserves causal order in one direction",
           "No",
-          "Timestamp plus counter"
+          "Physical time plus counter"
         ]
       ]
     },
     "numbers": {
-      "title": "Working a Lamport example",
+      "title": "Merge a message into a vector clock",
       "assumptions": [
-        "Process P starts at 0, Q starts at 0"
+        "The entries are ordered A, B, C.",
+        "A sends a message stamped (4,1,0).",
+        "B’s local vector before receipt is (2,3,1)."
       ],
       "steps": [
-        "P does a local event: P = 1. P sends message m with timestamp 2 (incremented to 2 on send).",
-        "Q does two local events: Q = 1, then Q = 2.",
-        "Q receives m (timestamp 2): Q = max(2, 2) plus 1 = 3.",
-        "So the receive event (3) is ordered after the send (2), as causality requires, even though Q’s clock started independently."
+        "Compare A’s entries and keep 4, the larger of 4 and 2.",
+        "For B, keep 3. For C, keep 1. The combined history is (4,3,1).",
+        "Increment B’s own entry for the arrival. B now records (4,4,1)."
       ],
-      "result": "Lamport clocks always order a receive after its send by taking the maximum and adding one."
+      "result": "The result includes both earlier histories. Check each column against the original pair. No counter went backwards, and the receive event added one local step."
     },
     "india": {
-      "title": "Offline edits to a shared shopping list",
-      "label": "Illustrative estimate",
-      "body": "A family in Chennai shares a grocery list in an app. Amma edits “milk ×2” to “milk ×3” on her phone in a basement with no signal, while Appa, online, changes it to “milk ×1”. When Amma’s phone reconnects, wall-clock timestamps would let whichever phone’s clock happens to be ahead silently win. With version vectors, the server sees that neither edit includes the other, so the edits are concurrent, and the app shows both values or applies a merge rule (keep the larger quantity). Detecting that a conflict exists is the clock’s job; resolving it is a product decision."
+      "title": "How many cartons of milk?",
+      "label": "Illustrative example",
+      "body": "A Chennai family shares a shopping list. Two phones show two cartons of milk. One person changes the quantity to three in a basement with no signal. The other changes it to one online. Neither person saw the other edit. Version vectors can reveal that relationship when the phones reconnect. Should the app keep three, keep one or ask? The clock cannot tell you what the family meant."
     },
     "pitfalls": [
       {
-        "trap": "“We’ll order events by server timestamp.”",
-        "say": "“Server clocks skew; for causality I’d use Lamport or hybrid logical clocks, and version vectors to detect concurrent writes.”"
+        "trap": "Sorting edits by wall time and assuming the last one knew about the rest.",
+        "say": "Follow the messages or compare versions. A time reading alone can’t show what another device had seen."
       },
       {
-        "trap": "Claiming Lamport clocks detect concurrency.",
-        "say": "“Lamport ordering is consistent with causality but cannot tell concurrent events apart; vector clocks can.”"
+        "trap": "Treating conflict detection as a merge policy.",
+        "say": "Decide which changes combine safely and which ones need the user’s input."
       }
     ],
     "takeaways": [
-      "Wall clocks drift, so timestamps do not prove order.",
-      "Lamport: if A happened before B then L(A) < L(B), not the reverse.",
-      "Vector clocks detect concurrent updates.",
-      "Detecting a conflict is separate from resolving it."
+      "A receive event follows its send.",
+      "A Lamport counter preserves that order but can’t prove the reverse inference.",
+      "Incomparable vectors reveal concurrent changes.",
+      "The product decides how to merge them."
     ],
     "extraQuestions": [
       {
         "id": "t47-d1",
         "type": "multiple_choice",
         "concept": "vector",
-        "prompt": "Version vectors {P:2, Q:1} and {P:1, Q:2} belong to two updates of the same key. What are they?",
+        "prompt": "Compare versions (2,1) and (1,2). The first number counts P’s changes and the second counts Q’s. What is their relationship?",
         "choices": [
           {
             "id": "a",
@@ -367,10 +368,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Neither vector is less than or equal to the other in every entry, so the updates are concurrent."
+        "explanation": "P’s history is ahead in the first version and Q’s is ahead in the second. Neither history contains all of the other’s edits."
       }
     ],
-    "diagram": "P: [1] --send m(2)--> \nQ: [1] [2] --recv m--> max(2,2)+1 = [3]\nvectors: {P:1,Q:0} vs {P:0,Q:1} -> neither dominates -> concurrent"
+    "diagram": "A sends a message at logical time 5.\nB’s own clock reads 3.\nReceive → max(3, 5) + 1 = 6\nA later timestamp alone cannot prove a cause."
   },
   "48": {
     "teaches": [
@@ -379,14 +380,14 @@
       "indirect"
     ],
     "mechanism": {
-      "title": "How gossip spreads state and detects failures",
+      "title": "A missed heartbeat becomes a membership update",
       "steps": [
         "Every second (one gossip round), each node picks a few random peers and exchanges what it knows: membership, heartbeat counters, versions of metadata.",
-        "Each node merges what it hears, keeping the newer version of each entry. Information spreads like an epidemic: the number of informed nodes roughly multiplies each round.",
-        "Failure detection: each node increments its own heartbeat counter; if a node’s counter stops increasing in what others hear, it becomes suspect.",
-        "A phi-accrual detector (used by Cassandra and Akka) outputs a suspicion level from the observed distribution of heartbeat arrival times, instead of a fixed timeout, adapting to slow networks.",
-        "SWIM-style indirect probing: if node A’s direct ping to B fails, A asks a few other nodes to ping B. Only if they also fail is B marked suspect, which avoids false alarms from one bad link.",
-        "Suspect nodes get a grace period to refute (by gossiping a higher incarnation number) before being declared dead."
+        "When peers exchange their views, a version lets them keep the newer entry rather than replacing it with an older report. As more peers learn a change, more can pass it on. The first few rounds can expand quickly. Finding the last few uninformed peers can take longer.",
+        "Failure detection is a separate job. A heartbeat counter can show that a peer made progress recently. If it stops advancing, the observer can record a suspicion and try another path. A delayed observer may itself be the machine having trouble.",
+        "A phi-accrual detector estimates how surprising a heartbeat delay is from recent arrivals. As the quiet period lengthens, suspicion can grow. The detector reports a score. The application decides when to route traffic elsewhere and when to take a more expensive action.",
+        "In a SWIM-style protocol, A first probes B directly. After a timeout it asks several peers to try B on its behalf. An indirect reply can resolve the suspicion. If all routes fail, A still cannot prove that B has crashed. The peers may share the same network problem.",
+        "A suspected member can refute an old report by issuing a newer membership version, often called an incarnation number. A grace period gives that message time to spread. Pick the duration using observed delays and the cost of a false removal."
       ]
     },
     "useWhen": [
@@ -425,53 +426,53 @@
         ],
         [
           "SWIM with indirect probes",
-          "Bounded",
-          "Constant per node",
-          "Lower, thanks to indirect checks"
+          "Direct checks plus extra attempts and a grace period",
+          "A small number of probes per member",
+          "Other paths can disprove a suspicion"
         ]
       ]
     },
     "numbers": {
-      "title": "How fast gossip reaches everyone",
+      "title": "What changes when each machine tells two peers?",
       "assumptions": [
-        "1,000 nodes",
-        "Each informed node tells 2 random peers per 1-second round (fan-out 2)"
+        "A cluster has 1,000 members.",
+        "Every informed machine attempts two contacts per second.",
+        "For the ideal estimate, assume every contact reaches someone new until everyone knows."
       ],
       "steps": [
-        "Informed nodes roughly triple each round at first: 1, then 3, then 9, then 27.",
-        "3 to the power 6 is 729 and 3 to the power 7 is 2,187, so about 7 rounds cover 1,000 nodes in the ideal case.",
-        "Random duplicates slow the tail, so in practice allow roughly 10 rounds, about 10 seconds.",
-        "Each node sends only 2 messages per round regardless of cluster size, about 2,000 messages per second cluster-wide."
+        "Count the original holders as well as the people they tell. One becomes three, then nine, then twenty-seven.",
+        "After six rounds the ideal count is 729. A seventh can reach the remaining 271 members.",
+        "Once all 1,000 participate, two sends per member mean 2,000 outgoing contacts per second across the cluster, before replies."
       ],
-      "result": "Gossip spreads to 1,000 nodes in roughly log-base-3 of 1,000, about 7 rounds ideal and about 10 in practice, at a constant cost per node."
+      "result": "Seven seconds is a best case for this model. Measure the time until the last member gets the update when contacts repeat and some messages arrive late."
     },
     "india": {
-      "title": "A storage cluster across zones",
-      "label": "Illustrative estimate",
-      "body": "Imagine a Cassandra cluster of 300 nodes for a messaging app, spread across three zones in an Indian cloud region. A brief network hiccup in one zone delays some heartbeats. A fixed 2-second timeout would mark healthy nodes dead and trigger needless data movement, while the phi-accrual detector notices that heartbeat delays were already variable and raises suspicion gradually. Membership changes spread to all 300 nodes through gossip within a few seconds, without any central server that could itself fail."
+      "title": "One route goes quiet",
+      "label": "Illustrative example",
+      "body": "In a three-zone messaging service, A stops hearing from C. Before moving C’s work, ask B whether it can still reach C. If B gets a quick reply, one route may be broken. Compare the delay with recent heartbeat times and share the observation with neighbours. Now cut power to C in a rehearsal. Measure how quickly the group agrees and how much work moves during each test."
     },
     "pitfalls": [
       {
-        "trap": "“A central server will ping every node.”",
-        "say": "“At hundreds of nodes I’d use gossip with SWIM-style indirect probes so there is no central failure point and fewer false positives.”"
+        "trap": "Removing a member after one missed signal.",
+        "say": "Use a cheap second opinion before triggering an expensive redistribution of work."
       },
       {
-        "trap": "Using gossip for leader election.",
-        "say": "“Gossip is eventually consistent; leader election needs consensus such as Raft.”"
+        "trap": "Using a rumour to decide who can commit changes.",
+        "say": "Use consensus for a single authoritative decision. Gossip can spread news of that decision afterwards."
       }
     ],
     "takeaways": [
-      "Gossip spreads information in about log n rounds.",
-      "Load per node stays constant as the cluster grows.",
-      "Phi-accrual adapts suspicion to observed network behaviour.",
-      "Indirect probes reduce false failure detections."
+      "Distinguish a missing reply from a confirmed failure.",
+      "Try an indirect route before moving work.",
+      "Use observed heartbeat intervals to interpret a delay.",
+      "Gossip spreads news but doesn’t make a group agree at one instant."
     ],
     "extraQuestions": [
       {
         "id": "t48-d1",
         "type": "multiple_choice",
         "concept": "indirect",
-        "prompt": "Why does SWIM ask other nodes to ping a node that missed a direct ping?",
+        "prompt": "B reaches C even though A’s check timed out. Why is that result useful?",
         "choices": [
           {
             "id": "a",
@@ -493,10 +494,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Indirect probes distinguish a dead node from a single failed link, reducing false positives."
+        "explanation": "It points to a possible path problem and can prevent an unnecessary removal. A reply is evidence about reachability at that moment, not a promise of future health."
       }
     ],
-    "diagram": "round 1: A -> B, C\nround 2: A, B, C -> 6 more\nround 3: ... ~3x per round -> all 1,000 nodes in ~7-10 rounds"
+    "diagram": "A hears nothing from C → ask B to check\nB hears C → investigate the A to C route\nB also misses C → gather more evidence\nShare the updated view with neighbours."
   },
   "49": {
     "teaches": [
@@ -506,14 +507,14 @@
       "cms"
     ],
     "mechanism": {
-      "title": "How the three probabilistic structures work",
+      "title": "Inspect what each summary remembers",
       "steps": [
         "Bloom filter: a bit array of m bits and k hash functions. To add an item, set the k bits its hashes point to. To query, check those k bits: if any is 0, the item is definitely absent; if all are 1, it is probably present.",
-        "False positives happen when other items happened to set all k bits. False negatives never happen, unless items are deleted, which a plain Bloom filter does not support.",
+        "False positives happen when other items have already set every position a key needs. A plain Bloom filter doesn’t support deleting an item by clearing its bits. Another item may still rely on those positions. Check whether every update has actually reached the filter before trusting a negative.",
         "HyperLogLog: hash each item, use the first few bits to pick one of many registers, and record the longest run of leading zeros seen in the rest. Rare long runs imply many distinct items; averaging across registers gives a count estimate.",
-        "Redis HyperLogLog uses about 12 KB per counter and has a standard error of about 0.81%, whether it counts thousands or billions of distinct items.",
-        "Count-Min Sketch: a small table of d rows by w counters. Each item increments one counter per row; its estimated count is the minimum of its d counters. Estimates may be too high (collisions), never too low.",
-        "All three trade a small, bounded error for huge memory savings, and all merge easily across servers."
+        "The Redis implementation of HyperLogLog uses up to 12 KB per counter and reports a standard error of about 0.81%. That describes the spread of the estimation error across repeated trials. It doesn’t guarantee that every answer will be within 1% of the true count.",
+        "A Count-Min sketch stores rows of counters. An item increments one counter in each row. At query time take the smallest of those counters. For ordinary positive increments without overflow, none of the counters can miss this item’s contributions, but some can include increments from other items.",
+        "For a national dashboard, merge compatible regional summaries. Adding two estimates of distinct visitors directly would count people who appear in both regions twice. A compatible HyperLogLog merge combines its registers before producing one estimate."
       ]
     },
     "useWhen": [
@@ -540,9 +541,9 @@
         ],
         [
           "HyperLogLog",
-          "How many distinct?",
-          "About 0.81% (Redis)",
-          "About 12 KB per counter"
+          "How many different items?",
+          "Redis standard error about 0.81%",
+          "Up to 12 KB in Redis"
         ],
         [
           "Count-Min Sketch",
@@ -573,36 +574,36 @@
       "result": "A 1% Bloom filter over 100 million keys fits in about 120 MB with 7 hash functions, far smaller than storing the keys."
     },
     "india": {
-      "title": "Daily unique viewers of a streaming show",
-      "label": "Illustrative estimate",
-      "body": "An OTT app wants “unique viewers today” for each of thousands of shows across India. Exact sets of user ids would need gigabytes per popular show. A HyperLogLog per show per day takes about 12 KB in Redis, and the app can merge per-region counters to get national totals with under 1% error, which is fine for a dashboard. For billing advertisers by impressions, though, the company would use exact event logs processed in a warehouse, because an error of even 0.8% on a large invoice is real money."
+      "title": "Who watched a show in two cities?",
+      "label": "Illustrative design",
+      "body": "A viewer starts an episode in Mumbai and finishes it in Pune. Adding the two regional totals would count that account twice. The dashboard can use a HyperLogLog for each region with the same account identifiers and merge the summaries before estimating the national audience. If a partner needs exact evidence of billable events, keep those records separately and agree how retries and duplicate events are handled."
     },
     "pitfalls": [
       {
-        "trap": "Saying a Bloom filter can return false negatives.",
-        "say": "“A Bloom filter can say probably present when absent, but never absent when present.”"
+        "trap": "Treating an estimate’s standard error as a maximum error.",
+        "say": "Measure the variation on data with a known exact answer. A single estimate can miss by more than one standard error."
       },
       {
-        "trap": "Using approximate counts for billing.",
-        "say": "“HyperLogLog is fine for dashboards; billing uses exact logs.”"
+        "trap": "Treating a stale filter as an authoritative index.",
+        "say": "Know how new keys reach the filter and use a database check when the cost of an incorrect decision is high."
       }
     ],
     "takeaways": [
-      "Bloom filters: no false negatives, tunable false positives.",
-      "About 9.6 bits per item gives a 1% false-positive rate.",
-      "HyperLogLog counts distinct items in about 12 KB with under 1% error.",
-      "Count-Min overestimates frequencies; never use sketches for billing."
+      "Bloom filters can rule out membership in the set they represent.",
+      "HyperLogLog estimates distinct items.",
+      "Count-Min estimates frequency and can include other items’ contributions.",
+      "Check the consequence of the error before choosing a summary."
     ],
     "extraQuestions": [
       {
         "id": "t49-d1",
         "type": "multiple_choice",
         "concept": "bloom",
-        "prompt": "A Bloom filter says a key IS in the set. What can you conclude?",
+        "prompt": "Every bit a key would set in a Bloom filter is already on. What can you conclude?",
         "choices": [
           {
             "id": "a",
-            "label": "It is probably present, but could be a false positive"
+            "label": "The key might have been added"
           },
           {
             "id": "b",
@@ -614,15 +615,15 @@
           },
           {
             "id": "d",
-            "label": "Nothing at all"
+            "label": "Nothing useful"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A positive only means all the key’s bits are set, which other keys’ inserts can also cause. Negatives are certain while positives are probabilistic; that asymmetry is the point of the structure."
+        "explanation": "The key may be present. Several different inserted keys can also set all the positions you checked."
       }
     ],
-    "diagram": "Bloom (m bits, k=3): add 'ravi' -> set bits 3, 9, 14\nquery 'anu' -> bits 3, 7, 14 -> bit 7 is 0 -> definitely absent\nquery 'om'  -> bits 3, 9, 14 all 1 -> probably present (check DB)"
+    "diagram": "Mango checks positions 3, 7 and 14.\nAny one off → absent from this filter\nAll on → possibly present → check registry\nA unique claim decides ownership."
   }
 }

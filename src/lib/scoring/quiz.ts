@@ -13,7 +13,7 @@ export interface QuizSummary {
 }
 
 export function computeQuizSummary(
-  questions: Question[],
+  questions: Pick<Question, 'id'>[],
   results: Record<string, boolean>,
   hearts: number,
 ): QuizSummary {

@@ -20,6 +20,13 @@ describe('lesson interactives', () => {
       for (let x = min; x <= max + 1e-9; x += step) {
         const out = MODELS[it_.model].run(Number(x.toFixed(6)), it_.params)
         for (const r of out.rows) expect(r.value, `${t.id} at ${x}`).not.toMatch(/NaN|Infinity|undefined/)
+        const graph = out.rows.filter(r => r.plot !== undefined)
+        expect(graph).toHaveLength(1)
+        expect(Number.isFinite(graph[0]!.plot)).toBe(true)
+        if (graph[0]!.reference !== undefined) {
+          expect(Number.isFinite(graph[0]!.reference)).toBe(true)
+          expect(graph[0]!.legend).toMatch(/[0-9]/)
+        }
         if (out.verdict) {
           verdicts++
           if (out.verdict.ok) okSeen = true

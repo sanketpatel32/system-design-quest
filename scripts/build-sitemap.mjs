@@ -1,6 +1,8 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { writeGenerated } from './write-generated.mjs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { sets } from '../src/content/sets.ts'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const topics = JSON.parse(readFileSync(join(root, 'src/content/generated/topics.json'), 'utf8'))
@@ -13,6 +15,9 @@ const sections = [
 
 const paths = [
   '/',
+  '/find',
+  '/sets',
+  ...sets.map((s) => `/sets/${s.slug}`),
   ...sections.map((s) => `/s/${s}`),
   '/play',
   '/interview',
@@ -30,5 +35,5 @@ const xml =
   paths.map((p) => `  <url><loc>${ORIGIN}${p}</loc></url>`).join('\n') +
   '\n</urlset>\n'
 
-writeFileSync(join(root, 'public/sitemap.xml'), xml)
+await writeGenerated(join(root, 'public/sitemap.xml'), xml)
 console.log(`sitemap.xml: ${paths.length} URLs`)

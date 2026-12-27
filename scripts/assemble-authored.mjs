@@ -2,7 +2,8 @@
 /**
  * Assemble scripts/authored/*.json into src/content/generated/topics.json
  */
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
+import { writeGenerated } from './write-generated.mjs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -122,5 +123,5 @@ const supify = (v) =>
 for (let i = 0; i < topics.length; i++) topics[i] = supify(topics[i])
 
 topics.sort((a, b) => a.id - b.id)
-writeFileSync(out, JSON.stringify(topics, null, 2))
+await writeGenerated(out, JSON.stringify(topics, null, 2))
 console.log(`Assembled ${topics.length} topics from ${files.length} files (+${deepCount} deep lessons, +${bossDeepCount} boss briefs, +${interCount} interactives) -> ${out}`)

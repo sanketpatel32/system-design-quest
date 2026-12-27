@@ -25,7 +25,7 @@ test.describe('phone layout', () => {
 
 test.describe('phone diagrams', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 740 } })
-  test('wide diagrams fit the card on a phone and open full screen with pan and close', async ({ page }) => {
+  test('wide diagrams fit the card on a phone and open full screen with pan and close', async ({ page }, info) => {
     await page.goto('/topic/capacity-planning-for-a-service?unlockAll=1')
     const fig = page.getByTestId('sketch-figure').first()
     await fig.scrollIntoViewIfNeeded()
@@ -38,14 +38,40 @@ test.describe('phone diagrams', () => {
     // Opens at actual size so a wide diagram pans sideways; Fit screen shows the whole thing
     const body = page.getByTestId('diagram-viewer-body')
     await expect.poll(() => body.evaluate((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth)).toBe(true)
+    await expect(viewer.getByRole('button', { name: 'Close the diagram' })).toBeFocused()
+    const initial = await body.evaluate(el => el.scrollWidth)
+    await viewer.getByRole('button', { name: 'Zoom in' }).click()
+    await expect(viewer.getByRole('status')).toHaveText('125%')
+    expect(await body.evaluate(el => el.scrollWidth)).toBeGreaterThan(initial)
+    await body.press('ArrowRight')
+    await expect.poll(() => body.evaluate(e => e.scrollLeft)).toBeGreaterThan(0)
+    const strip = viewer.getByRole('slider', { name: 'Pan across the diagram' })
+    await strip.press('End')
+    await expect.poll(() => body.evaluate(e => e.scrollWidth - e.scrollLeft - e.clientWidth)).toBeLessThanOrEqual(1)
+    await page.screenshot({ path: info.outputPath('zoomed.png') })
     await page.getByRole('button', { name: 'Fit screen' }).click()
+    await expect(strip).toBeHidden()
     await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
     await page.keyboard.press('Escape')
     await expect(viewer).toBeHidden()
+    await expect(fig.getByTestId('diagram-zoom')).toBeFocused()
     await page.getByTestId('diagram-zoom').first().click()
     await page.getByRole('button', { name: 'Close the diagram' }).click()
     await expect(viewer).toBeHidden()
   })
+})
+
+test('a failed diagram has a description, a retry and a keyboard-accessible reading view', async ({ page }) => {
+  await page.route('**/diagrams/243.svg', route => route.abort(), { times: 1 })
+  await page.goto('/topic/subnets-and-cidr')
+  const fig = page.getByTestId('sketch-figure')
+  await fig.scrollIntoViewIfNeeded()
+  await expect(fig.getByRole('status')).toContainText('couldn’t load')
+  await expect(fig).toContainText('printer at .100')
+  await fig.getByRole('button', { name: 'Retry diagram' }).click()
+  await expect.poll(() => fig.locator('img').evaluate(el => el.naturalWidth)).toBeGreaterThan(100)
+  await fig.getByText('Read the diagram').press('Enter')
+  await expect(fig.getByText(/With a \/26 the laptop/)).toBeVisible()
 })
 
 test('phone shell respects notches and the dynamic viewport', async ({ page }) => {
@@ -90,16 +116,16 @@ test('lesson card dots and quiz question dots are 44px tall tap targets', async 
   }
 })
 
-test('map unit toggles, map view switch and lesson section chips are 44px tap targets', async ({ page }) => {
+test('map unit toggles, map view switch and lesson sections are 44px tap targets', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/s/system-design?unlockAll=1')
   await expect(page.getByTestId('jump-current')).toBeVisible()
   for (const b of await page.locator('[data-testid^="unit-toggle-"]').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   for (const b of await page.getByRole('group', { name: 'Map view' }).getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await page.goto('/topic/where-to-cache?unlockAll=1')
-  const chips = page.locator('.section-chip')
-  await chips.first().scrollIntoViewIfNeeded()
-  for (const b of await chips.all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  const sections = page.locator('.deep-card > summary, .lesson-track button, .lesson-track a')
+  await expect(page.locator('.deep-card > summary')).toHaveCount(7)
+  for (const b of await sections.all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44)
 })
 
 test('cheat sheet links are 44px tap targets on a phone', async ({ page }) => {
@@ -146,12 +172,12 @@ test('estimate input opens the number keypad and stays clear of the Submit bar w
   }).toBe(true)
 })
 
-test('phone first screens reach the content: lesson goals fold away, the first card starts on screen', async ({ page }) => {
+test('phone first screens reach the problem and let learners open the goals', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/topic/capacity-planning-for-a-service?unlockAll=1')
   const goals = page.getByTestId('lesson-goals')
-  await expect(goals).toBeVisible()
-  const card = page.getByText(/^Card 1 of/)
+  await expect(goals.locator('summary')).toBeInViewport()
+  const card = page.getByTestId('problem-lab').getByRole('heading')
   expect((await card.boundingBox())!.y).toBeLessThan(740 * 0.5)
   await goals.locator('summary').click()
   await expect(goals.locator('li').first()).toBeVisible()
@@ -162,6 +188,8 @@ test('phone first screens reach the content: lesson goals fold away, the first c
 test('phone held sideways: header scrolls away and the tab bar is icon-only but still labelled', async ({ page }) => {
   await page.setViewportSize({ width: 740, height: 360 })
   await page.goto('/topic/where-to-cache?unlockAll=1')
+  // The shell appears before the full lesson. Wait until there is a page to scroll.
+  await expect(page.getByTestId('problem-lab')).toBeVisible()
   const tabbar = page.locator('nav.tabbar')
   expect((await tabbar.boundingBox())!.height).toBeLessThanOrEqual(52)
   await expect(tabbar.getByRole('link', { name: 'Review' })).toBeVisible()
@@ -181,6 +209,7 @@ test.describe('boss canvas on a touch phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
   test('empty canvas lets the page scroll, zoom buttons are 44px, minimap hidden', async ({ page }) => {
     await page.goto('/boss/url-shortener?unlockAll=1')
+    await page.getByRole('button', { name: /Stage 4.*Canvas/ }).click()
     const flow = page.locator('.boss-flow')
     await flow.scrollIntoViewIfNeeded()
     await expect(page.getByTestId('canvas-touch-hint')).toBeVisible()
@@ -193,4 +222,49 @@ test.describe('boss canvas on a touch phone', () => {
     }
     expect((await flow.boundingBox())!.height).toBeLessThanOrEqual(844 * 0.62 + 1)
   })
+})
+
+test('step through the arrows on a small diagram, read them as text and return to the overview', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 710 })
+  await page.goto('/topic/subnets-and-cidr')
+  const fig = page.getByTestId('sketch-figure')
+  await fig.getByRole('button', { name: 'Trace arrows' }).press('Enter')
+  await expect(fig.getByRole('status')).toContainText('Printer A')
+  await fig.getByRole('button', { name: 'Next arrow' }).press('Space')
+  await expect(fig.getByRole('status')).toContainText('other block')
+  await expect(fig.getByRole('status')).toContainText('Gateway')
+  await expect(fig.locator('polyline')).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath('trace-narrow.png') })
+  await fig.getByRole('button', { name: 'Next arrow' }).click()
+  await expect(fig.getByRole('status')).toContainText('Printer B')
+  await fig.getByRole('button', { name: 'Show all arrows' }).click()
+  await fig.getByText('Read the diagram').click()
+  await expect(fig.getByRole('listitem')).toHaveCount(3)
+  await expect(fig.getByRole('listitem').last()).toContainText('Printer B')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('a missing drawing still has its complete list of connections', async ({ page }) => {
+  await page.route('**/diagrams/65.svg', route => route.abort())
+  await page.goto('/topic/stream-processing')
+  const fig = page.getByTestId('sketch-figure')
+  await fig.scrollIntoViewIfNeeded()
+  await expect(fig.getByRole('status')).toContainText('couldn’t load')
+  await fig.getByText('Read the diagram').click()
+  await expect(fig.getByRole('listitem').first()).toContainText('12:00:50')
+  await expect(fig.getByRole('listitem').last()).toContainText('Leave count alone')
+})
+
+test('diagram tracing distinguishes the alternative cancellation path', async ({ page }, info) => {
+  await page.goto('/topic/2pc-saga')
+  const fig = page.getByTestId('sketch-figure')
+  await fig.getByRole('button', { name: 'Trace arrows' }).click()
+  await fig.getByRole('button', { name: 'Previous arrow' }).click()
+  await expect(fig.getByRole('status')).toContainText('Alternative')
+  await expect(fig.getByRole('status')).toContainText('Check payment')
+  await fig.screenshot({ path: info.outputPath('trace-saga.png') })
+  await fig.getByTestId('diagram-zoom').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(fig.getByRole('status')).toContainText('Check payment')
 })

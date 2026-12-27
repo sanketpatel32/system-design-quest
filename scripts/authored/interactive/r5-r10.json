@@ -1,61 +1,61 @@
 {
   "21": {
     "kind": "tradeoff",
-    "title": "SQL or NoSQL for orders?",
-    "prompt": "Choose a store for these constraints.",
+    "title": "The finance team needs a refund report",
+    "prompt": "Which store lets you express the report as a join and confirm a refund in a transaction?",
     "choices": [
       {
         "id": "a",
-        "label": "A relational database such as PostgreSQL",
-        "feedback": "Right: relational data, multi-row transactions and joins, at a write rate one well-tuned primary can often handle."
+        "label": "Relational tables with transaction support",
+        "feedback": "Foreign keys connect the records. A query can join them, and a transaction can save the refund with the matching order change."
       },
       {
         "id": "b",
-        "label": "A key-value store, with joins done in the app",
-        "feedback": "You’d rebuild transactions and joins by hand for data that is naturally relational."
+        "label": "A key-value store with a single item per operation",
+        "feedback": "Looking up a known item is easy. The app would need to collect and combine records for every new report."
       },
       {
         "id": "c",
-        "label": "A graph database",
-        "feedback": "Nothing here is a deep relationship traversal; graphs fit social or fraud networks."
+        "label": "A graph prepared for many-hop searches",
+        "feedback": "The report combines a known set of tables. There’s no chain of unknown length to explore."
       }
     ],
     "correctId": "a",
-    "reveal": "Choose by access pattern. Orders, items, payments and refunds need atomic multi-row changes and ad-hoc reports. Measure before assuming 2,000 writes/s is too much for one primary; add replicas and partitioning when numbers demand it.",
+    "reveal": "Start with the transaction and the hardest report. Benchmark both at the expected load before assuming one database is too small or adding another store.",
     "setup": [
-      "Orders with line items, payments and refunds",
-      "Finance runs reports joining all four",
-      "About 2,000 writes per second at peak"
+      "Each order can have several items, payments and refunds.",
+      "The report combines all four.",
+      "A sale can bring 2,000 writes a second."
     ]
   },
   "22": {
     "kind": "predict",
-    "title": "Keys for a chat table",
-    "prompt": "In Cassandra, the main query is “the latest 50 messages in conversation X”. Which keys fit?",
+    "title": "The history tab changes",
+    "prompt": "A new screen shows one person’s latest 20 comments across all groups. The existing history is grouped by chat. Which additional layout fits the new read?",
     "choices": [
       {
         "id": "a",
-        "label": "Partition by conversation_id, cluster by message time descending",
-        "feedback": "Right: one partition per conversation, already in the order you read."
+        "label": "Group by author and order by time, newest first",
+        "feedback": "The app knows the author ID. A time-ordered list for that author gives the first page directly."
       },
       {
         "id": "b",
-        "label": "Partition by message_id",
-        "feedback": "Every message lands in a different partition, so one conversation is scattered everywhere."
+        "label": "Give every comment a different partition",
+        "feedback": "A comment ID fetches one record. The new screen doesn’t start with a list of IDs."
       },
       {
         "id": "c",
-        "label": "Partition by date",
-        "feedback": "All of today’s messages crowd into one hot partition."
+        "label": "Group by day and order by chat",
+        "feedback": "All authors share today’s partition. The screen would have to look through unrelated conversations to find this person’s comments."
       }
     ],
     "correctId": "a",
-    "reveal": "Model NoSQL tables around the query. Very busy group chats may also need a time bucket in the partition key so no single partition grows without bound."
+    "reveal": "A second layout can make a frequent read cheap. Keep a way to repair the copy if a write reaches the original history but misses the author view."
   },
   "23": {
     "kind": "slider",
-    "title": "How deep does a B-tree grow?",
-    "prompt": "Grow the table and watch the depth of a B-tree with fan-out 100.",
+    "title": "When does the tree grow a level?",
+    "prompt": "Each page holds 100 entries or points to 100 children. Increase the table size tenfold at each step. Find the first setting that needs five levels.",
     "model": "btree-levels",
     "params": {
       "fanout": 100
@@ -68,137 +68,137 @@
       "initial": 6,
       "log10": true
     },
-    "takeaway": "From a thousand rows to ten billion, depth only goes from 2 to 5 levels. An indexed lookup stays a handful of page reads, and the top levels usually sit in memory, while a full scan grows with every row."
+    "takeaway": "In this full-tree model, four levels hold exactly 100 million entries. The next slider position is a billion, so the tree needs a fifth level. A full scan would inspect ten times as many rows."
   },
   "24": {
     "kind": "tradeoff",
-    "title": "Copy the seller name?",
-    "prompt": "Choose the data model for this read path.",
+    "title": "Should a live list copy the name?",
+    "prompt": "A restaurant dashboard has one expensive join. The product team can tolerate a short delay after a rename. Which change targets that cost?",
     "choices": [
       {
         "id": "a",
-        "label": "Copy the seller name into each order row, and update copies when a seller renames",
-        "feedback": "Right: the hot read becomes one row, and the rare rename pays the cost."
+        "label": "Copy the name into the order summary and refresh it after a rename",
+        "feedback": "The list can read the summary directly. Check whether the refresh can reach all affected rows within the minute."
       },
       {
         "id": "b",
-        "label": "Keep it normalised and join three tables on every page view",
-        "feedback": "Correct but costly on the hottest path; fine until measurements say otherwise."
+        "label": "Run the same join for every list view",
+        "feedback": "That keeps names current but leaves the measured bottleneck in place."
       },
       {
         "id": "c",
-        "label": "Denormalize every table up front",
-        "feedback": "Copies everywhere make every write harder to keep consistent, for paths that may never be hot."
+        "label": "Copy every field of every table into each order",
+        "feedback": "A name is the only addition the query needs. More copies add write work and create more places for an update to go missing."
       }
     ],
     "correctId": "a",
-    "reveal": "Start normalised, then denormalise the measured hot path and decide how copies stay in sync (same transaction, or an async update with a short staleness window).",
+    "reveal": "Duplicate a current value only when the read benefit justifies the refresh work. Keep the original authoritative and measure how long a change takes to reach readers.",
     "setup": [
-      "The order page shows the seller’s name",
-      "Sellers rename themselves rarely",
-      "The order page is read about 50,000 times a second"
+      "At 50,000 views/s the indexed join misses the latency target.",
+      "Restaurant names rarely change.",
+      "An order list may lag a rename for a minute."
     ]
   },
   "25": {
     "kind": "predict",
-    "title": "A crash in the middle of a transfer",
-    "prompt": "A transfer runs as two auto-committed statements: debit account A, then credit account B. The server crashes between them. What is the result?",
+    "title": "Pull the plug between updates",
+    "prompt": "You remove 50 points from A and then add them to B in two separate auto-committed statements. The machine stops after the debit completes. What survives?",
     "choices": [
       {
         "id": "a",
-        "label": "A was debited and B never credited: money vanished",
-        "feedback": "Right: each statement committed on its own."
+        "label": "A has 50 fewer points and B has the old balance",
+        "feedback": "The first statement finished its own transaction. Nothing requires the second statement to run."
       },
       {
         "id": "b",
-        "label": "Both statements roll back",
-        "feedback": "Only if they were inside one transaction."
+        "label": "Both accounts return to their starting balances",
+        "feedback": "That result would require one unfinished transaction covering both changes."
       },
       {
         "id": "c",
-        "label": "B is credited twice on restart",
-        "feedback": "Nothing replays the credit; it simply never ran."
+        "label": "Recovery finishes the transfer for you",
+        "feedback": "The database can replay work that was logged. It can’t guess what the app would have sent next."
       }
     ],
     "correctId": "a",
-    "reveal": "Wrap related writes in one transaction (BEGIN … COMMIT) so they commit together or not at all. Keep transactions short: never hold one open across a network call."
+    "reveal": "Auto-commit gives every statement its own boundary. Use one transaction for the whole transfer and decide how the caller recovers if the reply gets lost."
   },
   "26": {
     "kind": "predict",
-    "title": "Two doctors go off call",
-    "prompt": "A rule says at least one doctor must be on call. Two doctors are on call. Each, in their own transaction, checks “are at least 2 on call?” and removes themselves. Under snapshot isolation (PostgreSQL REPEATABLE READ), what happens?",
+    "title": "Two moderators go offline",
+    "prompt": "Two moderators each check that another is online, then update their own status. Both checks run first, using PostgreSQL Repeatable Read. What outcome is possible?",
     "choices": [
       {
         "id": "a",
-        "label": "Both commit, leaving nobody on call",
-        "feedback": "Right: each saw two doctors in its snapshot, and they wrote different rows."
+        "label": "Both go offline",
+        "feedback": "They both saw the other person online. The updates touch different rows, so a stable snapshot alone doesn’t stop them."
       },
       {
         "id": "b",
-        "label": "The second transaction blocks until the first finishes, then sees one doctor",
-        "feedback": "Snapshot isolation doesn’t block on reads; each transaction keeps its own snapshot."
+        "label": "One must see the other’s new status",
+        "feedback": "Both snapshots were taken before either update. Neither check can see the later change."
       },
       {
         "id": "c",
-        "label": "Both transactions abort",
-        "feedback": "Snapshot isolation only aborts write-write conflicts on the same row."
+        "label": "The database must reject both updates",
+        "feedback": "The rows are different. The database hasn’t been given a rule that forbids the combined change at this isolation level."
       }
     ],
     "correctId": "a",
-    "reveal": "This is write skew. SERIALIZABLE isolation detects it and aborts one transaction; alternatives are SELECT … FOR UPDATE on the rows you checked, or a constraint the database can enforce."
+    "reveal": "This is write skew. You can use Serializable with retries or arrange for both changes to lock the same roster record before checking the count."
   },
   "27": {
     "kind": "tradeoff",
-    "title": "Where is eventual consistency fine?",
-    "prompt": "Which of these can safely be eventually consistent?",
+    "title": "What can wait a moment?",
+    "prompt": "A network link goes down for a minute. Which feature can keep accepting changes independently in both regions with the least risk?",
     "choices": [
       {
         "id": "a",
-        "label": "The like count on a post",
-        "feedback": "Right: a count that is briefly off by a few hurts nobody."
+        "label": "Collecting likes for a public post",
+        "feedback": "Both sides can record contributions and merge them later. The displayed total may be behind."
       },
       {
         "id": "b",
-        "label": "A wallet balance checked before a spend",
-        "feedback": "Two replicas could both approve spends from the same money."
+        "label": "Approving purchases from one shared wallet",
+        "feedback": "Both regions could approve a purchase using the same remaining funds."
       },
       {
         "id": "c",
-        "label": "Inventory for the last few seats in a show",
-        "feedback": "Stale reads oversell the last seats."
+        "label": "Selling the last seat in the theatre",
+        "feedback": "Both regions could promise the same seat. Repairing the count later leaves two customers holding tickets."
       }
     ],
     "correctId": "a",
-    "reveal": "Spend strong consistency where a stale read causes real harm (money, inventory, uniqueness) and accept eventual consistency where it doesn’t (counts, feeds, recommendations)."
+    "reveal": "Ask what a customer can do with the answer. A stale count may be fine on a video. A decision that grants an exclusive right needs a way to prevent conflicting promises."
   },
   "28": {
     "kind": "predict",
-    "title": "Acknowledged, then lost?",
-    "prompt": "With asynchronous replication, the leader acknowledges a write and crashes 200 ms later, before shipping it. A replica is promoted. What happened to the write?",
+    "title": "The old server won’t come back",
+    "prompt": "A leader confirms a change and fails before sending it. Its disk is lost. You promote the only follower. What happens when the customer looks up the change?",
     "choices": [
       {
         "id": "a",
-        "label": "It is lost, even though the client was told it succeeded",
-        "feedback": "Right: it existed only on the old leader."
+        "label": "It’s missing even though the customer saw success",
+        "feedback": "The only durable copy was on the failed machine. The replacement has no log entry to replay."
       },
       {
         "id": "b",
-        "label": "The replica has it, because the client got an acknowledgement",
-        "feedback": "With async replication the acknowledgement comes before the replica has the data."
+        "label": "The follower recovers it from its own log",
+        "feedback": "The leader hadn’t sent the record. Replay can only restore an entry that reached the follower."
       },
       {
         "id": "c",
-        "label": "The client receives an error later",
-        "feedback": "Nothing notifies the client after the fact."
+        "label": "The customer automatically receives an updated error",
+        "feedback": "An earlier success response remains on the customer’s device. Your service needs a separate way to detect and handle the loss."
       }
     ],
     "correctId": "a",
-    "reveal": "Async replication risks losing the last moments of writes on failover (the RPO is not zero). Synchronous or semi-synchronous replication closes the gap at the cost of write latency."
+    "reveal": "Asynchronous replication leaves a window when a confirmed change exists on just one machine. Decide how much loss the service can tolerate and which copy must be durable before you reply."
   },
   "29": {
     "kind": "slider",
-    "title": "Find the smallest safe R",
-    "prompt": "Five replicas (N = 5); every write waits for three of them (W = 3). Find the smallest number of replicas a read must hear from (R) to be sure it overlaps the latest write.",
+    "title": "Can you find two stale replies?",
+    "prompt": "Five replicas hold a value. A, B and C have v2. Choose who replies, then change the number of replies until even the worst group has a new copy.",
     "model": "quorum",
     "params": {
       "n": 5,
@@ -211,36 +211,36 @@
       "step": 1,
       "initial": 1
     },
-    "takeaway": "R = 3, because 3 + 3 > 5. A smaller R reads faster but can miss the newest write. Even with overlap, sloppy quorums and concurrent writes can still return surprising results, so overlap is not the same as linearizability."
+    "takeaway": "D and E can both return v1. Every group of three includes A, B or C. A read that gets lucky once is different from a guarantee about every possible group."
   },
   "30": {
     "kind": "predict",
-    "title": "Shard by country?",
-    "prompt": "An India-first app shards its orders table by country. What goes wrong?",
+    "title": "Lots of customers, very few keys",
+    "prompt": "A marketplace groups every order from the same country on one shard. Nine orders in ten come from India. What would you expect the dashboard to show?",
     "choices": [
       {
         "id": "a",
-        "label": "Almost all traffic lands on the India shard: one hot shard",
-        "feedback": "Right: the key has few values and is badly skewed."
+        "label": "The shard holding India takes about 90% of the writes",
+        "feedback": "Millions of customers share one value of the routing key. More servers won’t divide that value by themselves."
       },
       {
         "id": "b",
-        "label": "Range queries on order time stop working",
-        "feedback": "They still work within each shard; the real problem is the skew."
+        "label": "The writes spread according to the number of customers",
+        "feedback": "That would require a customer-based key or another way to split the country’s data."
       },
       {
         "id": "c",
-        "label": "Nothing: country is a natural shard key",
-        "feedback": "Natural, but it does not spread load when one value dominates."
+        "label": "Each shard holds a tenth of every customer’s orders",
+        "feedback": "All orders with the same country value travel to the same shard. The system hasn’t split a customer’s history."
       }
     ],
     "correctId": "a",
-    "reveal": "A good shard key has many values and even access, such as a hash of user_id or order_id. Check the key against both the hottest query and the data distribution."
+    "reveal": "Compare both the number of distinct key values and the traffic for each value. A key can give you many possible destinations and still direct the busiest customer to one machine."
   },
   "31": {
     "kind": "slider",
-    "title": "Add one node: how many keys move?",
-    "prompt": "Change the cluster size and compare a hash ring with hash mod N when one node joins.",
+    "title": "How many keys get a new home?",
+    "prompt": "Set the number of servers before an expansion. Compare the share of keys that change owner when one more joins. What happens as the cluster grows?",
     "model": "ring-moves",
     "params": {},
     "control": {
@@ -250,108 +250,108 @@
       "step": 1,
       "initial": 4
     },
-    "takeaway": "On a ring only about 1/(N+1) of keys move to the new node. With hash mod N almost every key changes owner, which empties a cache cluster at the moment you added capacity. Virtual nodes keep the ring’s arcs even."
+    "takeaway": "With N existing servers, a balanced ring moves about 1 ÷ (N + 1) of the keys. Using hash mod N moves about N ÷ (N + 1). Try 49 existing servers to see a 2% move beside a 98% move."
   },
   "32": {
     "kind": "tradeoff",
-    "title": "A partition during the last seats",
-    "prompt": "A network partition splits the Mumbai and Chennai replicas. Ten seats are left for a show. What should the minority side do?",
+    "title": "What should the isolated box office say?",
+    "prompt": "A booking service needs a majority to confirm a sale. The local box office can reach only one of three replicas and has no reserved allocation. What can it promise?",
     "choices": [
       {
         "id": "a",
-        "label": "Refuse bookings until the partition heals (choose consistency)",
-        "feedback": "Right: an error is better than selling a seat twice."
+        "label": "Show that booking is temporarily unavailable",
+        "feedback": "The isolated replica can’t know which seats the majority already sold. Customers can retry when it can check."
       },
       {
         "id": "b",
-        "label": "Keep booking on both sides and reconcile later (choose availability)",
-        "feedback": "Reconciling means cancelling tickets people already paid for."
+        "label": "Confirm from the last seat map and reconcile later",
+        "feedback": "Repairing the seat count later can’t give two customers the same seat."
       },
       {
         "id": "c",
-        "label": "Nothing; partitions don’t happen within one country",
-        "feedback": "Partitions happen anywhere networks do: links, switches, misconfigurations."
+        "label": "Mark every remaining seat sold",
+        "feedback": "That avoids new bookings but presents a guess as a confirmed status. A temporary error describes what actually happened."
       }
     ],
     "correctId": "a",
-    "reveal": "CAP is a choice made during a partition. For scarce inventory and money, refuse on one side (CP). For a news feed or likes, keep serving and reconcile (AP)."
+    "reveal": "A consistent booking service may have to delay or reject a request during a partition. Browsing a dated seat map has different consequences from issuing a ticket."
   },
   "33": {
     "kind": "predict",
-    "title": "Name the choice",
-    "prompt": "No partition. A Mumbai user reads a product price. The leader is in Singapore (about 60 ms away); a local replica answers in 2 ms but may be a little stale. You choose the local replica. Which PACELC letters describe that?",
+    "title": "Which half of the rule applies?",
+    "prompt": "All regions can communicate. You serve a description in 2 ms from a nearby copy that might be out of date. Which letters describe this decision?",
     "choices": [
       {
         "id": "a",
-        "label": "EL: else (no partition), favour latency",
-        "feedback": "Right: in normal operation you traded freshness for speed."
+        "label": "EL · Favour a quicker reply in normal operation",
+        "feedback": "The network is working. You chose the short trip and accepted that the description might lag."
       },
       {
         "id": "b",
-        "label": "PC: during a partition, favour consistency",
-        "feedback": "There is no partition in this scenario."
+        "label": "PC · Preserve consistency during a split",
+        "feedback": "No link has failed, so the partition half doesn’t describe this read."
       },
       {
         "id": "c",
-        "label": "EC: else, favour consistency",
-        "feedback": "That would be reading from the Singapore leader."
+        "label": "EC · Pay for consistency in normal operation",
+        "feedback": "That would describe checking with an authority for the newest value, even if it took longer."
       }
     ],
     "correctId": "a",
-    "reveal": "PACELC adds the everyday trade-off CAP leaves out: even without partitions, consistency costs latency. Choose per feature: catalogue reads EL, checkout EC."
+    "reveal": "Decide whether there’s a partition before choosing a label. The very same service can favour a quick description and a confirmed total."
   },
   "34": {
     "kind": "predict",
-    "title": "The old photo comes back",
-    "prompt": "A user changes their profile photo, refreshes, and sees the old one. What is the minimum guarantee that would prevent this?",
+    "title": "Who needs to see the new photo?",
+    "prompt": "You save a new profile picture. You must see it on the next refresh. Friends can see the old one briefly. Which guarantee covers just that need?",
     "choices": [
       {
         "id": "a",
-        "label": "Read-your-writes",
-        "feedback": "Right: this user’s reads must see this user’s writes."
+        "label": "Read-your-writes in your session",
+        "feedback": "Tie your next read to the update that just succeeded. Friends don’t need to wait for that particular version."
       },
       {
         "id": "b",
-        "label": "Durability",
-        "feedback": "The write was saved; the read simply went to a lagging replica."
+        "label": "Durability of the uploaded file",
+        "feedback": "The image can be safely stored even while the profile service returns an older link to it."
       },
       {
         "id": "c",
-        "label": "Strong consistency for every user’s reads",
-        "feedback": "That would fix it, but it costs far more than this feature needs."
+        "label": "An up-to-date view for every visitor",
+        "feedback": "This covers the editor too, but it asks for a stronger guarantee than the profile needs."
       }
     ],
     "correctId": "a",
-    "reveal": "Route a user’s reads to the primary for a short time after they write (or track their last write position). Other users can keep reading replicas."
+    "reveal": "For a read-your-writes session, remember the update’s version. Wait for a copy that has reached it, or read from a current leader. A fixed time delay can be too short."
   },
   "35": {
     "kind": "tradeoff",
-    "title": "First step for a struggling database",
-    "prompt": "A PostgreSQL primary sits at 70% CPU, mostly from a few slow, unindexed read queries. Writes are fine. What do you do first?",
+    "title": "The top three slow queries",
+    "prompt": "Three queries scan millions of rows to return a few matches. They account for most of the CPU time. Writes are healthy. Where would you start?",
     "choices": [
       {
         "id": "a",
-        "label": "Add the missing indexes and fix the slow queries",
-        "feedback": "Right: the cheapest fix for the actual cause."
+        "label": "Check the plans and test matching indexes",
+        "feedback": "Try the queries with representative data. Verify that the new plan visits fewer rows and check whether inserts still meet their target."
       },
       {
         "id": "b",
-        "label": "Shard the database now",
-        "feedback": "Sharding is expensive to build and undo, and doesn’t fix bad queries."
+        "label": "Split the tables across machines immediately",
+        "feedback": "Splitting data takes work. A query without the routing key could still scan every machine."
       },
       {
         "id": "c",
-        "label": "Migrate to Cassandra",
-        "feedback": "A rewrite for a problem an index solves."
+        "label": "Replace the database with a wide-column store",
+        "feedback": "The current evidence points to a few access paths. A migration would require changing far more than those queries."
       }
     ],
     "correctId": "a",
-    "reveal": "Climb the ladder in order: fix queries and indexes, add a cache, add read replicas, move to a bigger instance, and partition only when writes or data size demand it."
+    "reveal": "Choose a change that targets the measured work. Record the before and after for the slow query and one other operation that might pay for the improvement."
   },
   "36": {
     "kind": "slider",
-    "title": "How many workers for the spike?",
-    "prompt": "During a sale, 6,000 jobs per minute arrive for 15 minutes. Each worker finishes 2,000 per minute. Find how many workers stop the backlog growing.",
+    "title": "Will the queue be empty at closing time?",
+    "prompt": "For 15 minutes, 6,000 jobs arrive per minute. Each worker finishes 2,000 per minute. Adjust the team until there’s no backlog at the end of the rush.",
     "model": "queue-backlog",
     "params": {
       "arrivalsPerMin": 6000,
@@ -365,108 +365,108 @@
       "step": 1,
       "initial": 2
     },
-    "takeaway": "Three workers keep up. With two, 30,000 jobs pile up in 15 minutes and drain only after the spike ends. That is fine for emails that can wait, not for work a user is waiting on."
+    "takeaway": "Two workers fall behind by 2,000 jobs each minute. Three match the incoming rate. Try four and notice that the backlog can’t fall below zero. Extra capacity helps if jobs arrive in bursts."
   },
   "37": {
     "kind": "predict",
-    "title": "More consumers than partitions",
-    "prompt": "A Kafka topic has 6 partitions. You start 10 consumers in one consumer group. How many do work?",
+    "title": "Who gets a partition?",
+    "prompt": "A topic has six busy partitions. Ten consumers in one standard group subscribe to just this topic. After a balanced assignment, how many get work?",
     "choices": [
       {
         "id": "a",
-        "label": "6; the other 4 sit idle",
-        "feedback": "Right: each partition goes to one consumer in a group."
+        "label": "Six working, four idle",
+        "feedback": "The group can assign each partition to only one member at a time. Six partitions give six independent assignments."
       },
       {
         "id": "b",
-        "label": "All 10, sharing partitions",
-        "feedback": "Within one group a partition is never split between consumers."
+        "label": "All ten working",
+        "feedback": "Consumers in this group share the partitions. They can’t split the same partition into independent slices."
       },
       {
         "id": "c",
-        "label": "Only 1; the others are standby",
-        "feedback": "The group spreads partitions across consumers, up to one each."
+        "label": "One working, nine waiting",
+        "feedback": "The group can assign different partitions to different members. It doesn’t need to process the entire topic on one machine."
       }
     ],
     "correctId": "a",
-    "reveal": "Partitions cap a group’s parallelism. Pick a partition count for the peak consumer throughput you need, with room to grow; idle consumers are useful only as hot spares."
+    "reveal": "Partition count limits parallel readers in a standard consumer group. Another service can use its own group to read those same partitions independently."
   },
   "38": {
     "kind": "predict",
-    "title": "A celebrity posts",
-    "prompt": "An account with 50 million followers posts. With fan-out on write for everyone, how many feed writes does that one post cause?",
+    "title": "What is a post worth in writes?",
+    "prompt": "A player has 50 million followers. A worker adds one entry to every follower’s timeline. How many timeline inserts does this one post create?",
     "choices": [
       {
         "id": "a",
         "label": "About 50 million",
-        "feedback": "Right: one insert into each follower’s precomputed feed."
+        "feedback": "The post body can stay in one place. Every timeline still needs its own reference."
       },
       {
         "id": "b",
-        "label": "One",
-        "feedback": "That is fan-out on read: store once, merge when feeds are read."
+        "label": "Just one",
+        "feedback": "That would count the original post. The question asks how many copies of its ID the feed builder inserts."
       },
       {
         "id": "c",
         "label": "About 50,000",
-        "feedback": "Off by a factor of 1,000."
+        "feedback": "That many entries would reach only one in every thousand followers."
       }
     ],
     "correctId": "a",
-    "reveal": "Hybrid feeds push posts from normal accounts at write time and merge celebrity posts at read time, so one post doesn’t cause millions of writes."
+    "reveal": "Estimate the work from the audience size. For a large enough audience, keeping a common list and merging it only when someone visits can save millions of writes."
   },
   "39": {
     "kind": "predict",
-    "title": "Crash before the commit",
-    "prompt": "A consumer writes a message’s result to the database, then crashes before committing its offset. What happens on restart?",
+    "title": "Replay the last few seconds",
+    "prompt": "A consumer writes to the database and stops before saving its new position in the event log. Where does it restart?",
     "choices": [
       {
         "id": "a",
-        "label": "The message is delivered again",
-        "feedback": "Right: the committed offset is still before it."
+        "label": "At the saved position, so it can see the same record again",
+        "feedback": "The database write and the bookmark are separate. The bookmark still points to work the consumer already did."
       },
       {
         "id": "b",
-        "label": "The message is lost",
-        "feedback": "At-least-once delivery doesn’t lose it; it repeats it."
+        "label": "After the last successful database write",
+        "feedback": "The event log has no record of the database’s progress. Only a saved position can tell it where to resume."
       },
       {
         "id": "c",
-        "label": "The consumer skips ahead to the next message",
-        "feedback": "It resumes from the last committed offset."
+        "label": "At the end of the stream, skipping pending work",
+        "feedback": "A normal restart follows the saved position. Starting at the end could miss work that never ran."
       }
     ],
     "correctId": "a",
-    "reveal": "At-least-once delivery means duplicates after crashes. Make processing idempotent (upserts, dedup keys) so a replay changes nothing."
+    "reveal": "A consumer can see a record again even if the producer sent it once. Save an event ID with the effect so a repeat doesn’t create an extra shipment."
   },
   "40": {
     "kind": "predict",
-    "title": "Check, then charge",
-    "prompt": "A server handles retries like this: check whether key K was seen; if not, charge the card and then store K. Two retries arrive at the same moment. What can happen?",
+    "title": "Race two checkout requests",
+    "prompt": "Two servers both look for key K7, see no result, create an order and only then try to store the key. What could happen?",
     "choices": [
       {
         "id": "a",
-        "label": "Both pass the check and the card is charged twice",
-        "feedback": "Right: the check and the store are separate steps."
+        "label": "Both create an order before either records K7",
+        "feedback": "The check is separate from the work. A later key conflict can’t undo two orders that have already committed."
       },
       {
         "id": "b",
-        "label": "The second request waits automatically",
-        "feedback": "Nothing makes them wait unless you add a lock or constraint."
+        "label": "The second server waits for the first automatically",
+        "feedback": "A lookup for a missing key doesn’t by itself give a server exclusive permission to create the order."
       },
       {
         "id": "c",
-        "label": "Nothing; idempotency keys prevent duplicates by definition",
-        "feedback": "Only if recording the key is atomic with claiming the work."
+        "label": "The matching header causes the network to drop one request",
+        "feedback": "A header carries the key. The server has to enforce what the key means."
       }
     ],
     "correctId": "a",
-    "reveal": "Insert the key first under a unique constraint (or take a lock), then do the work. The loser of the race gets the stored result instead of a second charge."
+    "reveal": "Claim the key under a unique constraint in the same transaction as a local change. For a separate provider, use its retry contract too. Rolling back locally won’t undo a remote action."
   },
   "41": {
     "kind": "slider",
-    "title": "Size the burst",
-    "prompt": "A partner API refills 5 tokens per second. Partners send batches of 20 requests at once. Find a bucket capacity that lets a batch through, and see how many requests pass in the first 4 seconds.",
+    "title": "Will a batch of twenty fit?",
+    "prompt": "A partner sends twenty requests at once. Five tokens return each second. Adjust the capacity to fit the batch, then try sending it again. A capacity change starts a fresh run.",
     "model": "token-bucket",
     "params": {
       "rate": 5,
@@ -475,89 +475,89 @@
     },
     "control": {
       "label": "Bucket capacity",
-      "min": 0,
+      "min": 5,
       "max": 40,
       "step": 5,
       "initial": 5
     },
-    "takeaway": "Capacity sets the burst and the refill rate sets the sustained limit. With capacity 20, a full bucket allows 20 + 5 × 4 = 40 requests in the first 4 seconds, then 5 per second."
+    "takeaway": "A full bucket of twenty accepts the first twenty together. After four seconds it can accept twenty more. A bigger bucket can store a larger burst, but the refill rate still sets the long-term pace."
   },
   "42": {
     "kind": "predict",
-    "title": "Auto-increment IDs in URLs",
-    "prompt": "Why avoid exposing database auto-increment IDs in public order URLs?",
+    "title": "What can a public reference reveal?",
+    "prompt": "A receipt includes a number from a single increasing order sequence. Why might the shop choose a separate public reference?",
     "choices": [
       {
         "id": "a",
-        "label": "They leak how many orders you get and let anyone try neighbouring IDs",
-        "feedback": "Right: sequential IDs are guessable and reveal volume."
+        "label": "The numbers can disclose rough ordering and activity",
+        "feedback": "The trend can reveal information about the shop even though gaps mean the numbers aren’t exact order counts."
       },
       {
         "id": "b",
-        "label": "Auto-increment IDs run out at about 2 billion",
-        "feedback": "A 64-bit column lasts effectively forever."
+        "label": "The database can’t index a growing number",
+        "feedback": "A B-tree can index a growing number efficiently. That’s often a reason to keep it internally."
       },
       {
         "id": "c",
-        "label": "Two orders can get the same ID",
-        "feedback": "A single database sequence doesn’t produce duplicates."
+        "label": "Every growing sequence duplicates IDs across one database",
+        "feedback": "A properly managed sequence produces distinct values. The harder issue arises when independent generators share a namespace."
       }
     ],
     "correctId": "a",
-    "reveal": "Use non-guessable public IDs (UUIDv4, or a random token) and still enforce authorisation on every lookup. Snowflake or UUIDv7 IDs add time ordering for indexes."
+    "reveal": "Use an opaque public reference if the sequence would expose information. An identifier tells the server which order is requested. The server still needs to check the caller can view that order."
   },
   "43": {
     "kind": "predict",
-    "title": "Payment fails mid-saga",
-    "prompt": "A trip-booking saga reserved a flight, then a hotel, then the payment fails. What happens?",
+    "title": "The cancellation is interrupted",
+    "prompt": "A flight and a dependent hotel booking succeeded. Payment was declined. The hotel confirmed cancellation, then the coordinator restarted. What’s left to do?",
     "choices": [
       {
         "id": "a",
-        "label": "Compensating steps cancel the hotel, then the flight",
-        "feedback": "Right: a saga undoes completed steps in reverse order."
+        "label": "Resume with the saved flight cancellation step",
+        "feedback": "The hotel result is already recorded. Use the flight reference and make the cancellation safe to repeat."
       },
       {
         "id": "b",
-        "label": "Two-phase commit rolls everything back atomically",
-        "feedback": "A saga has no global atomic rollback; that is what 2PC would try to provide."
+        "label": "Roll back both suppliers’ committed transactions",
+        "feedback": "The suppliers have already completed their own updates. You need a new call to release a remaining hold."
       },
       {
         "id": "c",
-        "label": "Nothing; the user keeps both reservations",
-        "feedback": "Then the user holds unpaid bookings."
+        "label": "Mark the trip cancelled immediately",
+        "feedback": "The airline still holds a seat. Keep the visible state pending until its release is confirmed."
       }
     ],
     "correctId": "a",
-    "reveal": "Sagas trade atomicity for availability: each step commits locally and has a compensating action. Design compensations to be idempotent, because they may be retried."
+    "reveal": "Persist the progress of compensations too. A failed cancellation can be retried with the same reference or sent to a person for resolution if it stays stuck."
   },
   "44": {
     "kind": "predict",
-    "title": "Save, then publish",
-    "prompt": "A service saves an order and then publishes OrderPlaced to Kafka, with no outbox. It crashes between the two. What is the state?",
+    "title": "Stop the relay after it sends",
+    "prompt": "A relay publishes E7. The broker accepts it. The relay crashes before it can mark the outbox row as sent. What should the warehouse expect?",
     "choices": [
       {
         "id": "a",
-        "label": "The order exists, but no event was ever published",
-        "feedback": "Right: the two writes were not atomic."
+        "label": "A second delivery with the same event ID",
+        "feedback": "The relay can see E7 is still pending. It has to send it again to avoid losing a possible delivery."
       },
       {
         "id": "b",
-        "label": "Both are rolled back",
-        "feedback": "The database committed before the crash."
+        "label": "The order database automatically rolls back",
+        "feedback": "The order committed before the relay began. A later relay failure doesn’t reverse the purchase."
       },
       {
         "id": "c",
-        "label": "The event is published twice",
-        "feedback": "It was never published once."
+        "label": "The broker removes the pending database row",
+        "feedback": "The broker accepted a message. It has no transaction with the service’s outbox table."
       }
     ],
     "correctId": "a",
-    "reveal": "The outbox pattern writes the order and the event row in one transaction; a relay publishes the row later. The relay delivers at least once, so consumers must handle duplicates."
+    "reveal": "A transactional outbox keeps the intention to publish with the database change. The relay can still repeat a send, so protect the receiving service with the same event ID."
   },
   "45": {
     "kind": "slider",
-    "title": "How many nodes to survive f failures?",
-    "prompt": "A majority-quorum cluster (Raft, etcd, ZooKeeper) must keep working when some nodes fail. Change how many failures it must survive.",
+    "title": "How many voters stay online?",
+    "prompt": "Set the number of failures you need to survive. Find the smallest group that can still elect a leader and commit changes with the remaining voters.",
     "model": "raft-majority",
     "params": {},
     "control": {
@@ -567,60 +567,60 @@
       "step": 1,
       "initial": 1
     },
-    "takeaway": "You need 2f + 1 nodes: 3 survive one failure, 5 survive two. A fourth node adds cost without extra tolerance, and every extra node is one more acknowledgement on the write path, so most clusters run 3 or 5."
+    "takeaway": "To tolerate f failures, start with 2f + 1 voters. Losing f leaves f + 1, still a majority. Check that the voters aren’t all in the same failure zone."
   },
   "46": {
     "kind": "predict",
-    "title": "A pause longer than the lease",
-    "prompt": "A lock’s lease is 10 seconds. The holder pauses for 12 seconds (a long GC pause), then writes. Another client took the lock at second 10. Without fencing tokens, what happens?",
+    "title": "Which clock kept running?",
+    "prompt": "A worker pauses for twelve seconds on a ten-second lease. The new owner publishes a result. The storage service accepts writes without checking ownership. What can happen?",
     "choices": [
       {
         "id": "a",
-        "label": "Both clients write as the owner, and the storage accepts the stale write",
-        "feedback": "Right: nothing tells the storage that the first client’s lease ended."
+        "label": "The old worker can overwrite the newer result",
+        "feedback": "The lock service knows the lease expired. The storage service accepts whichever request arrives, so the old write can still land."
       },
       {
         "id": "b",
-        "label": "The paused client’s write is rejected automatically",
-        "feedback": "Only if the storage checks a fencing token."
+        "label": "Expiry automatically cancels the old request",
+        "feedback": "Expiring a record in the lock service doesn’t reach into a separate network queue or running process."
       },
       {
         "id": "c",
-        "label": "The lease extends itself during the pause",
-        "feedback": "Leases expire on the lock service’s clock regardless of the holder."
+        "label": "The lease pauses along with its owner",
+        "feedback": "The lock service has its own clock. It kept counting while the worker was asleep."
       }
     ],
     "correctId": "a",
-    "reveal": "Hand out a fencing token that increases with each lock grant and have the storage reject writes with an older token. A lock alone cannot protect data from paused clients."
+    "reveal": "Check a fencing token in the store that actually changes the schedule. A lease lets the next owner make progress. The store decides whether an arriving write is too old."
   },
   "47": {
     "kind": "predict",
-    "title": "Lamport receive rule",
-    "prompt": "Node A, with counter 5, sends a message to node B, whose counter is 3. What is B’s counter after receiving it?",
+    "title": "Can the receiver go backwards?",
+    "prompt": "B’s counter is 3 when a message stamped 5 arrives. Which number should a Lamport clock assign to the receive event?",
     "choices": [
       {
         "id": "a",
         "label": "6",
-        "feedback": "Right: max(3, 5) + 1."
+        "feedback": "Choose the greater counter, 5, then advance to 6 so the receipt follows the send."
       },
       {
         "id": "b",
         "label": "4",
-        "feedback": "That ignores A’s timestamp; causes must sort before effects."
+        "feedback": "Adding one to B alone would place the receipt before the message that caused it."
       },
       {
         "id": "c",
         "label": "8",
-        "feedback": "Counters take the maximum, they don’t add."
+        "feedback": "Adding both counters would double-count parts of the history. The rule advances one step beyond the larger counter."
       }
     ],
     "correctId": "a",
-    "reveal": "On receive, a Lamport clock jumps to max(local, received) + 1, so a message’s send always sorts before its receipt. Vector clocks go further and can tell when two events were concurrent."
+    "reveal": "The receive event must come after both the sender’s message and the receiver’s previous work. Try swapping the values. A local 5 and a message stamped 3 also produce 6."
   },
   "48": {
     "kind": "slider",
-    "title": "How fast does gossip spread?",
-    "prompt": "Each round, everyone who knows the news tells one random peer, so the number who know roughly doubles. Grow the cluster.",
+    "title": "How quickly could everyone hear?",
+    "prompt": "Start with one informed machine. Suppose each informed machine reaches one new peer in every round until everyone knows. Increase the group size. How quickly does the ideal round count grow?",
     "model": "gossip-rounds",
     "params": {},
     "control": {
@@ -631,113 +631,113 @@
       "initial": 2,
       "log10": true
     },
-    "takeaway": "Rounds grow with log₂ N: about 10 rounds for 1,000 nodes, 20 for a million. Real protocols need a few extra rounds because random peers overlap, but growth stays logarithmic, which is why gossip scales."
+    "takeaway": "Ten perfect doublings cover a thousand machines. Twenty cover a million. Real peers can contact someone who already knows, so this curve is an optimistic reference, not a delivery deadline."
   },
   "49": {
     "kind": "tradeoff",
-    "title": "A job for a Bloom filter",
-    "prompt": "Which job suits a Bloom filter on its own?",
+    "title": "When is a false alarm affordable?",
+    "prompt": "You can keep only a small membership filter. Which task can tolerate an occasional “already seen” result for a new item without a second check?",
     "choices": [
       {
         "id": "a",
-        "label": "A crawler skipping URLs it has probably already fetched",
-        "feedback": "Right: an occasional skipped new URL is harmless."
+        "label": "Sampling web pages for a rough catalogue",
+        "feedback": "The catalogue can tolerate an occasional missed page. Skipping likely repeats saves work."
       },
       {
         "id": "b",
-        "label": "Telling a user at sign-up that their username is taken, with no second check",
-        "feedback": "A false positive would block a real, available username."
+        "label": "Making the final decision on a new username",
+        "feedback": "A false positive would deny a name that’s still available. Confirm it with an authoritative reservation."
       },
       {
         "id": "c",
-        "label": "Counting unique visitors exactly",
-        "feedback": "Bloom filters answer membership, not counts; HyperLogLog estimates counts."
+        "label": "Counting the exact number of unique visitors",
+        "feedback": "Membership and distinct counts are different questions. A Bloom filter cannot give an exact total here."
       }
     ],
     "correctId": "a",
-    "reveal": "Bloom filters never give false negatives but sometimes give false positives. Use them where a false positive is cheap, or confirm a positive against the real store."
+    "reveal": "A complete, insert-only Bloom filter can rule out membership. A positive is only a possibility. Decide whether that possibility justifies skipping work or needs an exact check."
   },
   "50": {
     "kind": "tradeoff",
-    "title": "Architecture for a small team",
-    "prompt": "Choose an architecture for these constraints.",
+    "title": "One release or twelve?",
+    "prompt": "The product changes every week. The team wants clear ownership, fast local testing and the option to separate one part later. What fits?",
     "choices": [
       {
         "id": "a",
-        "label": "A modular monolith with clear internal boundaries",
-        "feedback": "Right: boundaries without the network, deployment and data costs."
+        "label": "A modular app with explicit internal interfaces",
+        "feedback": "You can test the boundaries and change them as the product develops. You still ship one application."
       },
       {
         "id": "b",
-        "label": "Twelve microservices from day one",
-        "feedback": "Four people can’t run twelve services, pipelines and on-call rotations well."
+        "label": "Twelve independently deployed services",
+        "feedback": "Every boundary brings a deployment and a failure path while the team is still discovering which parts belong together."
       },
       {
         "id": "c",
-        "label": "One microservice per database table",
-        "feedback": "Splits along tables, not business capabilities, so every feature crosses services."
+        "label": "A service for every table",
+        "feedback": "A change to checkout may touch several tables. Spreading them across services creates more coordination for one business action."
       }
     ],
     "correctId": "a",
-    "reveal": "Microservices pay off when teams and scaling needs diverge. Start modular, then extract a service when a boundary is proven and the team or load justifies it.",
+    "reveal": "A service can earn its own deployment when an owner needs to release it separately or a workload has distinct capacity needs. Make the interface clear while the choice is still cheap to change.",
     "setup": [
-      "A team of four engineers",
-      "One product, with domain boundaries still unclear",
-      "Moderate traffic"
+      "Four engineers own the entire app.",
+      "It’s unclear which features will change together.",
+      "The current load fits one deployment."
     ]
   },
   "51": {
     "kind": "predict",
-    "title": "Where does discount logic go?",
-    "prompt": "A festival rule gives 10% off for some users. Where should that logic live?",
+    "title": "Who owns the festival offer?",
+    "prompt": "A returning customer gets 10% off eligible items. The website, phone and support team must quote the same price. Where should the rule live?",
     "choices": [
       {
         "id": "a",
-        "label": "In the pricing service",
-        "feedback": "Right: business rules belong in the service that owns the domain."
+        "label": "In the pricing service used by all three",
+        "feedback": "One team can test the rule alongside product eligibility and rounding. All three callers get the same result."
       },
       {
         "id": "b",
-        "label": "In the API gateway",
-        "feedback": "Gateways handle cross-cutting concerns such as auth, rate limits and routing; business logic there becomes a bottleneck."
+        "label": "In the gateway used only by the mobile app",
+        "feedback": "The website and support tool have different entry points. They can now disagree with the price on the phone."
       },
       {
         "id": "c",
-        "label": "In the CDN",
-        "feedback": "CDNs cache and deliver; they shouldn’t compute prices."
+        "label": "In each screen that displays the price",
+        "feedback": "A release on just one client could leave everyone else quoting yesterday’s price."
       }
     ],
     "correctId": "a",
-    "reveal": "Keep gateways thin: authenticate, apply quotas, route, maybe aggregate. Rules that change with the business go in services that own them and can be tested and deployed on their own."
+    "reveal": "Keep the shared entry point focused on routing and common policies. Give the service that owns the price the final say on what the customer owes."
   },
   "52": {
     "kind": "predict",
-    "title": "A crashed instance in the registry",
-    "prompt": "An instance crashes without deregistering. It heartbeats every 5 seconds and entries expire after 15 seconds without one. How long can callers still be sent to it?",
+    "title": "The last heartbeat",
+    "prompt": "A worker sends heartbeats every five seconds. It stops just after a successful heartbeat. The registry expires an entry after fifteen seconds of silence. How long can callers keep using its address?",
     "choices": [
       {
         "id": "a",
-        "label": "Up to about 15 seconds, plus any time callers cache the list",
-        "feedback": "Right: until the entry expires and callers refresh."
+        "label": "About fifteen seconds plus any remaining cache time",
+        "feedback": "A caller can refresh just before the registry drops the entry. Its local copy can stay behind a little longer."
       },
       {
         "id": "b",
-        "label": "Never: the registry notices instantly",
-        "feedback": "A silent crash sends no signal; only missing heartbeats reveal it."
+        "label": "At most five seconds, until one beat is missed",
+        "feedback": "The registry waits for fifteen seconds of silence. Missing the first update isn’t enough."
       },
       {
         "id": "c",
-        "label": "Forever, until someone removes it by hand",
-        "feedback": "The expiry removes it automatically."
+        "label": "Until somebody removes the entry by hand",
+        "feedback": "The expiry rule handles a silent process, even when it never unregisters."
       }
     ],
     "correctId": "a",
-    "reveal": "Discovery is eventually correct. Cover the gap with client timeouts and a retry against a different instance."
+    "reveal": "Count both the detection window and the time it takes callers to hear the news. A short connection timeout limits the delay from an old address."
   },
   "53": {
     "kind": "slider",
-    "title": "How many layers can retry?",
-    "prompt": "Each layer makes up to 3 attempts. Find how many layers can retry before one user request can turn into more than 10 calls at the bottom.",
+    "title": "The hidden multiplier",
+    "prompt": "Each layer allows up to three attempts, including the initial call. Change the number of layers that retry. When can one click first trigger more than ten calls to the last service?",
     "model": "retry-amplification",
     "params": {
       "attempts": 3,
@@ -750,36 +750,36 @@
       "step": 1,
       "initial": 1
     },
-    "takeaway": "Two layers already give 9 calls; three give 27. Retry at one layer (usually the edge), with exponential backoff, jitter and a retry budget, so an outage below isn’t multiplied into a retry storm."
+    "takeaway": "Two layers can make nine attempts. At three layers the total jumps to 27. One retry policy with a shared budget makes the maximum load much easier to predict."
   },
   "54": {
     "kind": "predict",
-    "title": "Which signal finds the slow call?",
-    "prompt": "Checkout p99 latency jumped. Which signal shows which downstream call got slow for those requests?",
+    "title": "The average looks fine",
+    "prompt": "The slowest checkouts got much slower. Which evidence would let you compare the time spent in inventory, payment and shipping for one affected request?",
     "choices": [
       {
         "id": "a",
-        "label": "Distributed traces",
-        "feedback": "Right: a trace shows each hop’s time for one request."
+        "label": "A trace with timed spans for each call",
+        "feedback": "One timeline shows the call durations, their order and which ones overlapped."
       },
       {
         "id": "b",
-        "label": "Average CPU across the fleet",
-        "feedback": "CPU can look normal while one dependency is slow."
+        "label": "Average CPU across every checkout machine",
+        "feedback": "A remote dependency can keep a request waiting while local CPU stays low."
       },
       {
         "id": "c",
-        "label": "Total log volume per day",
-        "feedback": "Volume says nothing about which call was slow."
+        "label": "Total log volume for the day",
+        "feedback": "The volume helps plan storage. It doesn’t tell you which step a particular checkout waited on."
       }
     ],
     "correctId": "a",
-    "reveal": "Metrics tell you that something is wrong (RED: rate, errors, duration); traces tell you where; logs, joined by trace ID, tell you why."
+    "reveal": "Start with a metric to find the affected period. Follow a trace to the slow operation, then read the log entries carrying its trace ID."
   },
   "55": {
     "kind": "slider",
-    "title": "How many replicas for 99.99%?",
-    "prompt": "Each replica is available 99% of the time. Add replicas in parallel and find how many reach 99.99% on paper.",
+    "title": "Can two replicas deliver four nines?",
+    "prompt": "Each server is available 99% of the time. Assume failures are independent, switching is instant and any one server can carry the load. Find the first setting that reaches 99.99%.",
     "model": "availability",
     "params": {
       "nodePct": 99,
@@ -792,579 +792,578 @@
       "step": 1,
       "initial": 1
     },
-    "takeaway": "Two 99% replicas give 99.99% only if they fail independently. Shared zones, bad deploys and config errors fail them together, so real systems spread replicas across zones and still land below the paper number."
+    "takeaway": "Two replicas reach 99.99% under those assumptions. Try adding another. Then imagine a shared router that’s down 1% of the time. No number of app servers fixes that router."
   },
   "56": {
     "kind": "tradeoff",
-    "title": "Disaster recovery for an internal tool",
-    "prompt": "Choose a disaster-recovery strategy for these constraints.",
+    "title": "How much recovery capacity does this report need?",
+    "prompt": "A reporting team wants to meet both targets with the lowest ongoing infrastructure cost. Which option has evidence it will work?",
     "choices": [
       {
         "id": "a",
-        "label": "Regular backups to another region, restored when needed",
-        "feedback": "Right: cheapest option that meets an hour of data loss and hours of downtime."
+        "label": "Restore the off-site backup when needed",
+        "feedback": "The measured restore fits four hours and the latest completed copy is within the allowed data gap."
       },
       {
         "id": "b",
-        "label": "Active-active in two regions",
-        "feedback": "Far more cost and complexity than these targets need."
+        "label": "Keep two fully active production regions",
+        "feedback": "A fast switch may help an order system. It spends more on a report than the tested recovery targets require."
       },
       {
         "id": "c",
-        "label": "No backups; rebuild from scratch",
-        "feedback": "That would lose all the data, breaking the one-hour RPO."
+        "label": "Rebuild from code with no copy of the records",
+        "feedback": "Code can recreate the process. It can’t recreate the missing inputs without a recoverable source."
       }
     ],
     "correctId": "a",
-    "reveal": "Match the strategy to RPO and RTO: backup and restore, pilot light, warm standby, active-active cost more as the targets tighten. Whatever you choose, rehearse the restore.",
+    "reveal": "Match a rehearsal to the recovery point and time objectives. A backup schedule estimates the data gap. A timed restore tells you how long the service could be unavailable.",
     "setup": [
-      "Internal analytics tool",
-      "Losing up to 1 hour of data is acceptable (RPO)",
-      "Up to 4 hours to recover is acceptable (RTO)"
+      "A drill restored the latest off-site backup in 90 minutes.",
+      "Backups complete every 30 minutes. Losing up to an hour is acceptable.",
+      "The report must return within four hours."
     ]
   },
   "57": {
     "kind": "predict",
-    "title": "Someone else’s order",
-    "prompt": "A logged-in user changes /orders/42 to /orders/43 and sees another customer’s order. What failed?",
+    "title": "New assignment, old permissions",
+    "prompt": "An agent is authenticated and can view orders for their assigned branch. An order from another branch appears in their support view. Which decision needs fixing?",
     "choices": [
       {
         "id": "a",
-        "label": "Authorisation",
-        "feedback": "Right: the system knew who they were but didn’t check they own order 43."
+        "label": "Authorisation for the requested order",
+        "feedback": "The service knows the agent’s identity. It also needs to enforce the branch rule on each requested record."
       },
       {
         "id": "b",
-        "label": "Authentication",
-        "feedback": "They were correctly identified; the identity check worked."
+        "label": "Authentication of the agent",
+        "feedback": "The sign-in was valid. Proving the same identity again won’t restrict the branch."
       },
       {
         "id": "c",
-        "label": "TLS",
-        "feedback": "Encryption in transit was fine; the server handed the data to the wrong person."
+        "label": "Encryption of the connection",
+        "feedback": "An encrypted channel can carry a response to the wrong person. The service must decide which records to include."
       }
     ],
     "correctId": "a",
-    "reveal": "Check ownership or permission on every object access (object-level authorisation). This is one of the most common API vulnerabilities."
+    "reveal": "Enforce each permission on the server, including the requested action and object. A sign-in establishes identity and can’t substitute for that decision."
   },
   "58": {
     "kind": "predict",
-    "title": "Access token as identity?",
-    "prompt": "After “Sign in with Google”, your app holds an OAuth access token. Should it treat that token as proof of who the user is?",
+    "title": "A sign-in button returns two tokens",
+    "prompt": "An OIDC provider has returned an ID token and an access token for a calendar API. What should the client validate to establish who signed in?",
     "choices": [
       {
         "id": "a",
-        "label": "No: verify the OIDC ID token for identity",
-        "feedback": "Right: the ID token is issued to your app and says who logged in."
+        "label": "The ID token issued to this client",
+        "feedback": "After validation, the issuer and subject identify the account in the provider’s namespace."
       },
       {
         "id": "b",
-        "label": "Yes: a valid access token proves identity",
-        "feedback": "An access token says what may be accessed, and may not even be meant for your app."
+        "label": "The access token issued for the calendar",
+        "feedback": "That credential lets the calendar API decide what the client can read. Its intended recipient is the calendar service."
       },
       {
         "id": "c",
-        "label": "Only if the access token is a JWT",
-        "feedback": "Format doesn’t change its purpose."
+        "label": "Whichever token contains an email address",
+        "feedback": "A readable email claim doesn’t establish the token’s purpose, recipient or validity. Addresses can change."
       }
     ],
     "correctId": "a",
-    "reveal": "OAuth 2.0 is for delegated access; OpenID Connect adds the ID token for login. Check its signature, issuer, audience and expiry."
+    "reveal": "Match the token to its job and intended recipient. Use the provider’s OIDC validation rules for sign-in and the API’s access token for resource requests."
   },
   "59": {
     "kind": "tradeoff",
-    "title": "Token lifetime for a bank",
-    "prompt": "Pick the access-token lifetime for a banking app.",
+    "title": "Can a session end quickly?",
+    "prompt": "An app validates short-lived access tokens locally. It must limit how long an old token can remain usable after sign-out and prevent future renewal. Which plan helps?",
     "choices": [
       {
         "id": "a",
-        "label": "5–15 minutes, with revocable refresh tokens",
-        "feedback": "Right: a stolen token is useful only briefly, and refresh tokens can be revoked."
+        "label": "Use short expiries and revoke the renewal credential",
+        "feedback": "An access token can still work briefly. An online status check can enforce a faster cutoff where necessary."
       },
       {
         "id": "b",
-        "label": "7 days, so users rarely log in",
-        "feedback": "A stolen token would work for a week and can’t easily be revoked."
+        "label": "Issue a seven-day token and clear the screen on logout",
+        "feedback": "Closing the interface doesn’t tell a separate API that the old credential should stop working."
       },
       {
         "id": "c",
-        "label": "No expiry; rely on logout",
-        "feedback": "A stateless token keeps working after logout unless every service checks a deny list."
+        "label": "Leave the token valid until a user returns",
+        "feedback": "A service checking only the token needs a finite expiry or a separate way to learn about revocation."
       }
     ],
     "correctId": "a",
-    "reveal": "Self-contained JWTs are hard to revoke, so keep them short-lived. Put revocation on the refresh path, where the server checks state anyway."
+    "reveal": "Choose a lifetime based on the delay your service can accept. If a permission change must take effect immediately, check current state at the operation."
   },
   "60": {
     "kind": "predict",
-    "title": "What stops SQL injection?",
-    "prompt": "Which control actually prevents SQL injection?",
+    "title": "Search for a name with punctuation",
+    "prompt": "The search form must accept real names, including punctuation. Which option keeps the name separate from the SQL statement?",
     "choices": [
       {
         "id": "a",
-        "label": "Parameterised queries",
-        "feedback": "Right: user input is sent as data, never as SQL."
+        "label": "Bind the search term as a parameter",
+        "feedback": "The driver treats the value as data. The SQL structure is fixed before the name is supplied."
       },
       {
         "id": "b",
-        "label": "HTTPS",
-        "feedback": "HTTPS protects data in transit; the malicious input still arrives intact."
+        "label": "Require HTTPS on every search request",
+        "feedback": "HTTPS protects the journey to the server. The server still has to handle the value safely when building the database request."
       },
       {
         "id": "c",
-        "label": "A web application firewall on its own",
-        "feedback": "A WAF catches some patterns but can be bypassed; it is a backstop, not the fix."
+        "label": "Add an edge filter and keep building SQL strings",
+        "feedback": "An extra filter can reject some requests. It can’t make string concatenation a reliable way to represent data in SQL."
       }
     ],
     "correctId": "a",
-    "reveal": "Defence in depth: parameterise queries, validate input, run with least privilege, and keep a WAF as an extra layer, not the only one."
+    "reveal": "Bind values with the database driver. Validate their business meaning separately. Use a restricted database role to limit what the application can access."
   },
   "61": {
     "kind": "predict",
-    "title": "What presigned uploads save",
-    "prompt": "Users upload 2 MB photos at 1,000 uploads per second through your app servers. You switch to presigned URLs. What changes?",
+    "title": "The launch-day photo rush",
+    "prompt": "Each second, 1,000 people upload a 2 MB photo. After you switch from proxying files to signing uploads, which traffic disappears?",
     "choices": [
       {
         "id": "a",
-        "label": "About 2 GB/s of upload traffic stops flowing through your servers; they only sign URLs",
-        "feedback": "Right: 1,000 × 2 MB per second now goes straight to the bucket."
+        "label": "About 2 GB/s entering the app servers",
+        "feedback": "Exactly. Storage receives all 1,000 files and the app handles the much smaller permission requests."
       },
       {
         "id": "b",
-        "label": "The photos become public",
-        "feedback": "A presigned URL grants one time-limited operation; the bucket can stay private."
+        "label": "About 2 GB/s arriving at storage",
+        "feedback": "The destination still receives every photo. Only the route changes."
       },
       {
         "id": "c",
-        "label": "Nothing much",
-        "feedback": "The bytes no longer touch your servers at all."
+        "label": "About 2 GB/s leaving the phones",
+        "feedback": "Each phone still has to send the full picture, whichever server receives it."
       }
     ],
     "correctId": "a",
-    "reveal": "Clients upload directly to object storage with a short-lived signed URL; an event then triggers processing. Your servers handle metadata and authorisation, not bytes."
+    "reveal": "Trace the bytes at each end. Direct uploads save bandwidth at the app server, while the phone and the bucket still transfer the same photo."
   },
   "62": {
     "kind": "predict",
-    "title": "Small files in HDFS",
-    "prompt": "Why is HDFS a poor fit for 500 million files of 10 KB each?",
+    "title": "Plenty of disk, no space for names",
+    "prompt": "After an import of 500 million 10 KB files the NameNode is short of memory. Which change directly reduces its work?",
     "choices": [
       {
         "id": "a",
-        "label": "Every file costs NameNode memory, so metadata becomes the bottleneck",
-        "feedback": "Right: HDFS keeps the whole namespace in one NameNode’s memory."
+        "label": "Pack related records into larger files",
+        "feedback": "Yes. A single container file can hold thousands of the old records under one filename."
       },
       {
         "id": "b",
-        "label": "HDFS can’t store files smaller than one block",
-        "feedback": "It can; a small file just occupies a partial block."
+        "label": "Increase the maximum block size",
+        "feedback": "Each tiny file still has its own name and at least one block, even if that block could hold much more."
       },
       {
         "id": "c",
-        "label": "Replication fails for small files",
-        "feedback": "Replication works the same at any size."
+        "label": "Give every DataNode a bigger disk",
+        "feedback": "The bytes have room already. The file and block entries live in a different machine’s memory."
       }
     ],
     "correctId": "a",
-    "reveal": "HDFS is built for large files read sequentially. Pack small files into larger container files, or use object storage or a database for many small objects."
+    "reveal": "Count files as well as bytes. A layout that suits a long sequential scan can save millions of entries in the NameNode’s directory."
   },
   "63": {
     "kind": "predict",
-    "title": "Why LIKE is slow",
-    "prompt": "Product search runs WHERE name LIKE '%phone%' on 10 million rows. Why is it slow?",
+    "title": "Find a word inside a word",
+    "prompt": "The shop runs WHERE name LIKE '%phone%'. It has only an ordinary B-tree on name. Why might the database read most of the catalogue?",
     "choices": [
       {
         "id": "a",
-        "label": "A leading wildcard can’t use a B-tree index, so every row is scanned",
-        "feedback": "Right: the index is sorted by prefix, and there is no fixed prefix."
+        "label": "There’s no fixed prefix to narrow the range",
+        "feedback": "“Headphones” and “smartphone” start in different parts of the sorted index. Both could match."
       },
       {
         "id": "b",
-        "label": "LIKE is case-sensitive",
-        "feedback": "That changes results, not speed."
+        "label": "The word “phone” has too few characters",
+        "feedback": "Even a long string can occur anywhere in a title. The leading wildcard is the important clue."
       },
       {
         "id": "c",
-        "label": "The table has too many columns",
-        "feedback": "Columns affect row size, not the need to scan every row."
+        "label": "Each matching row needs a price update",
+        "feedback": "Looking up a name doesn’t require a write. Inspect the access path in the query plan."
       }
     ],
     "correctId": "a",
-    "reveal": "An inverted index maps each term to the documents containing it, so a search reads a few posting lists. Keep the database as the source of truth and sync the search index with CDC."
+    "reveal": "First choose the meaning of a match. Then pick an index that supports it and inspect the query plan with a representative search."
   },
   "64": {
     "kind": "predict",
-    "title": "Which step moves the most data?",
-    "prompt": "In a MapReduce word count over terabytes, which step usually sends the most data across the network?",
+    "title": "Cut the shuffle down to size",
+    "prompt": "One mapper sees 600 plays of Rain and 400 of Sun. Which output saves the most network traffic and still gives the right totals?",
     "choices": [
       {
         "id": "a",
-        "label": "The shuffle",
-        "feedback": "Right: every (word, count) pair travels to the reducer that owns its word."
+        "label": "(Rain, 600) and (Sun, 400)",
+        "feedback": "Two local sums carry the same information the final count needs. A reducer can add them to other workers’ sums."
       },
       {
         "id": "b",
-        "label": "The map",
-        "feedback": "Maps usually run where the data already sits."
+        "label": "One (song, 1) pair per play",
+        "feedback": "That gives the right answer but sends 1,000 pairs. Repeated keys give you a chance to combine the values first."
       },
       {
         "id": "c",
-        "label": "Writing the final result",
-        "feedback": "Reduced output is far smaller than the shuffled pairs."
+        "label": "One combined count of 1,000 plays",
+        "feedback": "The total is right across all songs, but the reducer has lost how many times each song played."
       }
     ],
     "correctId": "a",
-    "reveal": "Shuffles dominate cost, so combine early: a combiner sums counts on each mapper before the shuffle. Spark has the same rule for wide transformations."
+    "reveal": "Local sums work because adding the partial counts gives the same result as adding every one. For an average, send both the sum and the count."
   },
   "65": {
     "kind": "predict",
-    "title": "A late click",
-    "prompt": "Clicks are counted per minute by event time, with a 30-second watermark delay. A click from 12:00:50 arrives at 12:02:10 because the phone was offline. What happens?",
+    "title": "The correction deadline has passed",
+    "prompt": "The 12:00 window ends at 12:01. We keep it for another minute of event time. The watermark is now 12:03. A tap from 12:00:50 just arrived. What can the job do?",
     "choices": [
       {
         "id": "a",
-        "label": "It is late: dropped, or sent to a correction path if you allow lateness",
-        "feedback": "Right: its window closed at about 12:01:30."
+        "label": "Route the vote to a later correction job",
+        "feedback": "The live window’s retained state expired at 12:02. A correction job can reconcile the late vote with the stored totals."
       },
       {
         "id": "b",
-        "label": "It is counted in the 12:02 window",
-        "feedback": "Event-time windows place it by when it happened, not when it arrived."
+        "label": "Add it to the 12:03 count",
+        "feedback": "That changes the meaning of the chart. The tap still happened during the 12:00 minute."
       },
       {
         "id": "c",
-        "label": "The whole stream restarts",
-        "feedback": "Late events are handled per window, not by restarting."
+        "label": "Restart the worker and deliver it again",
+        "feedback": "A restart alone cannot restore an expired window or change which minute owns the event."
       }
     ],
     "correctId": "a",
-    "reveal": "Watermarks trade completeness for latency. Pick an allowed lateness from real data, and send very late events to a correction job if exact counts matter (billing)."
+    "reveal": "The watermark and the correction allowance do different jobs. One estimates progress and the other sets how long a window stays available for updates."
   },
   "66": {
     "kind": "predict",
-    "title": "Why the column store wins",
-    "prompt": "“Average order value by city” runs over 1 billion rows in a 40-column table. Why is a column store much faster?",
+    "title": "The price of one extra field",
+    "prompt": "A billion-row warehouse keeps 40 columns. Two reports group by city. One reads only city and amount. The other also selects all 38 remaining fields. Why might the first scan cost less?",
     "choices": [
       {
         "id": "a",
-        "label": "It reads only the two columns it needs, compressed, instead of all 40",
-        "feedback": "Right: much less data comes off disk."
+        "label": "It can skip the 38 unused columns",
+        "feedback": "The storage layout lets the engine read just the relevant columns. With similar widths, that saves most of the input."
       },
       {
         "id": "b",
-        "label": "Column stores always have more memory",
-        "feedback": "Hardware isn’t the difference; the layout is."
+        "label": "It never has to group rows",
+        "feedback": "Both queries group by city. The difference here is the amount of data each query asks to read."
       },
       {
         "id": "c",
-        "label": "It caches the query result",
-        "feedback": "The first run is fast too."
+        "label": "It uses the newest copy of the orders",
+        "feedback": "Both queries can read the same snapshot. Freshness and column selection are separate decisions."
       }
     ],
     "correctId": "a",
-    "reveal": "Row stores suit point reads and writes (OLTP). Column stores suit scans and aggregates (OLAP). Copy data from one to the other with CDC or ETL."
+    "reveal": "Select the fields you need and check the actual bytes scanned. Adding a wide description field to a report can undo much of the saving."
   },
   "67": {
     "kind": "predict",
-    "title": "Searching one cell",
-    "prompt": "A user stands 50 m from the edge of their geohash cell. You search only that cell for restaurants within 1 km. What is the risk?",
+    "title": "Try a wider search",
+    "prompt": "The map uses 200 m squares. You stand at the centre of one and ask for restaurants within 500 m. What happens if the app checks just a three-by-three block around you?",
     "choices": [
       {
         "id": "a",
-        "label": "Nearby restaurants just across the cell boundary are missed",
-        "feedback": "Right: closeness doesn’t respect cell borders."
+        "label": "It misses part of the circle",
+        "feedback": "From the centre of that block the nearest outer edge is 300 m away. A restaurant 400 m due east can be missing."
       },
       {
         "id": "b",
-        "label": "Duplicate results",
-        "feedback": "Searching one cell can’t produce duplicates from other cells."
+        "label": "It covers the full circle",
+        "feedback": "The block spans 600 m across, while the circle’s diameter is 1,000 m. The centre only gets half the block’s width in each direction."
       },
       {
         "id": "c",
-        "label": "It’s too slow",
-        "feedback": "One cell is the fastest option; the problem is wrong results."
+        "label": "It returns the same restaurant nine times",
+        "feedback": "A restaurant stored in a single cell occurs once. The problem here is how much of the search area you covered."
       }
     ],
     "correctId": "a",
-    "reveal": "Search the user’s cell plus its eight neighbours, at a precision where cells are at least as large as the search radius, then filter by exact distance and sort."
+    "reveal": "Choose cells from the actual search radius, then check individual distances. A fixed neighbour count only works for some combinations of cell size and radius."
   },
   "68": {
     "kind": "predict",
-    "title": "A user_id label",
-    "prompt": "You add a user_id label (5 million users) to a request-latency metric. What happens?",
+    "title": "One dashboard per customer?",
+    "prompt": "A latency metric has one line per route. You add a customer ID and five million customers visit the same route. What changes?",
     "choices": [
       {
         "id": "a",
-        "label": "The number of series explodes, and memory and ingestion suffer",
-        "feedback": "Right: each label value combination is a separate series."
+        "label": "That route can now produce five million series",
+        "feedback": "One customer ID per series makes the index track millions of lines. If other labels vary too, the total can grow further."
       },
       {
         "id": "b",
-        "label": "Queries become more precise at no extra cost",
-        "feedback": "Precision comes at the cost of millions of new series."
+        "label": "Each line simply gets a longer name",
+        "feedback": "A new label value changes which series owns a sample. It creates more than a cosmetic change."
       },
       {
         "id": "c",
-        "label": "Nothing changes",
-        "feedback": "Every new value creates a new series to store and index."
+        "label": "The number of series stays tied to the route count",
+        "feedback": "The store identifies a series by its complete label set. A customer change counts even when the route stays the same."
       }
     ],
     "correctId": "a",
-    "reveal": "Keep labels to bounded sets (service, endpoint, status). Put per-user detail in logs or traces, which are built for high cardinality."
+    "reveal": "A bounded route and a status group are useful monitoring dimensions. A customer ID belongs in an appropriately protected investigation tool when you need it."
   },
   "69": {
     "kind": "predict",
-    "title": "Canary results are in",
-    "prompt": "A canary takes 1% of traffic. Its error rate is 0.5%; the old version’s is 0.1%. What next?",
+    "title": "Should the rollout continue?",
+    "prompt": "You agreed to stop when the new error rate is over twice the old one after 10,000 canary requests. That many requests have finished. The rates are 0.5% and 0.1% respectively.",
     "choices": [
       {
         "id": "a",
-        "label": "Roll back and investigate",
-        "feedback": "Right: five times the error rate is a regression."
+        "label": "Roll back and inspect the failing requests",
+        "feedback": "The new version’s rate is five times the old one. The agreed sample size and stop condition have both been met."
       },
       {
         "id": "b",
-        "label": "Go to 100%: only 1% of users were affected",
-        "feedback": "The canary exists to stop this before 100% of users see it."
+        "label": "Move everyone to the new checkout",
+        "feedback": "The small audience limited the damage so far. Expanding now exposes the whole shop to the higher failure rate."
       },
       {
         "id": "c",
-        "label": "Leave it at 1% for a week",
-        "feedback": "Users on the canary keep hitting errors while you wait."
+        "label": "Leave the test running for another week",
+        "feedback": "You already have enough data for the agreed rule. Waiting leaves more people on the broken version."
       }
     ],
     "correctId": "a",
-    "reveal": "Define success metrics before the rollout and automate the comparison. Roll back fast, keep schema changes backward compatible so a rollback is always possible."
+    "reveal": "Compare like with like, including device and payment mix. Use the rule you chose before the release and investigate the reason for a failure before widening again."
   },
   "70": {
     "kind": "predict",
-    "title": "Liveness checks the database",
-    "prompt": "Every pod’s liveness probe checks the database. The database blips for 20 seconds. What happens?",
+    "title": "The whole fleet restarts",
+    "prompt": "A database pauses for twenty seconds. Every container uses a database query for liveness. The pause is long enough to cross the failure threshold. What can happen?",
     "choices": [
       {
         "id": "a",
-        "label": "Every pod fails liveness and is restarted at once",
-        "feedback": "Right: the restarts turn a blip into an outage."
+        "label": "Healthy application containers restart together",
+        "feedback": "They all depend on the same query for liveness. The platform applies the configured restart rule even though the processes themselves are healthy."
       },
       {
         "id": "b",
-        "label": "Pods are marked not ready and stop receiving traffic",
-        "feedback": "That’s what a readiness probe does; liveness restarts the container."
+        "label": "Only the traffic route changes",
+        "feedback": "That describes a readiness failure. Liveness can restart the affected container after enough failures."
       },
       {
         "id": "c",
-        "label": "Nothing",
-        "feedback": "Repeated failed liveness checks restart the pod."
+        "label": "The database automatically gets a new replica",
+        "feedback": "The failing probe belongs to the application container. It has no authority to repair the database."
       }
     ],
     "correctId": "a",
-    "reveal": "Liveness should answer “is this process stuck?” Dependency checks belong in readiness, which takes a pod out of rotation without killing it."
+    "reveal": "Choose each probe by the action you want Kubernetes to take. A slow start, a temporarily unavailable service and a stuck process need different responses."
   },
   "71": {
     "kind": "predict",
-    "title": "OFFSET on a live feed",
-    "prompt": "An infinite feed pages with OFFSET 10000 LIMIT 20 while new posts keep arriving. What goes wrong?",
+    "title": "An entry disappears above you",
+    "prompt": "You read 5 and 4 in a newest-first feed. Someone deletes 5. The next request skips two positions. What’s the first post you see?",
     "choices": [
       {
         "id": "a",
-        "label": "Deep pages slow down, and new posts shift items so users see duplicates",
-        "feedback": "Right: OFFSET still walks the skipped rows, and positions move."
+        "label": "Post 2, so you miss post 3",
+        "feedback": "The remaining order is 4, 3, 2, 1. Skipping two now discards an unread post as well as post 4."
       },
       {
         "id": "b",
-        "label": "Cursors expire",
-        "feedback": "There is no cursor in offset pagination."
+        "label": "Post 3, right after the last one you read",
+        "feedback": "A cursor after 4 would give that result. The offset has no memory of the previous page."
       },
       {
         "id": "c",
-        "label": "Nothing, as long as there’s an index",
-        "feedback": "The index still walks past every skipped row."
+        "label": "Post 4 again",
+        "feedback": "A new post at the front can make a row repeat. A deletion pulls older rows up and can hide one."
       }
     ],
     "correctId": "a",
-    "reveal": "Cursor pagination seeks past the last item seen (WHERE created_at < ? ORDER BY created_at DESC LIMIT 20) using the index, so pages stay fast and stable."
+    "reveal": "Offset counts positions in the current list. A cursor with the last row’s sort values keeps its boundary even when an earlier row disappears."
   },
   "72": {
     "kind": "tradeoff",
-    "title": "Locking for wiki edits",
-    "prompt": "Choose a concurrency control for these constraints.",
+    "title": "A wiki page stays open over lunch",
+    "prompt": "Two volunteers occasionally edit the same recipe. How can both keep typing without silently losing a change?",
     "choices": [
       {
         "id": "a",
-        "label": "Optimistic: a version column, and reject the save if it changed",
-        "feedback": "Right: rare conflicts make retries cheap, and nobody holds a lock."
+        "label": "Save with a version check and preserve conflicting drafts",
+        "feedback": "Only a conflicting save needs extra work. Someone who takes a lunch break doesn’t block another editor."
       },
       {
         "id": "b",
-        "label": "Pessimistic: lock the page while someone edits for ten minutes",
-        "feedback": "Everyone else waits, and abandoned edits hold locks."
+        "label": "Lock the page until the editor closes",
+        "feedback": "This holds up every other writer, even if the first volunteer has walked away."
       },
       {
         "id": "c",
-        "label": "No control: last write wins",
-        "feedback": "One person’s edit silently disappears."
+        "label": "Use the most recent save as the entire recipe",
+        "feedback": "The later draft may have started from an older page. Saving it can erase changes that were already published."
       }
     ],
     "correctId": "a",
-    "reveal": "Optimistic locking suits low contention; pessimistic suits high contention on short operations. Never hold a lock across user think time or external calls.",
+    "reveal": "The cost of waiting depends on how long someone holds the lock. A version check is a good fit for a long editing session with few conflicts.",
     "setup": [
-      "Wiki pages, edited occasionally",
-      "Two people rarely edit the same page at once",
-      "An edit can take minutes"
+      "A volunteer may leave the editor open for an hour.",
+      "Conflicts are unusual, but the recipe must keep both drafts for review."
     ]
   },
   "73": {
     "kind": "tradeoff",
-    "title": "Peer-to-peer notes",
-    "prompt": "Choose a merge approach for these constraints.",
+    "title": "Write on a train without a signal",
+    "prompt": "Which approach lets devices merge text directly after a journey, without sending operations through a central ordering service?",
     "choices": [
       {
         "id": "a",
-        "label": "CRDTs",
-        "feedback": "Right: replicas merge in any order without a central server."
+        "label": "A sequence CRDT with peer synchronisation",
+        "feedback": "A sequence CRDT can use stable character identities and merge rules to reach the same text after peers exchange their updates."
       },
       {
         "id": "b",
-        "label": "Operational transformation (OT)",
-        "feedback": "OT typically relies on a central server to order operations."
+        "label": "An OT service that requires a central sequencer",
+        "feedback": "This particular design needs a server to order incoming edits. Some other OT designs make different trade-offs."
       },
       {
         "id": "c",
-        "label": "Last-write-wins on the whole document",
-        "feedback": "One device’s offline edits would vanish."
+        "label": "The latest complete file by timestamp",
+        "feedback": "One file can overwrite work that only exists in the other. An accurate clock cannot preserve both sets of changes."
       }
     ],
     "correctId": "a",
-    "reveal": "CRDTs are designed to converge whatever order updates arrive in, which suits offline and peer-to-peer sync. OT is the classic choice behind server-centred editors.",
+    "reveal": "A sequence CRDT can support disconnected editing. Check the library’s delivery and storage requirements, and show people the result of overlapping edits.",
     "setup": [
-      "Notes app that works offline",
-      "Devices sync peer to peer, with no central server",
-      "Edits made offline on two devices must both survive"
+      "Both devices need to accept typing offline.",
+      "Each device may receive updates in a different order.",
+      "The editor should keep independent insertions from both writers."
     ]
   },
   "74": {
     "kind": "predict",
-    "title": "Where should you be at minute 25?",
-    "prompt": "You are 25 minutes into a 45-minute interview. Where should you be?",
+    "title": "Check the clock at minute 25",
+    "prompt": "Your first request path is on the board. In this course’s 45-minute plan, what gets the next fifteen minutes?",
     "choices": [
       {
         "id": "a",
-        "label": "High-level design done, starting the deep dive",
-        "feedback": "Right: requirements, estimation and API take 15 minutes, the design 10."
+        "label": "Investigating one failure or bottleneck",
+        "feedback": "That leaves five minutes at the end to explain a decision, flag what remains uncertain and describe the next test."
       },
       {
         "id": "b",
-        "label": "Still estimating",
-        "feedback": "Estimation should have ended at minute 10."
+        "label": "Continuing the opening estimates",
+        "feedback": "The estimate should now inform a decision on the board. Revisit a number if the failure you’re exploring depends on it."
       },
       {
         "id": "c",
-        "label": "Wrapping up",
-        "feedback": "Wrap-up is the last 5 minutes; the deep dive gets 15 before it."
+        "label": "Delivering the final summary",
+        "feedback": "You still have twenty minutes. Use most of them to examine a hard question before closing."
       }
     ],
     "correctId": "a",
-    "reveal": "The six-stage clock: requirements 0–5, estimation 5–10, API 10–15, high-level design 15–25, deep dive 25–40, wrap-up 40–45. If you’re behind at minute 25, say so and simplify."
+    "reveal": "If you’re behind at minute 25, finish one essential request path and agree on the risk to explore. Keep a few minutes for the close."
   },
   "115": {
     "kind": "predict",
-    "title": "The question that matters most",
-    "prompt": "“Design a food-delivery app.” Which question changes the design most?",
+    "title": "The second question",
+    "prompt": "The interviewer confirms that riders will appear on a live map. Which question tells you how many location updates arrive each second?",
     "choices": [
       {
         "id": "a",
-        "label": "Is live rider tracking in scope, and for how many concurrent orders?",
-        "feedback": "Right: it adds a high-rate location stream and real-time push."
+        "label": "How many riders are online and how often do they report?",
+        "feedback": "Divide the active rider count by seconds between updates. The result sizes the service accepting those writes."
       },
       {
         "id": "b",
-        "label": "Which programming language should we use?",
-        "feedback": "It rarely changes the architecture."
+        "label": "How many customers looked at menus last month?",
+        "feedback": "That helps estimate menu reads. Many people who browse will never have a rider on the map."
       },
       {
         "id": "c",
-        "label": "What colour is the logo?",
-        "feedback": "Irrelevant to the design."
+        "label": "How long should the app keep a completed trip?",
+        "feedback": "History affects storage. You still need the number of active riders and the frequency of their updates."
       }
     ],
     "correctId": "a",
-    "reveal": "Ask questions whose answers change components or scale, then state assumptions out loud ('I'll assume 1M concurrent orders at dinner peak') so the interviewer can correct them."
+    "reveal": "Tie each question to the next decision. Ask about concurrent activity and frequency to size a live stream, then ask about retention to plan storage."
   },
   "116": {
     "kind": "tradeoff",
-    "title": "The sentence that earns the point",
-    "prompt": "Which sentence earns the trade-off point?",
+    "title": "A change to the promise",
+    "prompt": "A store now wants its sold-out badge updated within five seconds. Which response makes the old one-minute menu cache defensible?",
     "choices": [
       {
         "id": "a",
-        "label": "“Async replication keeps writes fast, but failover can lose about a second of data: fine for likes, not for payments.”",
-        "feedback": "Right: a choice, its cost, and when the cost is acceptable."
+        "label": "Refresh stock separately and measure its delay",
+        "feedback": "The menu text can still use the longer cache. Give stock its own freshness target and handle the case where its updates stop."
       },
       {
         "id": "b",
-        "label": "“Async replication is always better.”",
-        "feedback": "An absolute with no cost named invites pushback."
+        "label": "Add more copies of the existing menu cache",
+        "feedback": "Copies may reduce load or latency, but each copy can still show the previous stock count for the full minute after a change."
       },
       {
         "id": "c",
-        "label": "“We’ll use Kafka because it scales.”",
-        "feedback": "A tool name is not a trade-off; what does it cost, and why here?"
+        "label": "Remove the timestamp from the stock display",
+        "feedback": "That hides the evidence of a stale result. It doesn’t make stock updates arrive sooner."
       }
     ],
     "correctId": "a",
-    "reveal": "Name the option, what it buys, what it costs, and why the cost is acceptable for this requirement. Interviewers push until you do; doing it first earns the point."
+    "reveal": "Name the requirement that changed, identify exactly which part of the design it affects and choose a measurement that could prove your fix wrong."
   },
   "117": {
     "kind": "predict",
-    "title": "Your design ignores your own number",
-    "prompt": "Mid-design, you notice your architecture ignores the 10× spike you estimated earlier. What is the best move?",
+    "title": "You forgot the opening rush",
+    "prompt": "A launch rehearsal handled 300 orders per second. Your diagram shows one worker tested at 100 per second. What would you do next?",
     "choices": [
       {
         "id": "a",
-        "label": "Say so, and add what the number calls for, such as an admission queue or pre-scaling",
-        "feedback": "Right: using your numbers is exactly what is being graded."
+        "label": "Call out the gap and retest a larger worker pool",
+        "feedback": "Good recovery. Three workers would match the measured peak only if they scale perfectly. Leave headroom and check shared storage."
       },
       {
         "id": "b",
-        "label": "Keep going and hope the interviewer doesn’t notice",
-        "feedback": "Unused numbers are a classic mistake; noticing it yourself is a strength."
+        "label": "Keep one worker because the daily average fits",
+        "feedback": "The queue grows by 200 orders per second during the peak. Check whether customers can wait that long."
       },
       {
         "id": "c",
-        "label": "Start over from scratch",
-        "feedback": "Adjust the design; a restart wastes the time you have."
+        "label": "Replace the database before testing workers",
+        "feedback": "The evidence points to the worker limit. See how the database behaves as workers are added before changing it too."
       }
     ],
     "correctId": "a",
-    "reveal": "Estimates exist to drive decisions. Tie each major component back to a number ('the 10× spike is why the queue is here')."
+    "reveal": "Use a number to challenge your design. Name the gap, change the affected part and identify the test that would confirm your fix."
   },
   "118": {
     "kind": "predict",
-    "title": "A question you hadn’t considered",
-    "prompt": "The interviewer asks, “What if the cache cluster dies?” You hadn’t thought about it. Best response?",
+    "title": "A new constraint lands",
+    "prompt": "Your plan limits requests when the cache fails. The interviewer says paying customers must still see their receipts. What do you say next?",
     "choices": [
       {
         "id": "a",
-        "label": "Think aloud: what breaks, how the database is protected, how the cache refills",
-        "feedback": "Right: reasoning in the open is the signal."
+        "label": "“I’ll reserve capacity for receipts and limit article reads first.”",
+        "feedback": "That assigns scarce capacity to the newly stated priority. Check whether receipt traffic itself can fit in the reserved share."
       },
       {
         "id": "b",
-        "label": "“It won’t die; it’s replicated.”",
-        "feedback": "Dismissing the scenario misses the point of the question."
+        "label": "“I’ll put more replicas on the article cache.”",
+        "feedback": "More replicas may reduce the chance of a cache failure. They don’t explain how a receipt gets through when it fails."
       },
       {
         "id": "c",
-        "label": "Think silently for two minutes, then answer",
-        "feedback": "Silence hides your reasoning, which is what is graded."
+        "label": "“I’ll let requests wait until the cache returns.”",
+        "feedback": "A long queue could leave a customer stuck at checkout. The new requirement calls for a path that can still answer."
       }
     ],
     "correctId": "a",
-    "reveal": "Narrate: “Without the cache, reads hit the database at about 10×. I’d rate-limit, serve stale data where allowed, and warm hot keys first.” Collaboration beats a perfect answer."
+    "reveal": "Use the interviewer’s hint to change one decision on the diagram. Then follow the affected customer through the revised design."
   },
   "119": {
     "kind": "slider",
-    "title": "Size the fleet",
-    "prompt": "Each server handles 5,000 requests per second. You have a budget of 20 servers and want 30% headroom plus one spare. Find the highest peak you can cover.",
+    "title": "Fit the rush into twenty machines",
+    "prompt": "Each server handles 5,000 requests per second. Keep capacity for 30% above peak, plus one spare. Which is the highest load on the slider that twenty machines can cover?",
     "model": "servers",
     "params": {
       "perServer": 5000,
@@ -1380,30 +1379,30 @@
       "initial": 60000,
       "unit": "req/s"
     },
-    "takeaway": "About 70,000 requests per second: 14 servers of raw capacity, 19 with headroom, 20 with the spare. Per-server capacity is an assumption to confirm with a load test, not a constant."
+    "takeaway": "At 70,000 requests per second you need capacity for 91,000. That takes 19 servers plus one spare. The next 5,000-request step would take 21 machines."
   },
   "120": {
     "kind": "predict",
-    "title": "First pattern for product pages",
-    "prompt": "Product pages: 100 reads for every write, and a few seconds of staleness is fine. What do you reach for first?",
+    "title": "Pick a first change for a catalogue",
+    "prompt": "Product pages get 100 reads per edit. The same popular pages are opened repeatedly and can be a few seconds behind. What helps most directly?",
     "choices": [
       {
         "id": "a",
-        "label": "A cache (plus a CDN for images) and read replicas",
-        "feedback": "Right: the classic read-heavy pattern."
+        "label": "Cache popular pages and serve images near readers",
+        "feedback": "Repeated reads can reuse a copy. Measure the cache hit rate and how long an edited page remains stale."
       },
       {
         "id": "b",
-        "label": "Sharding the write path",
-        "feedback": "Writes are the small part of this load."
+        "label": "Spread product edits across more partitions",
+        "feedback": "That might handle more writes. The measurements here show a much larger repeated read load."
       },
       {
         "id": "c",
-        "label": "Two-phase commit across services",
-        "feedback": "Nothing here needs cross-service atomic writes."
+        "label": "Coordinate all edits across several services",
+        "feedback": "Coordinating writes could enforce a business rule. It would do little for the repeated work of reading product pages."
       }
     ],
     "correctId": "a",
-    "reveal": "Map the shape of the load to a pattern: read-heavy → caches and replicas; write-heavy and spiky → queues and partitioning; real-time → push channels; correctness-first → transactions and idempotency."
+    "reveal": "Choose a first change from the repeated operation and the delay people can tolerate. A checkout in the same app may need a completely different path."
   }
 }

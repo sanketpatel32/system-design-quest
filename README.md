@@ -1,83 +1,56 @@
 # System Design Quest
 
-Choose a course, try a short lesson and check your understanding with a quiz. System Design includes interview practice and boss fights. The other seven courses are organised into short chapters with optional practice rounds.
+Maya paid ₹500 for a pizza. Her receipt never arrived. How can her phone retry without charging her twice? Try a fix, compare the charges and follow the request through the service. The opening case is free to repeat. The quiz comes later.
 
-## Setup
+The eight courses cover System Design, Frontend, Backend, Networking, Databases, OS & Concurrency, Security and Cloud & DevOps. Every lesson and design challenge is open from the start.
+
+## Run locally
+
+Use Node.js 22.12 or newer and npm. The app works as a guest without a Clerk key.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:43123`.
+Open [the local app](http://127.0.0.1:43123). Try the [payment problem](http://127.0.0.1:43123/topic/idempotent-api-endpoints?step=fix), [SQL editor](http://127.0.0.1:43123/find?mode=sql) or [a set of three](http://127.0.0.1:43123/sets).
 
-## Commands
+## Learn and practise
 
-| Script | Purpose |
-|--------|---------|
-| `npm run dev` | Vite dev server |
-| `npm run typecheck` | `tsc -b` strict |
-| `npm run test` | Vitest unit tests |
-| `npm run audit` | Assemble shards + integrity (exact dupes fail; near-dupes warn) |
-| `npm run audit:strict` | Fail on near-duplicate card/prompt text (Jaccard ≥ 0.82) |
-| `npm run content:build` | Re-run every lesson generator and fix script, then `quality/apply.py` and `quality/style.py`, assemble and audit (incl. house style) |
-| `npm run e2e` | Playwright tests |
-| `npm run build` | Production build to `dist/` |
+- Search with Ctrl/⌘ K outside a quiz. The finder matches symptoms, topics and experiments. A link to a lesson can select the problem (`?step=fix`), the explanation (`?step=explain`) or a numbered card (`?step=2`).
+- Use **Labs** to try a model, edit a query, rehearse an answer or trace a request. Query examples run in a browser worker against a fresh in-memory SQLite database. The other experiments use local models and illustrative data.
+- **Go deeper** offers step-by-step explanations, calculations, comparisons and corrections. Diagrams have a trace view, a text description and an editable Excalidraw download.
+- A quiz pass takes 70%. Hearts count mistakes and reaching zero still lets you finish. Only a first clear awards XP. Review schedules flashcards and missed questions. Cheat sheet self-tests and problem sets leave scores and review dates alone.
+- System Design includes 40 challenges with a diagram editor and reference designs. Practise an interview with or without a timer. Grading examines components and paths. It does not compare drawing coordinates.
 
-### Content pipeline
+Progress is saved in this browser with IndexedDB and localStorage. Settings provides export, import and reset. With account sync enabled, course progress and the most recent visit can move between devices. In-progress quizzes, drawings and interview drafts stay on the device. Sets keep a visit in the current tab. In-card drafts last while the lesson is open.
 
-`scripts/authored/*.json` is the source of truth. `npm run content:build` runs `scripts/authoring/rebuild.py`, which
-regenerates the generated lesson files (fe-more, more2, more3), re-applies each section's `*_fixes.py`,
-`integrate_fixes.py`, `quality/apply.py` and finally `quality/style.py` (house style, see
-[docs/style-guide.md](docs/style-guide.md)), then assembles `src/content/generated/topics.json` and audits it.
-On a clean checkout it leaves no git diff. To change generated lessons, edit the generator or a fix script (quality edits
-go in `scripts/authoring/quality/q_*.py`), never only the JSON; hand-maintained files (lessons 1-120, bosses, tutorial,
-`deep/`, `boss-deep/`, `interactive/`) are edited in place.
+## Checks
 
-```bash
-npm run content:build   # rebuild.py + assemble + audit
-npm run content:fix     # rebuild.py + assemble (no audit)
-```
+| Command | What it checks |
+| --- | --- |
+| `npm run diagrams` | Builds SVGs, editable drawings and trace data from the diagram specs. |
+| `npm run content:fix` | Assembles the authored JSON without an audit. |
+| `npm run content:build` or `npm run audit` | Assembles lessons and checks problems, links between topics, diagrams, grading, repetition and house style. |
+| `npm run audit:strict` | Also rejects near-duplicate card bodies. |
+| `npm run lint` and `npm run typecheck` | Checks source and TypeScript types. |
+| `npm test` | Runs the Vitest suite. |
+| `npm run e2e -- --workers=2` | Runs Playwright against Vite. Install a local browser first with `npx playwright install chromium`. |
+| `npm run build` | Refreshes the sitemap and produces the static site in `dist/`. |
+| `npm run preview` | Serves the built site locally. |
 
-The original seed (`build-authored-content.py` + `fix-content.mjs`) no longer reproduces the curated lessons 1-120 and
-bosses: it re-templates boss questions and re-shuffles choices, which is why `option-balance.json` then fails on
-`b77-dd2`. Both scripts refuse to run unless `CONTENT_SEED=1` is set; only use that to start over from specs.
+## Edit a lesson
 
-## Architecture
+1. Find its ID in `scripts/authored/*.json`. Edit the authored JSON directly. Some lessons keep additional material under `deep/`, `interactive/` or `boss-deep/`, keyed by the same ID. Keep published topic, card, question, option and flashcard IDs stable for saved progress.
+2. Follow the [content guide](docs/style-guide.md). Give the learner an observable problem, plausible choices, an outcome for each and a way to experiment. The types live in `src/content/types.ts`. Register card experiments in `src/components/CardDemo.tsx` and SQL fixtures in `src/content/sqlExercises.ts`.
+3. Put each Fundamentals lesson once in `src/content/chapterPlan.ts`. System Design uses units in `src/content/catalog.ts`. The map, recaps and suggested order read these plans.
+4. Edit diagrams in `scripts/diagrams/specs.txt` and run `npm run diagrams`. Run `npm run audit:strict` to rebuild the lesson file. Commit the authored edits and their generated outputs together.
+5. Check the lesson on a narrow screen and with a keyboard. Test a failed fix, a working fix, the explanation and a return visit. Run the checks above before delivery.
 
-- **UI**: React 19 + TypeScript (strict) + Tailwind 4 + React Router SPA (`vercel.json` + `public/_redirects` for direct loads).
-- **Content**: `src/content/generated/topics.json`, typed in `src/content/types.ts`, indexed by `src/content/catalog.ts`.
-- **Scoring**: `src/lib/scoring/*` — MCQ, bottleneck, ordering, estimation (±50%), trade-off, boss rubric + graph semantics (`src/lib/scoring/graph.ts`).
-- **Progression**: hearts, 70% pass, XP, badges, chapter milestones — `src/lib/progression/*` + `src/stores/gameStore.ts`.
-- **Persistence**: versioned schema v3 in `src/lib/storage/schema.ts`, migrations, localStorage + IndexedDB (`idb`), export/import/reset on Settings.
-- **Boss canvas**: `@xyflow/react` in `src/components/BossCanvas.tsx`.
-- **Interview mode**: wall-clock timers in `src/lib/interview/timer.ts` (45 min staged mock).
-- **SRS**: `src/lib/srs/scheduler.ts` + Revision page.
+`scripts/assemble-authored.mjs` merges the JSON, checks any remaining `scripts/option-balance.json` edits and writes `src/content/generated/topics.json`. Generated files are derived. The historical Python seed tools under `scripts/authoring/` predate the edited curriculum and can overwrite it. They are outside the build.
 
-## Add or revise a topic
+## How the site loads
 
-1. Keep published topic and question IDs stable so saved progress still points to the right material. Give new lessons a unique ID and slug.
-2. Edit the appropriate source described in the content pipeline. The new lessons in `scripts/authored/fund-*-chapters.json` are hand-maintained. Each lesson includes an activity, flashcards, a quiz, a detailed explanation and further reading.
-3. Place each Fundamentals topic once in `src/content/chapterPlan.ts`. Group two to five related lessons around one outcome and put prerequisites first. The map, chapter recaps and course order use this sequence. System Design keeps its own units in `src/content/catalog.ts`.
-4. Run `npm run audit` to assemble hand-authored changes, then `npm test` to check the curriculum and grading. Run `npm run build` to refresh the sitemap and verify the production bundle.
+Vite builds an index and a separate hashed JSON file per lesson from the audited content. The index powers the home page, maps, search, sets and flashcards. Opening a lesson fetches its full text, questions and diagram connections. The canvas, labs and SQLite engine load on demand. React Router handles navigation. Zustand manages progress using the versioned schema in `src/lib/storage/schema.ts`.
 
-Completing all lesson quizzes in a chapter earns its milestone. Learners can start anywhere. The app remembers a bookmark per course on the current device. The most recent visit also participates in account sync.
-
-## Deployment
-
-Static `dist/` — any static host (Vercel, Netlify, Render static site, S3+CloudFront).
-
-```bash
-npm run build
-# publish dist/
-```
-
-From this cloud agent environment we did not run a live deploy to Vercel (no project token / site linked in-session). Build artifacts are valid for manual or CI deploy.
-
-## Known limitations
-
-- Content generator uses structured templates; not every topic has hand-crafted diagram uniqueness beyond the shared SVG sketch.
-- Graph grading is capability/path based, not pixel-perfect layout matching.
-- Sound uses a short WebAudio beep after explicit user gesture.
-
-See `CHECKLIST.md` for delivery status.
+Publish the complete `dist/` directory to a static host. Route application URLs to `index.html` and serve `/assets/` and `/diagrams/` as files. See `vercel.json` for direct links.

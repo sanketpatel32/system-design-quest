@@ -7,9 +7,9 @@
     "title": "Path MTU, Fragmentation and Large Packets",
     "kind": "lesson",
     "objectives": [
-      "Find the largest IP packet that fits a route without fragmentation.",
-      "Read IPv4 fragment offsets and spot a gap in a datagram.",
-      "Explain how a sender can recover when large packets disappear."
+      "Find the smallest packet limit on a route",
+      "Rebuild the byte ranges of a weather report",
+      "Explain why a small reading can arrive while a large one fails"
     ],
     "difficulty": 2,
     "durationMinutes": 12,
@@ -21,8 +21,8 @@
       {
         "id": "t804-c1",
         "kind": "text",
-        "title": "The route narrows halfway",
-        "body": "A weather station sends readings along links with maximum transmission units (MTUs) of 1,500, 1,400 and 1,500 bytes. A 1,450-byte IP packet fits the first link but exceeds the second. The smallest link MTU sets the path MTU for this direction. The return route may differ.",
+        "title": "One packet meets three link limits",
+        "body": "A station sends a 1,450-byte IP packet. The route allows 1,500, then 1,400, then 1,500 bytes. The middle link sets the path maximum transmission unit (MTU). A reply can follow a different route.",
         "teaches": [
           "path-limit"
         ]
@@ -30,8 +30,8 @@
       {
         "id": "t804-c2",
         "kind": "text",
-        "title": "Two ways an oversized packet can meet a router",
-        "body": "An IPv4 router can split a packet if the Don’t Fragment (DF) flag is clear. With DF set, the router drops it and should return an ICMP Fragmentation Needed error. An IPv6 router drops an oversized packet and sends ICMPv6 Packet Too Big. Only the IPv6 source can fragment it.",
+        "title": "What happens to an oversized packet?",
+        "body": "An IPv4 router can split a packet when the Don’t Fragment flag is clear. If that flag is set, it drops the packet and should report Fragmentation Needed. An IPv6 router drops it and reports Packet Too Big. Only the IPv6 sender can fragment it.",
         "teaches": [
           "router-response"
         ]
@@ -39,33 +39,34 @@
       {
         "id": "t804-c3",
         "kind": "text",
-        "title": "Read a fragment like a page number",
-        "body": "Each IPv4 fragment carries its own IP header. Its offset tells the receiver where its data starts in the original payload, in units of eight bytes. An offset of 50 means byte 400, counting from zero. The More Fragments (MF) flag is clear on the last piece.",
+        "title": "Where does this piece belong?",
+        "body": "An IPv4 fragment has its own header. Its offset says where its data starts in the original payload, in groups of eight bytes. Offset 50 starts at byte 400. The last piece has the More Fragments (MF) flag clear.",
         "teaches": [
           "fragment-offset",
           "reassembly"
-        ]
+        ],
+        "demo": "reassembly"
       },
       {
         "id": "t804-c4",
         "kind": "diagram",
-        "title": "Worked example · Why four bytes go unused",
-        "body": "A router must split an IPv4 packet with 2,000 payload bytes. Its outgoing MTU is 1,400 bytes. Each fragment has a 20-byte IP header. Pack as much as possible into the first fragment.",
+        "title": "Worked example · Why leave four bytes empty?",
+        "body": "Split a 2,000-byte IPv4 payload for a link that carries 1,400-byte packets. Each piece needs a 20-byte IP header. The next piece must start on a multiple of eight.",
         "teaches": [
           "fragment-offset"
         ],
         "steps": [
-          "Allow 1,380 bytes after the IP header",
-          "Round down to 1,376 bytes for an eight-byte boundary",
-          "Set the next offset to 1,376 ÷ 8 = 172",
-          "Send the remaining 624 bytes with MF clear"
+          "Subtract the 20-byte header. That leaves 1,380 bytes.",
+          "The largest multiple of eight that fits is 1,376. Four bytes go unused.",
+          "Divide 1,376 by eight to get the next offset, 172.",
+          "The final piece carries 624 bytes with MF clear."
         ]
       },
       {
         "id": "t804-c5",
         "kind": "text",
-        "title": "Trap: the last piece arrived",
-        "body": "The receiver sees the final fragment first. It can work out the total payload length, but it still needs each missing byte. If a gap remains until the reassembly timer expires, the receiver discards the incomplete datagram. UDP cannot deliver a partial reading.",
+        "title": "Trap: the end arrives first",
+        "body": "The receiver knows where the payload ends but still needs the earlier bytes. When the reassembly timer expires, IP discards an incomplete datagram. UDP cannot deliver a partial rain reading.",
         "teaches": [
           "reassembly"
         ]
@@ -73,11 +74,12 @@
       {
         "id": "t804-c6",
         "kind": "text",
-        "title": "When smaller readings get through",
-        "body": "A sender can learn a lower limit from a matching error message. If that feedback goes missing, repeated oversized packets can vanish silently. A transport with acknowledged size probes can confirm a smaller working size and cautiously test larger ones. A single lost probe is weak evidence.",
+        "title": "A small message still gets through",
+        "body": "A size error from a router can tell a sender to reduce its packets. If the error goes missing, the transport may rely on confirmed delivery of smaller packets. Try a similar size calculation for a TCP transfer.",
         "teaches": [
           "size-discovery"
-        ]
+        ],
+        "demo": "packet"
       }
     ],
     "questions": [
@@ -85,7 +87,7 @@
         "id": "t804-a1",
         "concept": "path-limit",
         "type": "multiple_choice",
-        "prompt": "An outward route has link MTUs of 1,500, 1,420 and 1,480 bytes. The reply follows a different route with a minimum of 1,300 bytes. How large can an outward IP packet be without fragmentation?",
+        "prompt": "The outward link limits are 1,500, 1,420 and 1,480 bytes. The return path’s minimum is 1,300. How large an IP packet can travel out without fragmentation?",
         "choices": [
           {
             "id": "a",
@@ -107,13 +109,13 @@
         "correctChoiceIds": [
           "b"
         ],
-        "explanation": "The packet crosses each outward link. The smaller return limit applies to replies, which can follow a different sequence of routers."
+        "explanation": "A packet must fit all three outward links. The smaller return limit applies to traffic travelling in the other direction."
       },
       {
         "id": "t804-a2",
         "concept": "router-response",
         "type": "multiple_choice",
-        "prompt": "An IPv6 router receives a 1,500-byte packet for a link with an MTU of 1,380 bytes. What is the expected response?",
+        "prompt": "A 1,500-byte IPv6 packet meets a 1,380-byte link. How should the router respond?",
         "choices": [
           {
             "id": "a",
@@ -135,13 +137,13 @@
         "correctChoiceIds": [
           "d"
         ],
-        "explanation": "IPv6 places fragmentation at the source. The error gives the sender a chance to reduce its packet size before sending again."
+        "explanation": "The router can’t split the packet for the smaller link. Its Packet Too Big message tells the source about the 1,380-byte limit so the source can send smaller packets."
       },
       {
         "id": "t804-a3",
         "concept": "reassembly",
         "type": "multiple_choice",
-        "prompt": "A receiver has IPv4 payload bytes 0 to 799 and 1,600 to 1,999 from the same UDP datagram. The latter fragment has MF clear. What can the receiver conclude?",
+        "prompt": "A receiver has IPv4 payload bytes 0 to 799 and 1,600 to 1,999 for one UDP datagram. The second piece has MF clear. What does the receiver know?",
         "choices": [
           {
             "id": "a",
@@ -163,13 +165,13 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The final fragment locates the end at byte 1,999. Bytes 800 through 1,599 are absent, so IP cannot hand a complete datagram to UDP."
+        "explanation": "MF clear tells you where the datagram ends. Lay the pieces side by side and there’s still a gap from byte 800 through byte 1,599. UDP has to wait for the missing 800 bytes."
       },
       {
         "id": "t804-a4",
         "concept": "size-discovery",
         "type": "multiple_choice",
-        "prompt": "A transport confirms delivery of smaller probes. Repeated larger probes fail on the same route and no size errors arrive. Which next step keeps useful data moving while testing the cause?",
+        "prompt": "A transport confirms small packets are arriving. Larger packets keep disappearing on that path and no size error comes back. How can it keep delivering data while adapting?",
         "choices": [
           {
             "id": "a",
@@ -181,7 +183,7 @@
           },
           {
             "id": "c",
-            "label": "Use the confirmed size and probe upward periodically"
+            "label": "Use the proven size and let the transport recheck it"
           },
           {
             "id": "d",
@@ -191,13 +193,13 @@
         "correctChoiceIds": [
           "c"
         ],
-        "explanation": "Confirmed delivery gives a usable lower bound. Periodic probes can detect recovery or a route change without risking the full data stream on an unconfirmed size."
+        "explanation": "A confirmed size is a useful lower bound. A transport using packetisation-layer discovery can carry data at that size while it checks whether there’s more room. A single loss can also have unrelated causes."
       },
       {
         "id": "t804-a5",
         "concept": "fragment-offset",
         "type": "drag_order",
-        "prompt": "A router splits an IPv4 packet into two fragments. It wants the largest possible first fragment. Work from the outgoing MTU to the byte position a receiver will reconstruct from the second header.",
+        "prompt": "A router packs the first of two IPv4 fragments as fully as possible. Trace how it sets the second offset and how the receiver recovers the starting byte.",
         "items": [
           {
             "id": "s2",
@@ -222,22 +224,22 @@
           "s3",
           "s4"
         ],
-        "explanation": "The header consumes link capacity but occupies no space in the original payload. Align the first piece before encoding where the following piece begins."
+        "explanation": "The offset counts payload in groups of eight bytes. A first piece carrying 800 payload bytes puts the next piece at offset 100. Counting the header would move the second piece too far along."
       },
       {
         "id": "t804-a6",
         "concept": "fragment-offset",
         "type": "estimation",
-        "prompt": "A router splits an IPv4 datagram with 1,900 payload bytes. The outgoing MTU is 1,360 bytes and each IP header takes 20 bytes. If the first fragment is as full as possible, what number goes in the second fragment’s offset field?",
+        "prompt": "One IPv4 datagram has 1,900 payload bytes. The link MTU is 1,360 bytes and the IP header takes 20. With the first piece as full as possible, what goes in the second offset field?",
         "unit": "eight-byte units",
         "target": 167,
         "assumptions": [
           "No IP options",
           "The first fragment starts at byte zero"
         ],
-        "formula": "Aligned first payload length ÷ 8",
-        "workedAnswer": "1,360 − 20 = 1,340 bytes. Round down to 1,336 bytes. 1,336 ÷ 8 = 167.",
-        "explanation": "Sanity check by decoding the field. An offset of 168 would put 1,344 payload bytes in the first fragment. Adding the header would exceed the outgoing MTU.",
+        "formula": "First payload rounded down to a multiple of eight ÷ 8",
+        "workedAnswer": "Allow 1,360 − 20 = 1,340 bytes. Round down to 1,336 and divide by eight to get 167.",
+        "explanation": "Sanity check. An offset of 168 would imply a first payload of 1,344 bytes. Put the header back and it would overshoot the link limit by four bytes.",
         "tolerance": 0,
         "trapAnswers": [
           168,
@@ -249,23 +251,23 @@
     "flashcards": [
       {
         "id": "t804-f1",
-        "front": "Why can the path MTU differ for downloads and uploads?",
-        "back": "The two directions can traverse different links. Each direction has its own smallest link MTU."
+        "front": "Can an upload and download have different path limits?",
+        "back": "Yes. They may follow different links. Each direction has its own smallest MTU."
       },
       {
         "id": "t804-f2",
-        "front": "What does an IPv4 fragment offset of 100 mean?",
-        "back": "The fragment’s data begins at byte 800 of the original IP payload, counting from zero."
+        "front": "Where does a fragment with offset 100 begin?",
+        "back": "Byte 800 of the original IP payload. Count the first byte as zero."
       },
       {
         "id": "t804-f3",
-        "front": "Who can fragment an IPv6 packet?",
-        "back": "The source. An intermediate router that cannot forward it sends a Packet Too Big error."
+        "front": "Can a router split an oversized IPv6 packet?",
+        "back": "No. Only the source can fragment it. A router facing a smaller link drops the packet and reports Packet Too Big."
       },
       {
         "id": "t804-f4",
-        "front": "Why can a final fragment arrive without completing a datagram?",
-        "back": "The final piece reveals the end position. Earlier byte ranges may still be missing."
+        "front": "Why might the last piece arrive without completing the report?",
+        "back": "It identifies the end. The receiver might still lack earlier bytes."
       }
     ],
     "sources": [
@@ -299,45 +301,45 @@
         "size-discovery"
       ],
       "mechanism": {
-        "title": "Rebuild a missing weather report from a packet trace",
+        "title": "Rebuild a weather report from its pieces",
         "steps": [
-          "Start with two reports from the same station. A small reading arrives and a larger batch disappears. Record the direction, the route and the total IP length for each. A file several megabytes long can travel in many small packets, so measuring file size alone tells you little about the limit.",
-          "Identify the IP version and look for evidence of fragmentation. In IPv4, check the DF flag on the original packet. When splitting is allowed, look at the receiving end for fragments with the same source, destination, protocol and identification value within the reassembly window. The identification value alone can be reused.",
-          "Draw a line for the original IP payload. For each fragment, subtract its own IP header length from its total length. Multiply its offset field by eight to locate the first data byte. Shade that range on the line. A fragment with MF clear locates the far end even if it arrives first.",
-          "If there is a gap, compare observations before and after the narrow link. A fragment missing from one capture could also mean the capture missed traffic. Check whether the receiver completed reassembly before blaming the application for dropping a reading.",
-          "For a packet that cannot be fragmented by a router, follow the error in the opposite direction. Look for an ICMP message quoting the affected packet and match it to the flow. The router can report the next link’s limit. A later link might be smaller still, so the sender may need another adjustment.",
-          "When feedback is missing, compare repeated, acknowledged probes of different sizes on the same path. Keep useful traffic at a confirmed size while testing larger probes. Random congestion can also lose a probe. A repeatable boundary and a matching router error give stronger evidence than a single timeout."
+          "Compare two reports from the same station. A small reading arrives and a larger batch disappears. Record the direction and the total length of the individual IP packets. A file several megabytes long can travel in many small packets, so file size alone tells you little about the path limit.",
+          "Check the IP version. For IPv4, find out whether the sender allowed fragmentation. In a saved report, group fragments using the source, destination, protocol and identification value within the same reassembly interval. An identification value alone could have been reused.",
+          "Draw a line for the original payload. For each fragment subtract its IP header length from its total length. Multiply the offset field by eight to locate its first data byte. Mark the resulting interval. A fragment with MF clear places the far end of the line even if it arrived first.",
+          "A gap in a recording can also be a gap in the measurement. Compare the receiver’s reassembly result with the bytes the collector actually received. If the receiver put the datagram back together, follow it through the application before blaming the link.",
+          "A router might know that a particular packet won’t fit and report the limit of its outgoing link. The sender can use the matching error to reduce packet size. A later link might be smaller still, so learning one limit doesn’t settle the whole route.",
+          "Some transports use their own acknowledgements to learn what arrived. When a large size keeps failing they can fall back to a size with confirmed delivery. The path can change, so an old success is useful evidence but no permanent guarantee. One lost packet by itself could also be congestion."
         ]
       },
       "useWhen": [
-        "Use a byte-range sketch when a report appears only in fragments at the receiver. It reveals which part is missing even when packets arrived out of order.",
-        "Check the path again after a tunnel or routing change. An old estimate can outlive the path it described, and a new wrapper can reduce the space available inside it."
+        "Draw byte ranges to identify missing data when pieces arrive out of order.",
+        "Recheck packet sizes after a tunnel or route change reduces the room for a payload."
       ],
       "avoidWhen": [
-        "Avoid treating the largest successful probe as a proven ceiling. It establishes a size that worked, and a slightly larger packet may fit too.",
-        "Avoid counting a transport header twice. The UDP header belongs to the original IP payload. Fragmentation adds an IP header to each piece without copying the UDP header into each one."
+        "A successful delivery establishes a working size. Larger packets may fit too.",
+        "Count the UDP header once in the original IP payload. Each fragment gets a separate IP header."
       ],
       "tradeoffs": {
         "columns": [
-          "Trace clue",
-          "Likely explanation",
-          "Next check"
+          "Report clue",
+          "What you know",
+          "What to check"
         ],
         "rows": [
           [
-            "Offset zero with MF set",
-            "The start of a fragmented IPv4 packet arrived.",
-            "Find the remaining byte ranges under the same identification and flow."
+            "Offset zero, MF set",
+            "The start arrived",
+            "Which later ranges arrived?"
           ],
           [
-            "Nonzero offset with MF clear",
-            "The final piece arrived.",
-            "Check for holes before its first byte."
+            "Nonzero offset, MF clear",
+            "The end arrived",
+            "Are there earlier gaps?"
           ],
           [
-            "Repeated large packets with DF set",
-            "The sender requires an unfragmented path.",
-            "Look for a matching Fragmentation Needed error returning towards the source."
+            "Oversized IPv4 packet, DF set",
+            "A router cannot split it",
+            "Did the sender receive a size error?"
           ]
         ]
       },
@@ -357,62 +359,117 @@
       "india": {
         "title": "Rainfall totals from the Western Ghats",
         "label": "Illustrative example",
-        "body": "A station near Madikeri sends a short heartbeat and a larger batch of readings to Mysuru. After a route change, the heartbeat continues but the dashboard shows stale rainfall totals. In a test replay, the team finds the first and last fragments at the receiver. Ask which byte range is absent, then compare the same report sent as smaller, individually numbered messages. The collector can now identify a missing message and request just that part."
+        "body": "A station near Madikeri sends a heartbeat and a batch of readings to Mysuru. After a route change the heartbeat continues, but the dashboard stops showing fresh rainfall totals. A replay reveals a missing middle fragment. The developers try smaller, numbered reports. The collector can now identify a missing report and request just that part."
       },
       "pitfalls": [
         {
-          "trap": "A successful handshake proves the transfer will fit.",
-          "say": "Handshake packets are small. Check the size of the packets that stall once the connection starts carrying data."
+          "trap": "“The connection opened, so our data fits.”",
+          "say": "“Setup messages can be small. How large are the packets that stall?”"
         },
         {
-          "trap": "TCP segmentation and IP fragmentation have the same recovery behaviour.",
-          "say": "TCP can retransmit missing stream data. IP must reassemble the complete original datagram before passing it up. A lost fragment can therefore waste the other pieces of that datagram."
+          "trap": "“A missing fragment works like a missing TCP segment.”",
+          "say": "“TCP can repair a missing byte range. IP needs the entire datagram before delivering it to UDP.”"
         }
       ],
       "takeaways": [
-        "Measure the path in the direction of the affected traffic.",
-        "Compare the complete IP length with the link MTU.",
-        "Decode offsets in eight-byte units and check for gaps.",
-        "Use confirmed delivery to recover when size feedback disappears."
+        "Measure the route in the direction of the missing data.",
+        "Compare the entire IP packet with the path limit.",
+        "Decode offsets in groups of eight and look for gaps.",
+        "Use delivery feedback to adapt the packet size."
       ]
     },
     "interactive": {
       "kind": "predict",
-      "title": "A fragment arrives out of order",
-      "prompt": "An IPv4 fragment has offset 125, carries 200 payload bytes and has MF clear. It is the only piece received so far. What can you mark on the payload sketch?",
+      "title": "The last fragment arrives first",
+      "prompt": "The receiver has only one fragment. Its offset is 125, it carries 200 payload bytes and MF is clear. Which range can you mark as received?",
       "choices": [
         {
           "id": "a",
           "label": "Bytes 125 through 324",
-          "feedback": "The offset field counts groups of eight bytes. Convert it before drawing the range."
+          "feedback": "The field counts groups of eight bytes. Convert the offset before drawing the range."
         },
         {
           "id": "b",
           "label": "Bytes 1,000 through 1,199",
-          "feedback": "The offset decodes to byte 1,000. The 200 bytes reach the end of the original payload."
+          "feedback": "125 groups of eight give a start at byte 1,000. Counting 200 bytes takes you through byte 1,199."
         },
         {
           "id": "c",
           "label": "Bytes 0 through 199",
-          "feedback": "Arrival order does not determine the byte position. The fragment at offset zero is still missing."
+          "feedback": "Arrival order doesn’t set the position. Offset zero is still missing."
         }
       ],
       "correctId": "b",
-      "reveal": "The original payload is 1,200 bytes long. Shade the final 200 bytes and leave the first 1,000 blank. The receiver needs that entire missing range before delivery."
+      "reveal": "That final piece places the far end of the original payload at byte 1,199. It’s 1,200 bytes long and the receiver is missing the first 1,000."
     },
     "seeAlso": [
       {
         "topicId": 241,
-        "why": "Separate IP, transport and link headers when measuring a packet."
+        "why": "Budget for each kind of header"
       },
       {
         "topicId": 249,
-        "why": "See why a missing fragment affects an entire UDP message."
+        "why": "Compare UDP delivery with TCP recovery"
       },
       {
         "topicId": 549,
-        "why": "Work out how tunnel headers reduce the space for an inner packet."
+        "why": "Find out what a tunnel leaves for the inner packet"
       }
-    ]
+    ],
+    "problem": {
+      "view": "table",
+      "title": "The middle of the rainfall report is missing",
+      "prompt": "Your weather dashboard got the first 800 bytes and the final 400 bytes of a 2,000-byte report. Which missing piece completes the reading?",
+      "caption": "Reassembly at the station",
+      "labels": [
+        "Start",
+        "Middle",
+        "End"
+      ],
+      "before": [
+        "0–799",
+        "Missing",
+        "1,600–1,999"
+      ],
+      "actions": [
+        {
+          "label": "Use the final piece as the whole reading",
+          "values": [
+            "0–799",
+            "Missing",
+            "Final present"
+          ],
+          "feedback": "The last piece tells the receiver where the report ends. It says nothing about whether earlier bytes arrived."
+        },
+        {
+          "label": "Add the piece starting at offset 100",
+          "values": [
+            "0–799",
+            "800–1,599",
+            "1,600–1,999"
+          ],
+          "feedback": "Each offset counts groups of eight bytes. Offset 100 starts at 800. Another 800 bytes reach the start of the final piece without a gap.",
+          "solved": true
+        },
+        {
+          "label": "Add the piece starting at offset 200",
+          "values": [
+            "0–799",
+            "Missing",
+            "Duplicate end"
+          ],
+          "feedback": "Offset 200 starts at byte 1,600. You already have the last piece. A duplicate doesn’t fill the hole."
+        }
+      ],
+      "experiment": {
+        "kind": "inspect",
+        "instruction": "Offsets count groups of eight bytes",
+        "details": [
+          "Use the end marker",
+          "800 data bytes at offset 100",
+          "400 data bytes at offset 200"
+        ]
+      }
+    }
   }
 ]

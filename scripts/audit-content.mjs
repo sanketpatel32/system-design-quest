@@ -6,6 +6,7 @@ import { checkStems, STEM_DUP_THRESHOLD } from './audit/stems.mjs'
 import { checkGrading, loadGlyphCheck } from './audit/grading.mjs'
 import { checkDepth, checkBossDepth, DEEP_REGIONS } from './audit/depth.mjs'
 import { checkStyle } from './audit/style.mjs'
+import { checkProblems } from './audit/problems.mjs'
 import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -16,8 +17,9 @@ const topics = JSON.parse(
 )
 
 const errors = []
+errors.push(...checkProblems(topics))
 const warnings = []
-const strict = process.env.AUDIT_STRICT === '1'
+const strict = process.argv.includes('--strict') || process.env.AUDIT_STRICT === '1'
 const ids = topics.map((t) => t.id)
 const idSet = new Set(ids)
 
@@ -52,21 +54,16 @@ function auditComparableText(s) {
     .trim()
 }
 
-function normalizeText(s) {
-  return auditComparableText(s)
-}
-
 function tokenSet(s) {
   return new Set(
-    normalizeText(s)
+    auditComparableText(s)
       .split(' ')
       .filter((w) => w.length > 3 || /^\d+$/.test(w)),
   )
 }
 
-function jaccard(a, b) {
-  const A = tokenSet(a)
-  const B = tokenSet(b)
+// Precompute each set once. The similarity check compares millions of pairs.
+function jaccard(A, B) {
   if (A.size === 0 || B.size === 0) return 0
   let inter = 0
   for (const x of A) if (B.has(x)) inter += 1
@@ -107,22 +104,24 @@ for (const t of topics) {
   }
   for (const c of t.cards) {
     const body = c.body ?? ''
+    const tokens = tokenSet(body)
     if (cardBodies.some((x) => x.text === body)) {
       errors.push(`Topic ${t.id}: exact duplicate card body`)
     }
     for (const prev of cardBodies) {
       if (prev.id === t.id) continue
-      const j = jaccard(body, prev.text)
+      const j = jaccard(tokens, prev.tokens)
       if (j >= NEAR_DUP_THRESHOLD) {
         const msg = `Topic ${t.id} card near-duplicate of topic ${prev.id} (j=${j.toFixed(2)})`
         if (strict) errors.push(msg)
         else warnings.push(msg)
       }
     }
-    cardBodies.push({ id: t.id, text: body, title: t.title ?? '' })
+    cardBodies.push({ id: t.id, text: body, tokens })
   }
   for (const q of t.questions) {
     const p = q.prompt ?? ''
+    const tokens = strict ? null : tokenSet(p)
     if (prompts.some((x) => x.text === p)) {
       errors.push(`Topic ${t.id}: exact duplicate question prompt`)
     }
@@ -130,13 +129,13 @@ for (const t of topics) {
       if (prev.id === t.id) continue
       // Prompts may share assessment templates; strict mode checks exact dupes only (see DESIGN.md).
       if (!strict) {
-        const j = jaccard(p, prev.text)
+        const j = jaccard(tokens, prev.tokens)
         if (j >= NEAR_DUP_THRESHOLD) {
           warnings.push(`Topic ${t.id} prompt near-duplicate of topic ${prev.id} (j=${j.toFixed(2)})`)
         }
       }
     }
-    prompts.push({ id: t.id, text: p })
+    prompts.push({ id: t.id, text: p, tokens })
     if (q.type === 'tradeoff') {
       if (q.rationaleKeywords) errors.push(`Topic ${t.id}: tradeoff uses legacy rationaleKeywords`)
       if (!q.rationaleOptions?.length) errors.push(`Topic ${t.id}: tradeoff missing rationaleOptions`)
@@ -157,18 +156,28 @@ errors.push(...checkDepth(topics))
 errors.push(...checkBossDepth(topics))
 console.log(`Depth rules enforced for: ${DEEP_REGIONS.join(', ') || 'none yet'}`)
 console.log("Boss study briefs enforced for all boss topics")
-// Hand-drawn diagrams: every listed diagram has its SVG + .excalidraw, alt text, a real topic, and every boss has one
+// Every lesson and challenge has an illustration, a text alternative and an editable source.
 {
   const diagrams = JSON.parse(readFileSync(join(root, 'src/content/generated/diagrams.json'), 'utf8'))
   const ids = new Set(topics.map((t) => String(t.id)))
   for (const [id, d] of Object.entries(diagrams)) {
     if (!ids.has(id)) errors.push(`Diagram ${id}: no such topic`)
     if (!d.alt || d.alt.length < 40) errors.push(`Diagram ${id}: alt text missing or too short`)
+    if (!d.arrows?.length || !d.nodes?.length) errors.push(`Diagram ${id}: missing connections`)
+    const inside = ([x, y]) => x >= 0 && y >= 0 && x <= d.width && y <= d.height
+    for (const { text, box: [x, y, width, height] } of d.nodes ?? []) {
+      if (!text.trim() || !inside([x, y]) || !inside([x + width, y + height])) errors.push(`Diagram ${id}: missing or clipped node`)
+    }
+    for (const arrow of d.arrows ?? []) {
+      if (!d.nodes[arrow.from] || !d.nodes[arrow.to] || arrow.path.length < 2 || !arrow.path.every(inside)) {
+        errors.push(`Diagram ${id}: invalid connection`)
+      }
+    }
     for (const ext of ['svg', 'excalidraw']) {
       if (!existsSync(join(root, `public/diagrams/${id}.${ext}`))) errors.push(`Diagram ${id}: public/diagrams/${id}.${ext} missing`)
     }
   }
-  for (const t of topics) if (t.bossDeep && !diagrams[String(t.id)]) errors.push(`Boss ${t.id}: no reference-architecture diagram`)
+  for (const t of topics) if (!diagrams[String(t.id)]) errors.push(`Topic ${t.id}: missing diagram`)
   console.log(`Diagrams: ${Object.keys(diagrams).length} (${topics.filter((t) => t.bossDeep && diagrams[String(t.id)]).length} bosses)`)
 }
 // Interview reference answers must be scenario-specific: no template APIs, exclusions or trade-offs

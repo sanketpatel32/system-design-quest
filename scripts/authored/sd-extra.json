@@ -7,9 +7,8 @@
   "title": "Tail Latency and Request Fan-out",
   "kind": "lesson",
   "objectives": [
-   "Explain why a request that fans out to many backends is slowed by their rare slow calls",
-   "Use hedged requests, deadlines and partial results to cut the tail",
-   "Estimate the share of slow requests from per-call odds and the fan-out width"
+   "Estimate how often a page waits for one slow call.",
+   "Choose when to send a second read or show an incomplete answer."
   ],
   "difficulty": 4,
   "durationMinutes": 14,
@@ -21,8 +20,8 @@
    {
     "id": "t501-c1",
     "kind": "text",
-    "title": "The slowest backend sets the pace",
-    "body": "A search or feed page often calls many backends in parallel and cannot answer until the last one replies. If each backend is slower than its own p99 on 1% of calls, independently, the chance that at least one of N calls is slow is 1 − 0.99^N: about 10% for 10 backends and about 63% for 100. At wide fan-out, a backend’s rare tail becomes the page’s normal case.",
+    "title": "A fast average can hide a slow page",
+    "body": "A flight search asks fifty sources at the same time. Forty-nine reply in 20 ms. One takes a second. If the page needs every source, the traveller waits that whole second. Asking many sources this way is called fan-out.",
     "teaches": [
      "tail-fanout"
     ]
@@ -30,41 +29,42 @@
    {
     "id": "t501-c2",
     "kind": "text",
-    "title": "Fan-out to 100 shards: 63% of pages hit a slow call",
-    "body": "Assume: each shard answers in 10 ms at p50, 30 ms at p95 and 120 ms at p99; slow calls happen independently.",
+    "title": "Worked example · A one-in-a-hundred delay",
+    "body": "A source takes longer than 120 ms on 1% of requests. Suppose the delays are independent and you ask 100 sources. Find the chance that at least one misses the target.",
     "teaches": [
      "tail-fanout",
      "hedged-requests"
     ],
     "steps": [
-     "Chance that all 100 shards are fast: 0.99^100 ≈ 0.366, so about 63% of pages wait for at least one call slower than 120 ms.",
-     "Hedge: if a shard has not replied by 30 ms (its p95), send the same read to another replica and take whichever answers first.",
-     "A call now stays slow only if both copies are slow. The copy starts 30 ms late, so it must answer within 90 ms; treating that as the same 1% tail gives roughly 0.01 × 0.01 = 0.0001 (a little more in practice, since 90 ms sits between the p95 and the p99).",
-     "Chance a page waits on a slow call: 1 − 0.9999^100 ≈ 1%, a few percent at worst, down from about 63%, for about 5% extra backend requests (only the calls past p95 get a copy)."
+     "One source meets the target with probability 0.99.",
+     "For every source to meet it, multiply 0.99 by itself 100 times.",
+     "The result is about 0.366. Only 37% of pages get every reply in time.",
+     "The other 63% wait for at least one slow source."
     ],
-    "note": "Hedging after the p95 trades a few percent more load for a large cut in the tail, but only for requests that are safe to send twice."
+    "note": "If the calls share the same overloaded network link, the independence assumption can fail. Compare this prediction with real request traces.",
+    "demo": "fare-deadline"
    },
    {
     "id": "t501-c3",
     "kind": "diagram",
-    "title": "A hedged read, step by step",
-    "body": "The client sends one copy, waits about the p95 latency, sends a second copy to another replica only if the first is still pending, and keeps the first answer.",
+    "title": "Give a slow read a second chance",
+    "body": "A hedged read starts a second copy while the first is still running. That differs from waiting for the first call to fail. Use an equivalent replica that can return an acceptable answer.",
     "teaches": [
      "hedged-requests"
     ],
     "steps": [
-     "Send the read to replica A",
-     "Wait until about the p95 latency (30 ms)",
-     "Still no reply: send the same read to replica B",
-     "Use whichever reply arrives first",
-     "Cancel the other request"
+     "Start a read on A.",
+     "If A is still working at 30 ms, check spare capacity.",
+     "Send the same read to B if the budget allows it.",
+     "Use the first valid result.",
+     "Cancel the other call if possible and check whether it stops work."
     ]
    },
    {
     "id": "t501-c4",
     "kind": "text",
-    "title": "What may be hedged, and how much",
-    "body": "Hedge only reads and other idempotent calls, or calls that carry an idempotency key. Wait for the p95 rather than sending two copies at once, which would double the load. Cap hedges with a budget (for example at most 5% extra requests) so that a slow cluster is not flooded with copies, and cancel the losing copy so it stops using the backend.",
+    "title": "Trap: a hedge can make the queue longer",
+    "body": "Starting two copies every time doubles demand. A delay around the measured 95th percentile (p95) targets the slowest few calls. Still set a cap. During an outage, far more than 5% can cross yesterday’s threshold.",
     "teaches": [
      "hedged-requests",
      "tail-tolerant"
@@ -73,8 +73,8 @@
    {
     "id": "t501-c5",
     "kind": "text",
-    "title": "A faster average still leaves the tail to ruin pages",
-    "body": "A dashboard that shows only mean latency hides the problem. Track p99 and p99.9 for each fan-out level, give every call a deadline derived from the page budget, and where the product allows it return partial results (48 of 50 shards, marked partial) instead of waiting for the slowest shard.",
+    "title": "Where can you leave a gap?",
+    "body": "Missing a fare is different from omitting a line on a final receipt. Return partial results only where the product allows them, say what’s missing and reserve time to assemble the page. Track the slowest percentiles as well as the average.",
     "teaches": [
      "tail-budget"
     ]
@@ -85,7 +85,7 @@
     "id": "t501-a1",
     "concept": "tail-fanout",
     "type": "multiple_choice",
-    "prompt": "A page calls 100 backends in parallel. Each call is slower than its p99 on 1% of calls, independently. About what share of page loads wait for at least one slow call?",
+    "prompt": "Each of 100 independent lookups has a 1% chance of taking more than 120 ms. What share of pages wait longer than that for all results?",
     "choices": [
      {
       "id": "a",
@@ -107,13 +107,13 @@
     "correctChoiceIds": [
      "d"
     ],
-    "explanation": "The page is fast only if all 100 calls are fast: 0.99^100 ≈ 0.37, so about 63% of pages hit a slow call. About 1% is the single-call rate, which ignores the fan-out. About 10% is the answer for 10 backends. About 37% is the share of pages with no slow call, not the share with one."
+    "explanation": "All 100 have to finish on time for the page to avoid a delay. That happens about 37% of the time, leaving 63% with at least one slow call."
    },
    {
     "id": "t501-a2",
     "concept": "hedged-requests",
     "type": "multiple_choice",
-    "prompt": "When should a hedged copy of a read usually be sent?",
+    "prompt": "You have room for about 5% extra read attempts. With a stable latency distribution, when could you send a second copy to another replica?",
     "choices": [
      {
       "id": "a",
@@ -121,7 +121,7 @@
      },
      {
       "id": "b",
-      "label": "Once the first copy passes about its p95 latency"
+      "label": "When the first call passes its measured p95"
      },
      {
       "id": "c",
@@ -135,13 +135,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Waiting for the p95 means only about 5% of calls get a copy, so the extra load is small. Sending both at once doubles the load. Waiting for an error or a 2-second timeout is a retry, which comes too late to help the tail."
+    "explanation": "About one in twenty calls is still pending past the 95th percentile. Measure the actual overhead and limit the number of copies during a slowdown."
    },
    {
     "id": "t501-a3",
     "concept": "hedged-requests",
     "type": "multiple_choice",
-    "prompt": "Which call is unsafe to hedge without extra protection?",
+    "prompt": "Which request could cause a second irreversible effect if you send a copy to another server without safeguards?",
     "choices": [
      {
       "id": "a",
@@ -163,13 +163,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Two copies of a charge can charge twice unless the call carries an idempotency key that the provider honours. The other three are reads: sending one twice costs load, not correctness."
+    "explanation": "A duplicate charge can move funds twice. A backup read still costs capacity, but it shouldn’t create a second purchase."
    },
    {
     "id": "t501-a4",
     "concept": "tail-fanout",
     "type": "estimation",
-    "prompt": "Each of 10 parallel backend calls is slow 1% of the time, independently. What percentage of requests hit at least one slow call?",
+    "prompt": "Ten independent calls each have a 1% chance of delay. What percentage of pages encounter at least one delay?",
     "unit": "percent",
     "target": 9.6,
     "assumptions": [
@@ -178,7 +178,7 @@
     ],
     "formula": "1 − 0.99^10",
     "workedAnswer": "0.99^10 ≈ 0.904, so 1 − 0.904 ≈ 9.6%.",
-    "explanation": "Design implication: widening the fan-out from 10 to 100 calls takes this from about 10% to about 63%, so wide fan-out needs hedging, deadlines or partial results, not just faster averages.",
+    "explanation": "Design implication. With just ten required calls, close to one page in ten sees a delay. Measure the page as a whole before celebrating a fast service average.",
     "tolerance": 0.15,
     "trapAnswers": [
      1,
@@ -190,7 +190,7 @@
     "id": "t501-a5",
     "concept": "tail-budget",
     "type": "multiple_choice",
-    "prompt": "A search page must answer within 200 ms and fans out to 50 shards. At 180 ms two shards have not replied, and the product allows partial results. Best move?",
+    "prompt": "Of fifty search shards, two are still silent after 180 ms. The page has 200 ms total, including 20 ms to finish the response. Incomplete results are useful if labelled. What fits?",
     "choices": [
      {
       "id": "a",
@@ -212,13 +212,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Partial results keep the page inside its budget and lose little ranking quality. Waiting blows the budget, failing the page throws away 48 good answers, and a retry at 180 ms cannot finish in the 20 ms left."
+    "explanation": "The merger needs the remaining 20 ms. Use the available answers and make clear the ranking may change if the missing sources arrive."
    },
    {
     "id": "t501-a6",
     "concept": "hedged-requests",
     "type": "drag_order",
-    "prompt": "Order a hedged read.",
+    "prompt": "A safe read passes its hedge threshold and a second replica is available. Trace the operation.",
     "items": [
      {
       "id": "s3",
@@ -248,13 +248,13 @@
      "s4",
      "s5"
     ],
-    "explanation": "The copy goes out only after the p95 wait, and the loser is cancelled so it stops consuming backend capacity."
+    "explanation": "Wait first to avoid always doubling traffic. Use the first suitable response and try to release resources held by the other copy."
    },
    {
     "id": "t501-a7",
     "concept": "tail-tolerant",
     "type": "multiple_choice",
-    "prompt": "A service hedges reads that pass their p95 latency. About how much extra backend load does that add?",
+    "prompt": "A service sends exactly one extra read for each call still pending after its measured p95. Assuming steady traffic and no ties, how many more requests does that create?",
     "choices": [
      {
       "id": "a",
@@ -276,24 +276,24 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Only calls slower than the p95, about 5% of them, get a second copy. 100% would be sending two copies of every call, 50% would be a trigger at the p50, and 1% a trigger at the p99."
+    "explanation": "About 5% of calls cross that threshold. With one copy for each, 100 initial requests generate about five extra requests."
    }
   ],
   "flashcards": [
    {
     "id": "t501-f1",
-    "front": "Why does fan-out make tails worse?",
-    "back": "A request waits for its slowest call; 1 − 0.99^N of requests hit a 1-in-100 slow call, about 63% at N = 100."
+    "front": "Why can a page be slow when nearly every backend call is fast?",
+    "back": "A page that needs every reply waits for its slowest one. A larger group increases the chance of meeting a slow response."
    },
    {
     "id": "t501-f2",
-    "front": "What is a hedged request?",
-    "back": "A second copy of a slow read sent to another replica after about the p95 wait; the first reply wins."
+    "front": "How is a hedged read different from an ordinary retry?",
+    "back": "A second read starts while the first is still pending. You keep the earliest acceptable result."
    },
    {
     "id": "t501-f3",
-    "front": "Which calls may be hedged?",
-    "back": "Reads and idempotent calls, under a budget such as 5% extra load."
+    "front": "What makes a duplicate read an unsafe performance fix?",
+    "back": "If it adds load to the same bottleneck or the replica can’t meet the freshness requirement, the extra call may make matters worse."
    }
   ],
   "sources": [
@@ -314,12 +314,12 @@
     "tail-tolerant"
    ],
    "mechanism": {
-    "title": "How tail-tolerant fan-out works",
+    "title": "Check whether the second copy actually helps",
     "steps": [
      "A front-end request is split into many backend calls, such as one per search shard or one per recommendation source, sent in parallel. The response is ready only when the slowest required call returns, so page latency is the maximum of N call latencies, not their average.",
      "Rare slow calls come from ordinary causes: garbage-collection pauses, a noisy neighbour on the host, a cold cache, a compaction, a retransmitted packet. They are hard to remove one by one, so the design has to tolerate them instead.",
-     "The page budget (say 200 ms) is turned into per-call deadlines that leave time for merging and rendering. A call that misses its deadline is abandoned rather than waited on.",
-     "For reads, a hedged copy goes to a second replica once the first has waited about the p95. The first reply is used and the other request is cancelled. A budget caps the copies so that a slow cluster is not hit with twice the load.",
+     "Start with the page’s deadline. Reserve time for merging, formatting and returning the result. Give each outstanding call a deadline within the remainder. If a component starts late because it depends on another result, it has less time left. Pass the remaining budget on.",
+     "For eligible reads, consider a delayed copy on a different replica. Look for a machine that doesn’t share the original bottleneck. Use whichever valid response arrives first. Propagate cancellation where supported, but measure actual resource use because a cancelled request can still finish on the server.",
      "Where the product allows it, the merger returns partial results and marks them, for example 48 of 50 shards. Search ranking and feeds degrade gracefully; payments and seat counts do not, so they are kept off wide fan-out paths.",
      "Latency is monitored at p99 and p99.9 per fan-out level, because the average hides exactly the behaviour this design exists to fix."
     ]
@@ -364,24 +364,23 @@
     ]
    },
    "numbers": {
-    "title": "From 63% slow pages to about 1%",
+    "title": "A delayed copy starts with less time",
     "assumptions": [
-     "100 shards per page",
-     "Per shard: p50 10 ms, p95 30 ms, p99 120 ms",
-     "Slow calls are independent"
+     "The page has a 120 ms deadline for each of 100 independent reads.",
+     "The original misses 120 ms on 1% of calls. A copy starts after 30 ms on 5% of calls.",
+     "In this example a second independent replica takes longer than the remaining 90 ms on 2% of its calls."
     ],
     "steps": [
-     "Without hedging, the chance a page sees no slow call is 0.99^100 ≈ 0.366, so about 63% of pages wait more than 120 ms.",
-     "With a hedge at 30 ms, a call stays slow only if both copies are slow: about 0.01 × 0.01 = 0.0001, treating the copy’s remaining 90 ms as roughly its p99.",
-     "Pages that still wait on a slow call: 1 − 0.9999^100 ≈ 0.01, about 1%.",
-     "Extra load: only calls past the p95, about 5% of them, send a copy, so backends see about 5% more reads."
+     "The original and its copy both miss the deadline with probability 0.01 × 0.02 = 0.0002.",
+     "A single lookup now meets the target with probability 0.9998. For all 100, raise that number to the hundredth power to get about 0.9802.",
+     "About 1.98% of pages miss the target in this model. On average, 100 initial reads cause five extra attempts."
     ],
-    "result": "Hedging at the p95 cuts slow pages from about 63% to about 1% for about 5% more read load, assuming independent slowdowns; correlated slowdowns (a whole zone degrading) shrink the benefit."
+    "result": "The second replica has only 90 ms. Its measured tail at 90 ms matters. Using the first replica’s 120 ms figure for both calls would make the gain look too large."
    },
    "india": {
-    "title": "Flight search across many fare sources",
+    "title": "One flight search, forty clocks",
     "label": "Illustrative example",
-    "body": "Picture an Indian travel-search site that asks around 40 airline and fare sources for prices on every search. If each source is slow on 2% of calls, 1 − 0.98^40 ≈ 55% of searches would wait for a laggard. A sensible design gives each source a deadline of about 1.5 seconds, shows the fares that have arrived, marks the result as still updating, and fills in late fares as they come. Fare lookups are reads, so a second copy to another endpoint is safe; the booking call that follows is not hedged and carries an idempotency key. These numbers are illustrative, not any company’s real figures."
+    "body": "A traveller looks for a flight from Chennai to Delhi. Forty fare sources reply independently. Each is slow on 2% of searches. The chance of waiting for at least one slow result is about 55%. Ask which promise matters here. Can the page show thirty-eight fares now, name the missing sources and add the other two later? A booking still needs a confirmed price before payment."
    },
    "pitfalls": [
     {
@@ -393,67 +392,112 @@
      "say": "Send the hedge to a replica in a different failure domain, and measure how often both copies are slow."
     },
     {
-     "trap": "Hedging writes because the client library makes it a single setting.",
-     "say": "Restrict hedging to reads and calls with idempotency keys; review it like any retry policy."
+     "trap": "Duplicating a write because the client library makes it easy.",
+     "say": "Keep hedging restricted to safe operations. A payment request needs explicit protection against duplicate effects and usually a separate recovery path."
     }
    ],
    "takeaways": [
-    "A fan-out request is as slow as its slowest call: 1 − 0.99^N of requests hit a 1% tail.",
-    "Hedge reads after about the p95 and cap the extra load with a budget.",
-    "Turn the page budget into per-call deadlines and return marked partial results where the product allows.",
-    "Measure p99 and p99.9 per fan-out level; averages hide the tail."
+    "A page that needs all results waits for the slowest required call.",
+    "A hedge starts later and gets less time to finish.",
+    "Cap duplicate work and test shared slowdowns.",
+    "Tell readers when the displayed results are incomplete."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "Fan-out from 10 to 100",
-   "prompt": "Each backend call is slow 1% of the time, independently. A product page grows from 10 backends to 100. What happens to the share of slow page loads?",
+   "title": "Ten services become a hundred",
+   "prompt": "A page needs every answer. Each call independently misses its time target 1% of the time. What happens to the share of delayed pages when the number of calls rises from ten to a hundred?",
    "choices": [
     {
      "id": "a",
      "label": "It rises from about 10% to about 63%",
-     "feedback": "Right: 1 − 0.99^10 ≈ 10% and 1 − 0.99^100 ≈ 63%."
+     "feedback": "The chance of getting every answer on time falls from about 90% to about 37%. The rest of the pages have at least one delay."
     },
     {
      "id": "b",
-     "label": "It stays at 1%, because each backend is unchanged",
-     "feedback": "Each backend is unchanged, but the page now needs all 100 of them to be fast."
+     "label": "It stays at 1%",
+     "feedback": "The individual call has the same risk. Every extra required call gives the page another chance to miss its target."
     },
     {
      "id": "c",
-     "label": "It rises tenfold, from about 10% to 100%",
-     "feedback": "The odds compound rather than add: about 37% of pages still have no slow call."
+     "label": "It reaches 100% because the percentages add up",
+     "feedback": "More than one call can be slow on the same page. Adding their chances counts some pages twice."
     }
    ],
    "correctId": "a",
-   "reveal": "Wide fan-out turns a backend’s rare tail into the page’s common case. Cut it with hedged reads after the p95, per-call deadlines and partial results, and watch p99 rather than the average."
+   "reveal": "Work out how often all calls finish on time, then subtract that from one. If the result is too low, inspect which calls really need to block the page."
   },
   "seeAlso": [
    {
     "topicId": 53,
-    "why": "Timeouts and retries set the deadlines that hedging builds on."
+    "why": "Put the wait and any retry inside a single deadline."
    },
    {
     "topicId": 54,
-    "why": "You need p99 latency metrics and traces to see the tail at all."
+    "why": "Find a delayed dependency in a real request timeline."
    },
    {
     "topicId": 40,
-    "why": "Hedged calls must be idempotent, which is what idempotency keys provide."
+    "why": "See what happens when a repeated operation has a side effect."
    }
-  ]
+  ],
+  "problem": {
+   "view": "trace",
+   "title": "Two fares are holding up 48",
+   "prompt": "Your flight search has a 200 ms deadline. Merging and sending costs 20 ms. At 180 ms, two of fifty sources are still silent. Travellers can use a partial list.",
+   "caption": "Search results",
+   "labels": [
+    "Ready at 180 ms",
+    "Page arrives",
+    "What’s visible"
+   ],
+   "before": [
+    "48 sources",
+    "Waiting",
+    "Spinner"
+   ],
+   "actions": [
+    {
+     "label": "Return 48 and label the gap",
+     "values": [
+      "48 sources",
+      "200 ms",
+      "2 sources missing"
+     ],
+     "feedback": "You used the last 20 ms to finish the page. Make the omission visible so a traveller doesn’t mistake this for every available fare.",
+     "solved": true
+    },
+    {
+     "label": "Give the last two another 20 ms",
+     "values": [
+      "48 sources",
+      "220 ms or later",
+      "Full list if ready"
+     ],
+     "feedback": "Even if both reply at 200 ms, the page still needs time to merge and send. The deadline belongs to the whole request."
+    },
+    {
+     "label": "Fail the entire search",
+     "values": [
+      "48 sources",
+      "180 ms",
+      "No fares"
+     ],
+     "feedback": "The error is fast, but it discards 48 useful responses. This product allows a partial list when the missing sources are disclosed."
+    }
+   ]
+  }
  },
  {
   "id": 502,
   "slug": "hot-keys-and-skewed-partitions",
   "region": "r5-databases",
   "order": 12,
-  "title": "Hot Keys and Skewed Partitions",
+  "title": "Hot Keys and Uneven Load",
   "kind": "lesson",
   "objectives": [
-   "Explain why one hot key can overload a shard while the cluster is mostly idle",
-   "Choose read-side fixes (local caching, key replicas) or write-side fixes (split counters, batching)",
-   "Spot shard keys that create skew, such as timestamps or low-cardinality fields"
+   "Find the busiest key on a quiet cluster.",
+   "Choose a fix based on whether readers or writers are piling up."
   ],
   "difficulty": 3,
   "durationMinutes": 13,
@@ -465,8 +509,8 @@
    {
     "id": "t502-c1",
     "kind": "text",
-    "title": "Capacity is per shard, not per cluster",
-    "body": "Hashing spreads keys evenly, but it cannot split a single key: every request for that key lands on one shard. With 10 shards that each handle 10K operations per second, the cluster can do 100K per second in total, yet one key receiving 30K per second overloads its shard while the other nine sit mostly idle. Celebrity profiles, a flash-sale product and the live score of a big match are typical hot keys.",
+    "title": "How can a cluster be idle and overloaded?",
+    "body": "Ten shards can each handle 10,000 operations per second. A single post gets 30,000 requests per second. Its key has one owner. Even with nine empty machines, that one shard faces three times its limit.",
     "teaches": [
      "hot-key"
     ]
@@ -474,24 +518,25 @@
    {
     "id": "t502-c2",
     "kind": "text",
-    "title": "50K likes/s on one key: split it into 16 counters",
-    "body": "Assume: 50,000 likes per second on one post at peak; one partition handles about 5,000 counter writes per second comfortably.",
+    "title": "Worked example · Share a popular counter",
+    "body": "One post receives 50,000 likes per second. A partition can handle 5,000 increments a second. Instead of sending every update to likes:42, give the post several counters on different partitions.",
     "teaches": [
      "split-counter"
     ],
     "steps": [
-     "One counter key would need 50,000 writes per second on one partition, ten times its comfortable limit.",
-     "Split it into sub-counters likes:post42:0 to likes:post42:N−1; each like increments one sub-counter chosen at random.",
-     "Minimum N = 50,000 ÷ 5,000 = 10; choose 16 for headroom, so each sub-counter takes about 50,000 ÷ 16 ≈ 3,125 writes per second.",
-     "A read fetches all 16 sub-counters in one batched call and sums them; caching the total for one second keeps reads cheap."
+     "With a perfect split you need at least 50,000 ÷ 5,000 = 10 counters.",
+     "Use sixteen to leave headroom. That averages 3,125 increments each second per counter.",
+     "Send each new like to one of the sixteen.",
+     "To display the total, read the counters and add them."
     ],
-    "note": "Splitting turns one hot write key into N ordinary keys; the price is a fan-in on every read, so cache the sum briefly."
+    "note": "Check the physical placement. Sixteen keys on one overloaded partition still share one limit.",
+    "demo": "counter-owners"
    },
    {
     "id": "t502-c3",
     "kind": "text",
-    "title": "Read-hot or write-hot decides the fix",
-    "body": "A read-hot key (a product page read 200K times per second but changed once a minute) is fixed by copying it: a short-TTL cache inside each app server, or several replicas of the key (product:9#0 to #7) that readers pick at random. A write-hot key needs the writes themselves spread or reduced: split counters, or batching increments in memory and flushing every second. Read replicas of the shard do nothing for write-hot keys.",
+    "title": "Is the queue full of reads or writes?",
+    "body": "If a million fans want the same score, let them reuse a short-lived copy. If a million fans are voting, a copy of the count can’t absorb new votes. Distribute increments or combine them into batches with a recovery plan.",
     "teaches": [
      "hot-read-fix",
      "split-counter"
@@ -500,8 +545,8 @@
    {
     "id": "t502-c4",
     "kind": "text",
-    "title": "Shard keys that create their own hot spot",
-    "body": "Some keys are skewed by design. Range-sharding on a timestamp or an increasing id sends every new write to the newest shard. Sharding on a low-cardinality field such as country or city puts one large city on one shard. Prefer high-cardinality keys, hash them, and measure per-key load: a Count-Min sketch or sampled top-k per shard finds hot keys without counting every key exactly.",
+    "title": "Find the key inside the busy shard",
+    "body": "First compare load per shard. On the busy one, sample requests by key. For too many keys to count exactly, a Count-Min sketch estimates frequency in a fixed amount of memory. Keep a small list of likely leaders and verify them.",
     "teaches": [
      "shard-skew",
      "hot-detect"
@@ -510,8 +555,8 @@
    {
     "id": "t502-c5",
     "kind": "text",
-    "title": "More shards cannot spread a single hot key",
-    "body": "Doubling the shard count halves the load per shard for ordinary keys, but the hot key still lands on exactly one shard with the same traffic. Find the key first, then cache it, replicate it or split it; more shards only help when the load is spread across many keys.",
+    "title": "Trap: splitting the last seat",
+    "body": "Sixteen counters can count independent cheers. Sixteen independent copies of a seat can each believe it’s free. Keep a single decision for that seat. Limit the queue so a burst doesn’t take the entire booking service down.",
     "teaches": [
      "hot-key"
     ]
@@ -522,7 +567,7 @@
     "id": "t502-a1",
     "concept": "hot-key",
     "type": "multiple_choice",
-    "prompt": "A cluster has 10 shards, each good for 10K operations per second. One key gets 30K per second, and the rest of the traffic is light. What happens?",
+    "prompt": "Ten shards handle 10,000 operations/s each. A single key owned by one shard receives 30,000/s. Other keys are quiet. What happens?",
     "choices": [
      {
       "id": "a",
@@ -544,13 +589,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "A key maps to one shard, so that shard receives all 30K per second. Hashing spreads different keys, not one key; the 100K total is irrelevant; consistent hashing decides placement once, it does not rebalance by load."
+    "explanation": "The key’s owner gets three times its capacity even though overall demand is below 100,000/s. An average across shards hides the queue."
    },
    {
     "id": "t502-a2",
     "concept": "split-counter",
     "type": "multiple_choice",
-    "prompt": "A viral post’s like counter takes 50K writes per second. Which change fixes the write hot spot?",
+    "prompt": "One post gets 50,000 likes a second. Its counter owner can’t handle the writes. Which change spreads the increments?",
     "choices": [
      {
       "id": "a",
@@ -572,13 +617,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Sub-counters spread the writes over many keys and shards. Read replicas, a CDN and a longer cache TTL all reduce reads, and this key is hot because of writes."
+    "explanation": "Give each new event one of several independently placed counters. Add those values when you need the total."
    },
    {
     "id": "t502-a3",
     "concept": "hot-read-fix",
     "type": "multiple_choice",
-    "prompt": "A flash-sale product row is read 200K times per second and changes about once a minute. What is the cheapest effective fix?",
+    "prompt": "A product description gets 200,000 reads/s and changes once a minute. The listing can lag by five seconds. What can reduce traffic to its owner?",
     "choices": [
      {
       "id": "a",
@@ -600,22 +645,23 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "A read-hot, rarely changing key is served from memory close to the app; a few seconds of staleness is acceptable for a product page. Re-sharding still puts the one key on one shard, sub-rows fix write load rather than reads, and a bigger server only raises the ceiling once."
+    "explanation": "A local copy on each app server can satisfy many visits. Set the expiry to fit the five-second budget and keep the final checkout check separate."
    },
    {
     "id": "t502-a4",
     "concept": "split-counter",
     "type": "estimation",
-    "prompt": "One post gets 50,000 likes per second. A partition handles at most 5,000 counter writes per second. What is the minimum number of sub-counters?",
+    "prompt": "One counter receives 50,000 increments/s. Under a perfect split, how many independently placed counters do you need at a minimum?",
     "unit": "sub-counters",
     "target": 10,
     "assumptions": [
-     "50,000 increments per second on one logical counter",
-     "At most 5,000 writes per second per sub-counter"
+     "Each partition handles at most 5,000 increments per second.",
+     "Each counter has its own partition.",
+     "Ignore bursts for this lower bound."
     ],
-    "formula": "50,000 ÷ 5,000",
-    "workedAnswer": "50,000 ÷ 5,000 = 10 sub-counters at the limit.",
-    "explanation": "Design implication: 10 runs every sub-counter at its limit, so a real design rounds up to 16 or 32, and every read must fetch and sum that many keys.",
+    "formula": "Round up the total rate divided by the per-partition limit.",
+    "workedAnswer": "50,000 ÷ 5,000 = 10 counters, all at their limit.",
+    "explanation": "Design implication. That minimum gives no spare capacity. Check the busiest partition under an uneven split and budget for the extra reads needed to calculate a total.",
     "tolerance": 0,
     "trapAnswers": [
      5,
@@ -626,7 +672,7 @@
     "id": "t502-a5",
     "concept": "shard-skew",
     "type": "multiple_choice",
-    "prompt": "Orders are range-sharded on created_at. Why is the newest shard always the busiest?",
+    "prompt": "Every order lands on the current date range. Why do older machines sit idle while one machine queues new orders?",
     "choices": [
      {
       "id": "a",
@@ -648,13 +694,13 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "An increasing key puts every insert in the newest range, so one shard takes all writes. Compaction, read routing and hashing do not explain it; range sharding does not hash at all."
+    "explanation": "New timestamps keep increasing. The owner of the latest range takes all live inserts until the boundary moves."
    },
    {
     "id": "t502-a6",
     "concept": "hot-detect",
     "type": "multiple_choice",
-    "prompt": "How can each shard find its hottest keys without keeping an exact count for every key?",
+    "prompt": "A shard has millions of keys. Which structure can help estimate the most frequently requested keys using bounded memory?",
     "choices": [
      {
       "id": "a",
@@ -676,13 +722,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Count-Min estimates per-key frequency in fixed memory, and a top-k list keeps the leaders. A Bloom filter answers membership and HyperLogLog counts distinct keys, neither gives frequency; average CPU shows the shard is busy but not which key."
+    "explanation": "A Count-Min sketch estimates frequency. A short candidate list identifies likely leaders. A distinct count or a membership test answers a different question."
    },
    {
     "id": "t502-a7",
     "concept": "split-counter",
     "type": "drag_order",
-    "prompt": "Order the life of a split counter.",
+    "prompt": "Trace a vote from the creation of a split counter to the first cached result.",
     "items": [
      {
       "id": "s2",
@@ -698,7 +744,7 @@
      },
      {
       "id": "s3",
-      "label": "A read fetches all N sub-keys in one call"
+      "label": "A result refresh reads all N counters"
      }
     ],
     "correctOrder": [
@@ -707,24 +753,24 @@
      "s3",
      "s4"
     ],
-    "explanation": "Writes spread across N keys; reads pay a fan-in that the short cache hides."
+    "explanation": "Each event updates one part. The service combines those parts on a schedule and serves one shared total."
    }
   ],
   "flashcards": [
    {
     "id": "t502-f1",
-    "front": "Why can one key overload a big cluster?",
-    "back": "Each key lives on one shard; shard capacity, not cluster capacity, limits it."
+    "front": "An idle cluster has one overloaded shard. What should you measure next?",
+    "back": "Look for the busiest keys on that shard. Count reads and writes separately for each one."
    },
    {
     "id": "t502-f2",
-    "front": "Fix for a read-hot key?",
-    "back": "Short-TTL local caching or several replicas of the key that readers pick at random."
+    "front": "When does a local cache help a hot key?",
+    "back": "When many readers can reuse a copy before it expires. It doesn’t distribute writes to the original."
    },
    {
     "id": "t502-f3",
-    "front": "Fix for a write-hot counter?",
-    "back": "Split it into N sub-counters, write to one at random, sum on read."
+    "front": "Why can splitting a counter slow the results page?",
+    "back": "It now has to read and add several parts. Cache the sum briefly if the display can tolerate a delay."
    }
   ],
   "sources": [
@@ -733,8 +779,8 @@
     "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-uniform-load.html"
    },
    {
-    "title": "Google Cloud Firestore docs: distributed counters",
-    "url": "https://cloud.google.com/firestore/docs/solutions/counters"
+    "title": "Firebase · Distributed counters",
+    "url": "https://firebase.google.com/docs/firestore/solutions/counters"
    }
   ],
   "deep": {
@@ -746,14 +792,14 @@
     "hot-detect"
    ],
    "mechanism": {
-    "title": "How a hot key is found and spread",
+    "title": "Trace the load from a dashboard to a single key",
     "steps": [
      "Each request for a key is routed by the shard map to one partition. Even, hashed placement of keys says nothing about how requests are spread: one key can draw a large share of all traffic.",
-     "Per-shard metrics show one shard at its limit while the others are quiet. Per-key sampling, a Count-Min sketch or a top-k list on each shard names the culprit keys.",
+     "Group requests by shard and compare their arrival rate and queue time. On a busy shard, take a short sample of the keys involved. A small top-k list records the most frequent candidates. A Count-Min sketch estimates their frequencies without holding a full counter for every possible key.",
      "Classify each hot key. Read-hot keys change rarely but are read constantly; write-hot keys take many updates per second; a few are both.",
      "Read-hot keys are copied: a local in-process cache with a TTL of a few seconds, or K replicas of the value under suffixed keys spread across shards, with readers choosing one at random.",
-     "Write-hot keys are split or batched: N sub-counters chosen at random per write, or increments buffered in memory and flushed as one write per second. Reads then fan in over the sub-keys.",
-     "Keys that must stay strictly ordered, such as one seat’s state, cannot be split; they get a single owner with a queue in front and admission control, so excess demand waits or is rejected instead of overloading the shard."
+     "Split a write-heavy counter by routing each event to one of several parts. If a request can be retried, choose a stable part for that event and record whether it has already been counted. An alternative is to batch increments. Decide whether an unflushed batch needs durable storage.",
+     "Some updates must keep a single order. A seat transition from available to reserved needs a protected decision for that seat. Give the owner a bounded queue and reject excess work early enough for the app to offer a useful response."
     ]
    },
    "useWhen": [
@@ -800,93 +846,138 @@
     ]
    },
    "numbers": {
-    "title": "Sizing a split counter for a live poll",
+    "title": "The read cost of sixteen counters",
     "assumptions": [
-     "40,000 votes per second on one poll at the peak",
-     "One partition handles about 5,000 writes per second comfortably",
-     "Results may be about 2 seconds stale"
+     "The result page gets 12,000 requests per second.",
+     "A count is split across sixteen keys.",
+     "One shared worker can publish a new sum every two seconds. Ignore the small time to fetch and add the parts."
     ],
     "steps": [
-     "A single key would need 40,000 writes per second on one partition: 8 times its comfortable rate.",
-     "Minimum sub-counters: 40,000 ÷ 5,000 = 8; use 16 for headroom, about 2,500 writes per second each.",
-     "Reading the total means summing 16 keys; doing that in one batched read every 2 seconds and caching the sum costs about 8 key reads per second.",
-     "Alternatively, each of 20 app servers buffers votes and flushes once a second: 20 writes per second reach the store, at up to 1 second of lag."
+     "If each request reads every part, the counter store handles 12,000 × 16 = 192,000 key reads per second.",
+     "One shared refresh fetches sixteen parts every two seconds, averaging eight key reads per second.",
+     "The result cache must still serve 12,000 reads per second. Check its capacity and what happens if the refresh worker stops."
     ],
-    "result": "Either 16 sub-counters or per-server batching brings a 40,000-per-second hot key under one partition’s limit; batching writes far less but loses up to a second of votes if a server crashes before flushing."
+    "result": "This change shifts traffic away from the original counters. It also makes freshness depend on the refresh job. Monitor the age of the last successful result."
    },
    "india": {
-    "title": "A live poll during a cricket final",
+    "title": "Forty thousand votes after a six",
     "label": "Illustrative example",
-    "body": "Imagine a streaming app in India running a “who will win?” poll during the last overs of a cricket final. Votes arrive in bursts after every boundary and could reach tens of thousands per second on one poll id, while every other key in the system is quiet. The poll counter is write-hot, so it is split into sub-counters or batched per server; the poll result shown to viewers is read-hot, so it is cached for a couple of seconds at the edge. The numbers here are illustrative, not reported figures from any platform."
+    "body": "A streaming app asks fans who will win the final. A boundary brings 40,000 votes in a second and even more requests to see the score. A short-lived copy can answer many score requests. It won’t record a single new vote. Divide accepted votes across several counters and combine them for display. Try sending the same vote twice and verify it contributes only once."
    },
    "pitfalls": [
     {
-     "trap": "Adding shards or nodes when one key is the problem.",
-     "say": "Check per-key load first; a single key stays on one shard however many shards you add."
+     "trap": "Increasing the shard count without inspecting the busy key.",
+     "say": "A single primary still handles each update to that key. Check whether the operation can be split."
     },
     {
-     "trap": "Splitting a counter and then reading all sub-keys on every page view.",
-     "say": "Cache the summed total for a second or two, or maintain it with a background job."
+     "trap": "Reading every counter for every refresh.",
+     "say": "Share the total for a short interval and tell the user if it stops updating."
     },
     {
-     "trap": "Choosing a timestamp or a city as the shard key.",
-     "say": "Prefer high-cardinality, hashed keys; if time-ordering matters, prefix the time with a hashed bucket."
+     "trap": "Giving every new order the same shard by time.",
+     "say": "Check how records arriving during one busy minute will be distributed across machines."
     }
    ],
    "takeaways": [
-    "Capacity is per shard: one key cannot use more than its shard’s capacity.",
-    "Read-hot keys are copied (local caches, key replicas); write-hot keys are split or batched.",
-    "Unsplittable keys need a single owner, a queue and admission control.",
-    "Detect hot keys with per-key sampling or a Count-Min sketch rather than guessing."
+    "A cluster average can hide a saturated owner.",
+    "Reuse copies to reduce reads.",
+    "Spread independent increments and check where their keys land.",
+    "Protect operations that need a single decision."
    ]
   },
   "interactive": {
    "kind": "tradeoff",
-   "title": "A hot poll counter",
-   "prompt": "A live poll gets 40,000 votes per second on one key; one partition handles 5,000 writes per second, and results may be 2 seconds stale. Which fix fits?",
+   "title": "The poll results go viral",
+   "prompt": "You’ve spread incoming votes across sixteen counters. Now everyone keeps opening the results page. How can you limit reads without changing how votes arrive?",
    "choices": [
     {
      "id": "a",
-     "label": "Split the counter into 16 sub-counters and cache the summed total",
-     "feedback": "Right: writes spread over 16 keys, and the 2-second cache makes reading the total cheap."
+     "label": "Refresh a shared total every two seconds",
+     "feedback": "One reader can do the addition for the whole audience. Make sure callers reuse that result between updates."
     },
     {
      "id": "b",
-     "label": "Add read replicas to the partition that holds the counter",
-     "feedback": "Replicas copy reads; every vote is still a write to the one primary."
+     "label": "Give each viewer a different counter to read",
+     "feedback": "A single counter holds only part of the vote. The displayed result would be incomplete."
     },
     {
      "id": "c",
-     "label": "Move the counter to the largest available server",
-     "feedback": "A bigger box buys perhaps 2–4× headroom, not the 8× this key needs."
+     "label": "Double the number of counters and sum them on every page",
+     "feedback": "More counters spread writes, but every viewer now needs twice as many reads."
     }
    ],
    "correctId": "a",
-   "reveal": "Ask whether a hot key is hot because of reads or writes. Reads are fixed by copying the value; writes by splitting or batching it. Neither is fixed by adding shards.",
+   "reveal": "Splitting the write path creates a new cost on reads. Choose how often to refresh a common display total and measure how stale it can get under load.",
    "setup": [
-    "40,000 votes per second on one poll id",
-    "One partition: about 5,000 writes per second",
-    "Results may be 2 seconds stale"
+    "The result may be two seconds behind.",
+    "Each page currently reads all sixteen counters.",
+    "The display needs only the sum."
    ]
   },
   "seeAlso": [
    {
     "topicId": 30,
-    "why": "Hot keys are the failure mode that a good shard key alone cannot prevent."
+    "why": "See how a routing key determines which machine takes a request."
    },
    {
     "topicId": 114,
-    "why": "The Distributed Counter boss puts split counters into a full design."
+    "why": "Design the write path and display for a distributed counter."
    },
    {
     "topicId": 49,
-    "why": "Count-Min sketches find heavy hitters in small, fixed memory."
+    "why": "Estimate which keys appear most often without storing one counter per key."
    },
    {
     "topicId": 18,
-    "why": "A hot key that expires can cause a cache stampede on its shard."
+    "why": "When a popular copy expires, keep all its readers from refreshing it at once."
    }
-  ]
+  ],
+  "problem": {
+   "view": "bars",
+   "title": "One poll overwhelms a cluster",
+   "prompt": "Forty thousand votes a second land on one key. Each partition can handle 5,000 writes/s. Results may lag by two seconds. Keep every vote and spread the work.",
+   "caption": "Writes per second · busiest partitions",
+   "labels": [
+    "Busiest",
+    "Second",
+    "Third"
+   ],
+   "before": [
+    "40,000",
+    "0",
+    "0"
+   ],
+   "actions": [
+    {
+     "label": "Add two read replicas",
+     "values": [
+      "40,000",
+      "0",
+      "0"
+     ],
+     "feedback": "More copies can serve result pages, but every vote still needs the same writer. It receives eight times its limit."
+    },
+    {
+     "label": "Spread votes over four counters",
+     "values": [
+      "10,000",
+      "10,000",
+      "10,000"
+     ],
+     "feedback": "Even with a perfect split, each writer gets twice the work it can handle. Try more independent counters."
+    },
+    {
+     "label": "Spread votes over sixteen counters",
+     "values": [
+      "2,500",
+      "2,500",
+      "2,500"
+     ],
+     "feedback": "With even routing to sixteen partitions, each gets half its limit. Add the counts every two seconds for the display. Make a retried vote update its counter only once.",
+     "solved": true
+    }
+   ]
+  }
  },
  {
   "id": 503,
@@ -896,9 +987,8 @@
   "title": "Event Sourcing and CQRS",
   "kind": "lesson",
   "objectives": [
-   "Store state as an append-only log of events and rebuild it by replaying them",
-   "Separate the write model from read models (CQRS) and handle their lag",
-   "Use snapshots, event versioning and projection rebuilds, and know when the pattern is not worth it"
+   "Rebuild a screen from recorded events.",
+   "Decide whether a correction belongs in the event history or in the code that reads it."
   ],
   "difficulty": 4,
   "durationMinutes": 15,
@@ -910,34 +1000,35 @@
    {
     "id": "t503-c1",
     "kind": "text",
-    "title": "Facts first, state second",
-    "body": "In event sourcing the system of record is an append-only list of facts: WalletCreated, MoneyAdded ₹500, MoneySpent ₹120. The current balance is not stored as the truth; it is computed by replaying the wallet’s events in order. Nothing is updated in place, so the log answers both “what is the balance?” and “how did it get there?”",
+    "title": "Three facts explain ₹420",
+    "body": "A wallet received ₹500, spent ₹120 and received a ₹40 refund. Event sourcing saves that sequence of facts as the record of what happened. Replay them in order to calculate the balance or explain it to the customer.",
     "teaches": [
      "event-log"
-    ]
+    ],
+    "demo": "wallet-view"
    },
    {
     "id": "t503-c2",
     "kind": "diagram",
-    "title": "A command becomes an event",
-    "body": "The write side loads the entity’s state, checks the business rule, appends a new event, and lets projectors update the read models afterwards.",
+    "title": "Can the wallet spend another ₹120?",
+    "body": "A command asks for a change. An event records what actually happened. Check the command against the current history before appending an event.",
     "teaches": [
      "cqrs",
      "event-log"
     ],
     "steps": [
-     "Command arrives: spend ₹120 from wallet 77",
-     "Load the latest snapshot and replay newer events",
-     "Check the rule: balance must cover ₹120",
-     "Append MoneySpent ₹120 with the next sequence number",
-     "Projectors update the balance view and the statement view"
+     "Receive the request to spend ₹120.",
+     "Load the latest saved state and any newer events.",
+     "Check the wallet can cover the spend.",
+     "Append a spending event if the history hasn’t changed under you.",
+     "Update the statement and balance views."
     ]
    },
    {
     "id": "t503-c3",
     "kind": "text",
-    "title": "CQRS: one model writes, others serve reads",
-    "body": "Command Query Responsibility Segregation splits the model that validates and records changes from the models that answer queries. Each read model (current balance, monthly statement, fraud features) is a projection built from the events and stored in whatever shape its queries need. Projections update asynchronously, so a read can lag a write by milliseconds to seconds; show the user the result returned by the command, or read from the write side, when they must see their own change.",
+    "title": "Two ways of looking at the same wallet",
+    "body": "Command Query Responsibility Segregation (CQRS) separates the part that accepts changes from the part that answers queries. A projection is a view built for a question. The same events can supply a running balance and a monthly report. A background projection can lag behind.",
     "teaches": [
      "cqrs",
      "read-model-lag"
@@ -946,25 +1037,25 @@
    {
     "id": "t503-c4",
     "kind": "text",
-    "title": "Snapshots cap replay; rebuilds take ~5.6 hours",
-    "body": "Assume: a busy wallet records 10 events a day; the platform holds 1 billion events in total and a projector processes 50,000 events per second.",
+    "title": "Worked example · How much do we replay?",
+    "body": "At ten events a day, one wallet has 3,650 events after a year. A snapshot saves the state at a known event number.",
     "teaches": [
      "snapshots",
      "projection-rebuild"
     ],
     "steps": [
-     "After a year the wallet has about 10 × 365 = 3,650 events; loading it by full replay reads all of them.",
-     "With a snapshot every 500 events, a load reads one snapshot plus at most 499 newer events, about 250 on average.",
-     "Rebuilding a new or fixed projection replays every event: 1,000,000,000 ÷ 50,000 = 20,000 seconds, about 5.6 hours.",
-     "Running the rebuild into a new table and switching reads when it catches up keeps the old view serving meanwhile."
+     "Save a snapshot every 500 events.",
+     "The latest snapshot is at event 3,500.",
+     "Load it and apply just 150 newer events.",
+     "A brand-new report may still need all 3,650 events to see how the balance changed."
     ],
-    "note": "Snapshots bound load time; rebuild time grows with total history, so plan rebuilds in hours and run projectors in parallel by partition."
+    "note": "A snapshot speeds up a particular calculation. It may omit the detail a new report needs, so keep the underlying events."
    },
    {
     "id": "t503-c5",
     "kind": "text",
-    "title": "Event-sourcing plain CRUD buys complexity for nothing",
-    "body": "Event sourcing adds versioned event schemas, projections, rebuilds, eventual consistency and harder deletion of personal data (often handled by encrypting each person’s data with their own key and deleting the key). It pays off where history and audit are the product, such as ledgers, orders and workflows; for a settings page or a simple catalogue, a normal table with an audit log is enough.",
+    "title": "Trap: replaying the side effects",
+    "body": "Rebuilding a statement should never send old refunds or emails again. Separate the code that calculates a view from the code that calls outside services. A simple settings page rarely needs this much machinery.",
     "teaches": [
      "es-fit"
     ]
@@ -975,7 +1066,7 @@
     "id": "t503-a1",
     "concept": "event-log",
     "type": "multiple_choice",
-    "prompt": "In an event-sourced wallet, what is the source of truth?",
+    "prompt": "An event-sourced wallet disagrees with its cached balance. Which record do you replay to investigate?",
     "choices": [
      {
       "id": "a",
@@ -997,13 +1088,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "The events are the record; everything else is derived. The balance view and the cache are projections that can be rebuilt, and snapshots are a speed-up that can be recomputed from the log."
+    "explanation": "The ordered events are the authoritative history. A snapshot, display table and cache are all derived from it."
    },
    {
     "id": "t503-a2",
     "concept": "cqrs",
     "type": "multiple_choice",
-    "prompt": "What does CQRS separate?",
+    "prompt": "What distinction does CQRS make in the design of a service?",
     "choices": [
      {
       "id": "a",
@@ -1025,13 +1116,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "CQRS splits the model that validates commands from the models that serve queries. Regions, caches and background jobs are separate concerns that can exist with or without it."
+    "explanation": "Separate the logic that validates changes from the model used to answer reads. You can use that separation without choosing event sourcing."
    },
    {
     "id": "t503-a3",
     "concept": "read-model-lag",
     "type": "multiple_choice",
-    "prompt": "A user changes their address and, a second later, the profile page still shows the old one. The system uses CQRS. What is the likely cause?",
+    "prompt": "A profile edit succeeds. The old address appears once, then the new one appears without another edit. What might explain that in a CQRS system?",
     "choices": [
      {
       "id": "a",
@@ -1053,22 +1144,22 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Projections apply events after the write commits, so reads can lag briefly. A lost event or a rejected command would not fix itself a moment later, and event sourcing keeps every version."
+    "explanation": "A background worker can update the display after the command finishes. Check which event position the view has reached."
    },
    {
     "id": "t503-a4",
     "concept": "projection-rebuild",
     "type": "estimation",
-    "prompt": "A projection must be rebuilt from 1 billion events at 50,000 events per second. How many hours does the rebuild take?",
+    "prompt": "A new report needs to replay a billion events at 50,000 events/s. Roughly how many hours will that take?",
     "unit": "hours",
     "target": 5.6,
     "assumptions": [
      "1,000,000,000 events",
      "One projector at 50,000 events per second"
     ],
-    "formula": "1,000,000,000 ÷ 50,000 seconds, then ÷ 3,600",
-    "workedAnswer": "1,000,000,000 ÷ 50,000 = 20,000 s; 20,000 ÷ 3,600 ≈ 5.6 hours.",
-    "explanation": "Sanity check: about a working day, so rebuilds must run alongside the live view and switch over when caught up; partitioning the replay by wallet across 8 projectors brings it under an hour.",
+    "formula": "Hours = events ÷ events per second ÷ 3,600",
+    "workedAnswer": "A billion events take 20,000 seconds at this rate. Dividing by 3,600 gives about 5.6 hours.",
+    "explanation": "Sanity check. One hour covers 180 million events. Run a large rebuild alongside the current view and allow for new events arriving while it runs.",
     "tolerance": 0.15,
     "trapAnswers": [
      0.56,
@@ -1080,7 +1171,7 @@
     "id": "t503-a5",
     "concept": "snapshots",
     "type": "multiple_choice",
-    "prompt": "Loading an account replays 40,000 events and is slow. What is the standard fix?",
+    "prompt": "A busy account needs 40,000 events replayed before every command. How can you shorten that work without losing the history?",
     "choices": [
      {
       "id": "a",
@@ -1102,13 +1193,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "A snapshot every few hundred events bounds the replay. Deleting events or keeping only the balance destroys the record the pattern exists for, and events for one entity must be applied in order."
+    "explanation": "Start from the latest valid snapshot and apply later events in order. If the snapshot is damaged you can still rebuild it from the original history."
    },
    {
     "id": "t503-a6",
     "concept": "es-fit",
     "type": "multiple_choice",
-    "prompt": "Which system is the weakest fit for event sourcing?",
+    "prompt": "Which service has the least reason to keep a replayable history as its main record?",
     "choices": [
      {
       "id": "a",
@@ -1130,13 +1221,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Office addresses need current values, not a replayable history, so a table plus an audit log is simpler. The wallet, the audited workflow and the trading engine all need their history."
+    "explanation": "An office directory may need only the current address and a simple change log. Rebuilding every past state would add complexity with little practical benefit."
    },
    {
     "id": "t503-a7",
     "concept": "cqrs",
     "type": "drag_order",
-    "prompt": "Order handling a “spend ₹120” command in an event-sourced wallet.",
+    "prompt": "A customer asks to spend ₹120. Trace a successful command through to an updated statement.",
     "items": [
      {
       "id": "s4",
@@ -1166,13 +1257,13 @@
      "s4",
      "s5"
     ],
-    "explanation": "Validation happens against current state before the append; read models follow the log."
+    "explanation": "Validate against the writer’s current state. If a competing edit changed the stream first, load the newer state and check again before appending."
    },
    {
     "id": "t503-a8",
     "concept": "event-log",
     "type": "multiple_choice",
-    "prompt": "An event’s schema must change after a year of history. What is the usual approach?",
+    "prompt": "New events include a currency field that old events lack. How can the service keep reading a year of earlier history?",
     "choices": [
      {
       "id": "a",
@@ -1194,24 +1285,24 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Stored events are immutable facts, so new code reads old versions through an upcaster. Rewriting or removing history breaks the audit trail, and abandoning the old log loses the state it built."
+    "explanation": "Keep a version on the event format. An upcaster converts an older representation into the shape the current reader expects when the missing information can be derived safely."
    }
   ],
   "flashcards": [
    {
     "id": "t503-f1",
-    "front": "Event sourcing in one line?",
-    "back": "Store the facts as an append-only log; compute current state by replaying them."
+    "front": "What’s the difference between a command and an event?",
+    "back": "A command requests an action and can be rejected. An event records a change that has happened."
    },
    {
     "id": "t503-f2",
-    "front": "What is a projection?",
-    "back": "A read model built from the events, shaped for one kind of query, rebuildable from the log."
+    "front": "Why build a projection if you already have the event history?",
+    "back": "It answers a frequent question quickly. A statement can read prepared monthly totals instead of replaying every transaction."
    },
    {
     "id": "t503-f3",
-    "front": "Why snapshots?",
-    "back": "They bound how many events must be replayed to load one entity."
+    "front": "The snapshot covers event 3,500. Where should replay start?",
+    "back": "Event 3,501, the first event after the snapshot. Reapplying earlier events could count the same change twice."
    }
   ],
   "sources": [
@@ -1238,14 +1329,14 @@
     "es-fit"
    ],
    "mechanism": {
-    "title": "How an event-sourced service handles writes and reads",
+    "title": "Rebuild a statement without sending a refund twice",
     "steps": [
      "Each entity (a wallet, an order) has its own ordered stream of events, stored in an append-only table or log keyed by entity id and sequence number.",
      "A command loads the entity by reading its latest snapshot and replaying the events after it, then checks business rules against that state.",
      "If the rule passes, the service appends the new event with the expected next sequence number. A unique constraint on (entity id, sequence) makes two concurrent writers conflict, so one retries: this is optimistic concurrency on the stream.",
-     "Projectors read the log in order and update read models: a balance table, a statement table, a search index. Each projector records the last position it applied, so it can restart without double-applying.",
+     "A projector reads events and updates a particular view. Save the view change and its progress marker together, or make the update safe to repeat. Saving only one before a crash could skip an event or count one twice on restart.",
      "Read requests go to the projections. Because projectors run after the append, reads can lag; the command’s response carries the new state for the user who made the change.",
-     "Schema changes are handled by versioned events and upcasters. New projections, or fixed ones, are built by replaying the log from the start into a new table, then switching reads."
+     "Give stored events a version. An upcaster converts an older representation for new readers. When fixing a view, build its replacement separately. Compare totals, check that it has caught up to live traffic and keep the old view available until the switch succeeds."
     ]
    },
    "useWhen": [
@@ -1256,7 +1347,7 @@
    "avoidWhen": [
     "Simple CRUD screens where only the current value matters; a table with an audit log is cheaper to build and run.",
     "Teams without the operational maturity for replays, schema versioning and eventual consistency between writes and reads.",
-    "Data with strict deletion rules unless you design for it, for example per-person encryption keys that can be destroyed."
+    "History that would contain personal data you cannot keep indefinitely. Minimise what gets recorded and design retention and removal before choosing an append-only log."
    ],
    "tradeoffs": {
     "columns": [
@@ -1277,13 +1368,13 @@
      ],
      [
       "Read after write",
-      "Immediate",
-      "Projections lag slightly"
+      "Can read a committed row directly",
+      "A background projection can lag"
      ],
      [
       "Fixing a bad report",
-      "Patch data by hand",
-      "Fix projector and replay"
+      "Recompute from available records",
+      "Correct the projector and replay"
      ],
      [
       "Complexity",
@@ -1293,24 +1384,23 @@
     ]
    },
    "numbers": {
-    "title": "Snapshot interval and rebuild time",
+    "title": "How long will the replacement report lag?",
     "assumptions": [
-     "A busy wallet: 10 events a day",
-     "Total history: 1 billion events",
-     "One projector: 50,000 events per second"
+     "A billion historical events need replaying.",
+     "New events arrive at 10,000 per second.",
+     "The replacement projector processes 50,000 events per second, including new ones."
     ],
     "steps": [
-     "Events per busy wallet after a year: 10 × 365 = 3,650.",
-     "With snapshots every 500 events, a load replays at most 499 events, about 250 on average.",
-     "Full rebuild with one projector: 1,000,000,000 ÷ 50,000 = 20,000 seconds, about 5.6 hours.",
-     "Partitioned by wallet id over 8 projectors: 20,000 ÷ 8 = 2,500 seconds, about 42 minutes."
+     "If nothing else arrived, the historical replay would take 20,000 seconds.",
+     "Live arrivals leave capacity for 40,000 older records per second.",
+     "A billion divided by 40,000 is 25,000 seconds. That’s about six hours and 57 minutes to catch up."
     ],
-    "result": "Snapshots keep loads to a few hundred events; rebuild time scales with total history, so partition projectors and rebuild into a new table while the old one serves."
+    "result": "Rebuilding an active service takes longer than replaying an offline copy. Check whether the replacement is gaining on the live stream before scheduling the switch."
    },
    "india": {
-    "title": "A prepaid wallet’s statements",
+    "title": "What does the support agent correct?",
     "label": "Illustrative example",
-    "body": "Consider an Indian prepaid wallet where customers top up through UPI and pay merchants. Support teams are constantly asked “why is my balance ₹380?”. With event sourcing, each top-up, payment, refund and cashback is an event, and the statement screen is simply a projection of them. When a cashback rule was misapplied for three weeks in this illustrative scenario, the team fixed the projector and rebuilt the affected wallets’ views from the log, while the reversing events themselves went through the normal command path. No real company figures are used here."
+    "body": "A shopper in Kochi reports the same refund twice on a monthly statement. The agent checks the history first. If there’s one refund event and two displayed lines, rebuild the view. If two refunds actually went through, a new business decision is needed. Keep the original events and record any agreed correction separately so tomorrow’s statement can explain it."
    },
    "pitfalls": [
     {
@@ -1327,50 +1417,96 @@
     }
    ],
    "takeaways": [
-    "The event log is the source of truth; state and read models are derived from it.",
-    "CQRS gives each query its own projection, at the cost of read lag after writes.",
-    "Snapshots bound load time; rebuilds replay history and are planned in hours.",
-    "Use it where history matters; prefer plain tables for simple CRUD."
+    "Save events as facts and validate new commands against current state.",
+    "A read model can lag behind its source.",
+    "A snapshot speeds up loading one entity.",
+    "Replay fixes a faulty view. A real change needs a new event."
    ]
   },
   "interactive": {
    "kind": "predict",
-   "title": "A projection bug from three months ago",
-   "prompt": "A bug in the “monthly spend” projection produced wrong totals for three months. The service is event-sourced. What can you do?",
+   "title": "A bug or a missing fact?",
+   "prompt": "The monthly report counted refunds as spending for three months. The stored events have the right amounts and types. What can you safely rebuild?",
    "choices": [
     {
      "id": "a",
-     "label": "Fix the projector and rebuild the view by replaying the events",
-     "feedback": "Right: the facts were stored correctly; only the derived view was wrong."
+     "label": "Correct the report logic and replay into a new view",
+     "feedback": "The facts are intact. Compare the new totals with representative histories before switching the screen to the repaired report."
     },
     {
      "id": "b",
-     "label": "Nothing: the wrong totals are now permanent",
-     "feedback": "The view is derived, so it can be recomputed from the log."
+     "label": "Issue a second refund for every affected line",
+     "feedback": "Customers already received these refunds. Sending money changes reality to fix a display bug."
     },
     {
      "id": "c",
-     "label": "Edit the stored events so they match the right totals",
-     "feedback": "The events are correct and immutable; editing them would corrupt the record."
+     "label": "Change the type on each historical refund",
+     "feedback": "That would damage the facts that a corrected projector needs to build a reliable statement."
     }
    ],
    "correctId": "a",
-   "reveal": "Because the log keeps every fact, derived views are disposable: fix the code and replay into a new table, then switch reads. Business corrections, unlike projection bugs, are new events."
+   "reveal": "For a calculation error, fix the code that builds the view. If the business action itself was wrong, record a new correcting action with a reference to the original."
   },
   "seeAlso": [
    {
     "topicId": 44,
-    "why": "The outbox pattern and CDC publish events reliably from a database write."
+    "why": "Compare a history used to build state with an outbox used to deliver messages."
    },
    {
     "topicId": 37,
-    "why": "Kafka is a common log for projectors to read, though the event store itself needs per-entity ordering."
+    "why": "Follow a reader’s position through a retained event log."
    },
    {
     "topicId": 504,
-    "why": "Double-entry ledgers share the idea of immutable entries with corrections as new entries."
+    "why": "See how a reversal preserves the original financial history."
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "Where did the refund go?",
+   "prompt": "The history says +500, −120, +40. The statement ignores the last line. The refund really happened. Fix the visible balance and keep the original history intact.",
+   "caption": "Statement in rupees",
+   "labels": [
+    "Money in",
+    "Spent",
+    "Balance"
+   ],
+   "before": [
+    "500",
+    "120",
+    "380"
+   ],
+   "actions": [
+    {
+     "label": "Add a second refund to the log",
+     "values": [
+      "580",
+      "120",
+      "460 on replay"
+     ],
+     "feedback": "The original ₹40 was already recorded. A correct replay would now count it twice. The fault is in how the statement reads the history."
+    },
+    {
+     "label": "Fix the statement code and replay",
+     "values": [
+      "540",
+      "120",
+      "420"
+     ],
+     "feedback": "Replay now includes the original refund once. A fresh statement agrees with the history and you can switch readers to it after checking the result.",
+     "solved": true
+    },
+    {
+     "label": "Patch only today’s balance",
+     "values": [
+      "500",
+      "120",
+      "420 until rebuild"
+     ],
+     "feedback": "The number looks right, but the statement still omits the refund. The next rebuild runs the same faulty code and brings back ₹380."
+    }
+   ]
+  }
  },
  {
   "id": 504,
@@ -1380,9 +1516,8 @@
   "title": "Double-Entry Ledgers and Reconciliation",
   "kind": "lesson",
   "objectives": [
-   "Record money movements as balanced, immutable entries and derive balances from them",
-   "Store amounts in integer minor units and correct mistakes with reversing entries",
-   "Reconcile the internal ledger against bank and payment-provider statements"
+   "Record every side of a transfer with exact amounts.",
+   "Find errors that a zero total alone won’t catch."
   ],
   "difficulty": 3,
   "durationMinutes": 14,
@@ -1394,8 +1529,8 @@
    {
     "id": "t504-c1",
     "kind": "text",
-    "title": "Every movement has two sides",
-    "body": "In a double-entry ledger a transfer is one transaction with at least two entries that sum to zero: ₹500 debited from Asha’s wallet account and ₹500 credited to Ravi’s. Money is never created or lost inside the system, so the invariant “entries in each transaction sum to zero” catches whole classes of bugs. Balances are the sum of an account’s entries, not a number overwritten in place.",
+    "title": "Start with a movement, not a total",
+    "body": "If ₹500 leaves one wallet, where does it go? A double-entry ledger records both sides of the movement. Use signs to represent the two sides. For one currency, the entries in one transaction must add up to zero.",
     "teaches": [
      "double-entry"
     ]
@@ -1403,51 +1538,51 @@
    {
     "id": "t504-c2",
     "kind": "text",
-    "title": "Integers, immutability and idempotency",
-    "body": "Store amounts as integers in the smallest unit (paise), so ₹1,234.56 is 123456. Binary floating point cannot represent 0.1 exactly and sums drift. Posted entries are never edited or removed: a mistake is fixed with a reversing entry plus a correct one, which keeps the audit trail. Each transaction carries an idempotency key, so a retried request cannot post twice.",
+    "title": "Keep the units beside the number",
+    "body": "₹1,234.56 is 123,456 paise. Store the amount as integer minor units with a currency, or use an appropriate exact decimal type. Binary floating point approximates some decimal fractions, which can leave tiny differences after many operations.",
     "teaches": [
      "money-integers",
      "reversal"
-    ]
+    ],
+    "demo": "split"
    },
    {
     "id": "t504-c3",
     "kind": "diagram",
-    "title": "Posting one payment",
-    "body": "A payment is checked for duplicates, written as balanced entries in one database transaction, and matched against the provider’s settlement file later.",
+    "title": "Post the whole movement together",
+    "body": "The payment request has a stable reference. Store that reference with every side of the movement, including any fee. One database transaction protects the posting.",
     "teaches": [
      "double-entry",
      "reconciliation"
     ],
     "steps": [
-     "Receive the request with an idempotency key",
-     "Check the key has not been used",
-     "Write the debit and credit entries in one transaction",
-     "Commit and return the transaction id",
-     "Later, match it against the settlement file"
+     "Claim the unique payment reference.",
+     "Prepare signed entries and check the sum by currency.",
+     "Save every entry and update any cached balances.",
+     "Commit and return the transaction ID.",
+     "Match the payment with the settlement file when it arrives."
     ]
    },
    {
     "id": "t504-c4",
     "kind": "text",
-    "title": "99.9% matching still leaves 2,000 breaks a day",
-    "body": "Assume: 2,000,000 transactions a day; automatic matching against bank and provider files pairs 99.9% of them.",
+    "title": "Worked example · A tiny mismatch rate",
+    "body": "A daily job matches 99.9% of two million payments against provider records. That sounds close to finished. Count the items someone still needs to investigate.",
     "teaches": [
      "reconciliation"
     ],
     "steps": [
-     "Unmatched items per day = 2,000,000 × 0.001 = 2,000.",
-     "If a person needs about 3 minutes per item, that is 2,000 × 3 = 6,000 minutes, about 100 hours of work a day.",
-     "Adding rules for the common causes (settlement arriving the next day, fees netted from payouts, refunds) lifts matching to 99.99%, leaving 200 items.",
-     "200 items at 3 minutes is 10 hours a day: still a small team, so the remaining breaks are grouped by cause and aged."
+     "Unmatched share = 0.1%, or 0.001.",
+     "Two million × 0.001 = 2,000 exceptions a day.",
+     "At three minutes per item, that’s 6,000 minutes or 100 hours of work."
     ],
-    "note": "Reconciliation is a product, not a script: track the match rate, the count of open breaks and their age every day."
+    "note": "Count exceptions by cause and age. A late settlement and a duplicated payment need different responses."
    },
    {
     "id": "t504-c5",
     "kind": "text",
-    "title": "A balance column alone cannot show where money went",
-    "body": "Keeping only UPDATE accounts SET balance = balance − 500 leaves no explanation of how a balance arose, and a lost or doubled update is invisible. Keep the entries as the record; a cached balance is fine if it is updated in the same transaction as the entries and periodically checked against their sum.",
+    "title": "Trap: two wrong entries can balance",
+    "body": "Posting the same transfer twice leaves both transactions balanced. A unique operation reference prevents that duplicate. Reconciliation checks an independent statement. If a posted amount was wrong, add a linked reversal and the corrected entries to preserve the trail.",
     "teaches": [
      "double-entry"
     ]
@@ -1458,7 +1593,7 @@
     "id": "t504-a1",
     "concept": "double-entry",
     "type": "multiple_choice",
-    "prompt": "How does a double-entry ledger record a ₹500 transfer from Asha’s wallet to Ravi’s?",
+    "prompt": "In this wallet model a minus means funds leave an account. Which posting records a ₹500 transfer from Asha to Ravi?",
     "choices": [
      {
       "id": "a",
@@ -1466,7 +1601,7 @@
      },
      {
       "id": "b",
-      "label": "A debit of 500 to Asha and a credit of 500 to Ravi"
+      "label": "Asha −₹500 and Ravi +₹500, committed together"
      },
      {
       "id": "c",
@@ -1480,13 +1615,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Both sides are written in one transaction and sum to zero. A single balance update loses the other side, separate transactions can leave money half-moved, and an implied side cannot be checked."
+    "explanation": "The two signed entries belong to one transaction. Their sum is zero, so the ledger shows both where the funds came from and where they went."
    },
    {
     "id": "t504-a2",
     "concept": "money-integers",
     "type": "multiple_choice",
-    "prompt": "Why store money as integer paise rather than floating-point rupees?",
+    "prompt": "Why might a wallet store amounts as integer paise instead of binary floating-point rupees?",
     "choices": [
      {
       "id": "a",
@@ -1508,13 +1643,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Values like 0.1 become approximations, so sums of many payments drift by fractions of a paisa. Storage size is similar, floats hold huge values (imprecisely), and floating-point columns can be indexed."
+    "explanation": "Some decimal fractions become approximations in binary floating point. Integer minor units represent whole paise exactly within the supported range."
    },
    {
     "id": "t504-a3",
     "concept": "reversal",
     "type": "multiple_choice",
-    "prompt": "A posted ledger entry used the wrong amount. How should it be corrected?",
+    "prompt": "A posted transfer used the wrong amount. Which correction preserves the original record?",
     "choices": [
      {
       "id": "a",
@@ -1536,13 +1671,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Entries are immutable; a reversal plus a correct entry fixes the balance and keeps the history. Editing or removing the original hides what happened, and adjusting the cached balance breaks its link to the entries."
+    "explanation": "A reversal offsets the original posting. Link the corrected transaction so a reader can follow why the balance changed."
    },
    {
     "id": "t504-a4",
     "concept": "reconciliation",
     "type": "multiple_choice",
-    "prompt": "What does daily reconciliation compare?",
+    "prompt": "The ledger balances internally. Which comparison can still uncover a payout the provider never sent?",
     "choices": [
      {
       "id": "a",
@@ -1564,22 +1699,22 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Reconciliation checks your record of money against an external record (bank statements, payment-provider settlement files). The other comparisons check internal consistency or traffic, not money."
+    "explanation": "Reconciliation matches records across systems. Look for the same transaction reference, currency, amount and settlement period, including any documented fees."
    },
    {
     "id": "t504-a5",
     "concept": "reconciliation",
     "type": "estimation",
-    "prompt": "A platform processes 2 million transactions a day and automatically matches 99.9% of them. How many unmatched items appear per day?",
+    "prompt": "Two million transactions arrive each day and 99.9% match automatically. How many need investigation?",
     "unit": "items",
     "target": 2000,
     "assumptions": [
      "2,000,000 transactions a day",
      "0.1% are left unmatched"
     ],
-    "formula": "2,000,000 × 0.001",
-    "workedAnswer": "2,000,000 × 0.001 = 2,000 items.",
-    "explanation": "Design implication: at a few minutes each that is about 100 hours of manual work a day, so the team invests in matching rules until breaks drop to a level people can clear.",
+    "formula": "Unmatched items = daily transactions × unmatched share",
+    "workedAnswer": "0.1% of two million is 2,000 items.",
+    "explanation": "Design implication. Three minutes per exception would take 100 staff-hours per day. Group common causes before deciding which cases need a person.",
     "tolerance": 0.1,
     "trapAnswers": [
      200,
@@ -1590,7 +1725,7 @@
     "id": "t504-a6",
     "concept": "double-entry",
     "type": "multiple_choice",
-    "prompt": "Which automated check catches a bug that created money from nothing?",
+    "prompt": "A bug saves the receiving side of a movement without the matching debit. Which check detects that specific error?",
     "choices": [
      {
       "id": "a",
@@ -1612,13 +1747,13 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Created money shows up as a transaction whose entries do not net to zero. A non-negative balance check only fires when a balance drops below zero, so it cannot see money that appears; status codes and throughput say nothing about amounts."
+    "explanation": "The signed entries no longer sum to zero. A duplicate transfer with both sides intact needs a different check, such as uniqueness of the payment reference."
    },
    {
     "id": "t504-a7",
     "concept": "double-entry",
     "type": "drag_order",
-    "prompt": "Order posting a payment to the ledger.",
+    "prompt": "Trace one complete posting and its later independent check.",
     "items": [
      {
       "id": "s3",
@@ -1638,7 +1773,7 @@
      },
      {
       "id": "s2",
-      "label": "Check the key has not been used"
+      "label": "Claim the key under a uniqueness rule"
      }
     ],
     "correctOrder": [
@@ -1648,24 +1783,24 @@
      "s4",
      "s5"
     ],
-    "explanation": "The duplicate check comes before the write, both entries commit together, and reconciliation happens after settlement."
+    "explanation": "Claim the stable reference and commit all entries together. A later reconciliation pass checks the outside record."
    }
   ],
   "flashcards": [
    {
     "id": "t504-f1",
-    "front": "Double-entry invariant?",
-    "back": "Entries in every transaction sum to zero; money moves, it is never created inside the system."
+    "front": "A balanced transfer appears twice. Why did the sum check pass?",
+    "back": "Each duplicate has both sides. Use a unique operation reference and match the payments against the provider’s records."
    },
    {
     "id": "t504-f2",
-    "front": "How are ledger mistakes fixed?",
-    "back": "With a reversing entry plus a correct entry; posted entries are never edited."
+    "front": "Why reverse a posted transfer instead of editing it?",
+    "back": "A linked reversal keeps the original record visible. The corrected posting then explains the net change."
    },
    {
     "id": "t504-f3",
-    "front": "What is a reconciliation break?",
-    "back": "An internal or external record with no matching counterpart, queued for investigation."
+    "front": "A bank transfer has no matching ledger entry. What do you record?",
+    "back": "A reconciliation break. Keep the unmatched item, its age, who is investigating and the reason once known."
    }
   ],
   "sources": [
@@ -1676,6 +1811,10 @@
    {
     "title": "PostgreSQL docs: numeric and integer types",
     "url": "https://www.postgresql.org/docs/current/datatype-numeric.html"
+   },
+   {
+    "title": "Stripe · Reconciling payouts, gross amounts and fees",
+    "url": "https://docs.stripe.com/reports/payout-reconciliation"
    }
   ],
   "deep": {
@@ -1686,14 +1825,14 @@
     "reconciliation"
    ],
    "mechanism": {
-    "title": "How a ledger records and checks money",
+    "title": "Follow a transfer into the settlement file",
     "steps": [
      "Accounts represent every place money can sit: each customer wallet, the merchant payable, fees earned, cash held at each bank, money in transit.",
-     "A business event (a payment, a refund, a payout) becomes one transaction with two or more entries whose amounts, in integer paise, sum to zero. All entries commit together in one database transaction.",
-     "An idempotency key on the transaction makes retries safe: the second attempt finds the key and returns the first result instead of posting again.",
+     "In this example we give the two sides opposite signs and require the sum to be zero for each currency. A fee creates a third entry. Save the whole posting in one database transaction. A single missing side should make the operation fail before any balance is changed.",
+     "Claim a reference unique to the operation in the same transaction. A repeated request with matching details should return the recorded transaction. Treat a reused reference with a different amount as a conflict that needs investigation.",
      "Balances are derived as the sum of an account’s entries. For speed, a balance row can be updated in the same transaction and checked against the entry sum by a nightly job.",
      "Mistakes are corrected with new entries: a reversal of the wrong one and a correct one. The history therefore explains every balance at every point in time.",
-     "Each day, settlement files from banks and payment providers are matched against ledger entries by reference, amount and date. Unmatched items become breaks with a cause, an owner and an age."
+     "Compare the ledger with independent settlement records. Match the provider reference and currency first, then account for gross amounts, fees, refunds and the settlement period. A missing record may be late. Keep it open with an owner and an age until there is evidence to close it."
     ]
    },
    "useWhen": [
@@ -1709,7 +1848,7 @@
     "columns": [
      "Design",
      "Explains a balance",
-     "Catches lost or doubled updates"
+     "Detects an error"
     ],
     "rows": [
      [
@@ -1718,36 +1857,35 @@
       "No"
      ],
      [
-      "Balance plus audit log",
-      "Partly, if the log is complete",
-      "Rarely"
+      "Balance and audit log",
+      "If the history is complete",
+      "Depends on the checks"
      ],
      [
       "Double-entry ledger",
-      "Yes, entry by entry",
-      "Yes: sums and reconciliation"
+      "Shows both sides of each movement",
+      "Sum checks catch missing sides. Reconciliation can expose balanced errors."
      ]
     ]
    },
    "numbers": {
-    "title": "Sizing reconciliation work",
+    "title": "What if the exception queue never empties?",
     "assumptions": [
-     "2,000,000 transactions a day",
-     "Automatic match rate 99.9%, improved to 99.99% with rules",
-     "About 3 minutes of human time per break"
+     "Two million transactions arrive per day.",
+     "The automatic match rate improves from 99.9% to 99.99%.",
+     "The team has eight hours a day for cases that take three minutes each."
     ],
     "steps": [
-     "Breaks at 99.9%: 2,000,000 × 0.001 = 2,000 a day.",
-     "Human time: 2,000 × 3 = 6,000 minutes, about 100 hours a day.",
-     "Breaks at 99.99%: 2,000,000 × 0.0001 = 200 a day.",
-     "Human time: 200 × 3 = 600 minutes, about 10 hours a day."
+     "Eight hours provides 480 minutes, enough for 160 cases a day.",
+     "At 99.9% there are 2,000 cases. The queue grows by 1,840 each day.",
+     "At 99.99% there are still 200 cases. With the same staff the backlog grows by 40 a day."
     ],
-    "result": "Each extra nine of automatic matching cuts manual reconciliation tenfold, which is why matching rules are engineered and monitored like any other feature."
+    "result": "A better matching rate helps, but the oldest unresolved item can keep getting older. Compare incoming cases with actual resolution capacity."
    },
    "india": {
-    "title": "A payment aggregator’s daily close",
+    "title": "The morning total is ₹500 short",
     "label": "Illustrative example",
-    "body": "Picture an Indian payment aggregator collecting UPI and card payments for merchants and paying them out a day later. Its ledger has accounts for each merchant’s payable balance, fees earned, money in transit from each acquiring bank and money held in its nodal or escrow account. Every morning, the bank and network settlement files are matched against yesterday’s entries; common breaks are payments that settle in a later cycle, chargebacks and fee differences. Each break is aged, and anything older than a few days goes to finance. The structure is illustrative; no company’s real volumes are used."
+    "body": "At a Pune shop, yesterday’s records include a ₹500 payment just before midnight. The provider’s morning file leaves it out. Did the money disappear? Find the payment reference and check which time window the file covers. Keep the unmatched entry visible. If the next file includes the payment, link the two records. If it stays missing, give the reviewer its age and the original evidence."
    },
    "pitfalls": [
     {
@@ -1764,63 +1902,109 @@
     }
    ],
    "takeaways": [
-    "Each money movement is a transaction of entries that sum to zero.",
-    "Use integer minor units, immutable entries and reversals for corrections.",
-    "Idempotency keys stop retries from posting twice.",
-    "Daily reconciliation against external records finds what internal checks cannot."
+    "Each posting must balance within its currency.",
+    "Keep amounts exact and preserve the correction history.",
+    "A duplicate balanced transfer still needs a uniqueness check.",
+    "Reconciliation compares independent records and gives unmatched items an owner."
    ]
   },
   "interactive": {
    "kind": "tradeoff",
-   "title": "Storing wallet balances",
-   "prompt": "Choose how to store balances for a wallet that auditors review and that handles a few thousand payments per second.",
+   "title": "A customer disputes the total",
+   "prompt": "Support needs to explain a wallet balance line by line. Reads have to be quick and a repeated request mustn’t post a second payment. What would you keep?",
    "choices": [
     {
      "id": "a",
-     "label": "Balanced ledger entries, with a cached balance updated in the same transaction",
-     "feedback": "Right: entries explain every balance and the cache keeps reads fast."
+     "label": "Balanced entries, a unique reference and a cached balance",
+     "feedback": "The entries explain each movement. Update the balance with them in one transaction and periodically check the sum."
     },
     {
      "id": "b",
-     "label": "A balance column, updated in place on each payment",
-     "feedback": "Fast, but a lost or doubled update leaves no trace to find it."
+     "label": "Only the current balance and the most recent timestamp",
+     "feedback": "That answers “how much?” but gives support no evidence about earlier changes."
     },
     {
      "id": "c",
-     "label": "A floating-point balance column for faster arithmetic",
-     "feedback": "Float rounding drifts over millions of payments, and there is still no history."
+     "label": "A floating-point total on each app server",
+     "feedback": "Independent copies can disagree. Rounding can add discrepancies, and no server has a full statement to investigate."
     }
    ],
    "correctId": "a",
-   "reveal": "Make the entries the record and treat any balance as a cache that is checked against them. Reconcile daily against bank and provider files to catch what internal checks miss.",
+   "reveal": "Derive the balance from posted entries. Keep a fast copy when needed, then compare it with the entries and check the actual movements against independent records.",
    "setup": [
-    "Auditors ask why each balance changed",
-    "A few thousand payments per second",
-    "Retries happen on mobile networks"
+    "The wallet has years of history.",
+    "Customers open the balance more often than the statement.",
+    "Payment requests can be retried."
    ]
   },
   "seeAlso": [
    {
     "topicId": 25,
-    "why": "Both entries of a transfer must commit atomically in one ACID transaction."
+    "why": "Keep the two sides together if the process crashes."
    },
    {
     "topicId": 40,
-    "why": "Idempotency keys stop a retried payment from posting twice."
+    "why": "Prevent the same payment reference from posting twice."
    },
    {
     "topicId": 503,
-    "why": "Event sourcing applies the same immutable-history idea to any entity, not only money."
+    "why": "Replay a history without repeating its real-world effects."
    },
    {
     "topicId": 93,
-    "why": "The digital wallet case study applies the ledger to a full product."
+    "why": "Design the surrounding wallet and recovery process."
    },
    {
     "topicId": 531,
-    "why": "Money in code: minor units, rounding and currency, the amounts every ledger entry depends on"
+    "why": "Choose units and rounding rules before recording a transaction."
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "The missing ten rupees",
+   "prompt": "A customer paid ₹500. The shop received ₹490. The provider’s report shows a ₹10 fee. Finish the entry without changing either verified amount.",
+   "caption": "Transfer P83 · signed amounts",
+   "labels": [
+    "Customer",
+    "Shop",
+    "Fee account"
+   ],
+   "before": [
+    "−₹500",
+    "+₹490",
+    "₹0"
+   ],
+   "actions": [
+    {
+     "label": "Change the shop’s entry to ₹500",
+     "values": [
+      "−₹500",
+      "+₹500",
+      "₹0"
+     ],
+     "feedback": "The numbers sum to zero, but the shop received ₹490. An internal balance check alone can’t catch the mismatch with the provider’s records."
+    },
+    {
+     "label": "Reduce the customer’s entry to ₹490",
+     "values": [
+      "−₹490",
+      "+₹490",
+      "₹0"
+     ],
+     "feedback": "This also balances. It now understates the customer’s payment by ₹10. Don’t change an observed amount just to make a check pass."
+    },
+    {
+     "label": "Record the ₹10 fee separately",
+     "values": [
+      "−₹500",
+      "+₹490",
+      "+₹10"
+     ],
+     "feedback": "The three entries sum to zero and each agrees with the report. You can explain where all ₹500 went.",
+     "solved": true
+    }
+   ]
+  }
  },
  {
   "id": 505,
@@ -1830,9 +2014,8 @@
   "title": "Live Data Migration and Resharding",
   "kind": "lesson",
   "objectives": [
-   "Move data to a new store or shard layout without downtime: dual writes or CDC, backfill, verify, cut over",
-   "Prevent a backfill from overwriting newer data, and keep a rollback path",
-   "Estimate backfill time and how many keys a resharding moves"
+   "Move a table while customers keep editing it.",
+   "Verify answers and keep a safe way to switch back."
   ],
   "difficulty": 4,
   "durationMinutes": 15,
@@ -1845,8 +2028,8 @@
    {
     "id": "t505-c1",
     "kind": "text",
-    "title": "Two stores, one truth at a time",
-    "body": "A live migration moves data while the application keeps serving. For a while two stores hold the data: the old one remains the source of truth while the new one catches up, and only after it is proven correct do reads, and then writes, switch over. Every step must be reversible until the old store is finally retired.",
+    "title": "Who can change the address?",
+    "body": "While you copy an orders table, customers can still edit it. Pick one authoritative writer. The other store is a candidate until it has both the historical rows and every newer edit it needs to answer correctly.",
     "teaches": [
      "migration-phases"
     ]
@@ -1854,51 +2037,51 @@
    {
     "id": "t505-c2",
     "kind": "diagram",
-    "title": "The migration sequence",
-    "body": "New changes flow to the new store first, then history is copied, then answers are compared, and only then does traffic move.",
+    "title": "Give live edits a route first",
+    "body": "The job copying historical rows is called a backfill. Before it starts, choose a point in the source history and capture changes from there. Log-based change data capture (CDC) can supply those changes.",
     "teaches": [
      "migration-phases",
      "shadow-reads"
     ],
     "steps": [
-     "Start copying new changes (dual writes or CDC)",
-     "Backfill existing rows in throttled batches",
-     "Compare answers with shadow reads",
-     "Move reads over gradually",
-     "Make the new store the writer and retire the old one"
+     "Start recording live changes at a known position.",
+     "Copy older records in batches that can resume after a pause.",
+     "Check versions when applying either stream.",
+     "Compare real queries against both stores.",
+     "Move readers in stages. Change write ownership only after verifying catch-up."
     ]
    },
    {
     "id": "t505-c3",
     "kind": "text",
-    "title": "Why changes are captured before the backfill",
-    "body": "If the backfill runs first, rows updated while it runs are copied in their old state and never fixed. Starting change capture first means every later change reaches the new store. The backfill can then copy an old version of a row after the newer one has arrived, so each write carries a version or updated-at value and the new store keeps the newer one.",
+    "title": "Why two matching row counts can mislead you",
+    "body": "Version 8 says Delhi and version 9 says Pune. Both tables hold one order. A shadow read sends a copy of a real query to the new store and compares the answers while customers still see the old store’s response.",
     "teaches": [
      "migration-ordering"
-    ]
+    ],
+    "demo": "sql"
    },
    {
     "id": "t505-c4",
     "kind": "text",
-    "title": "2 TB at 50 MB/s: an ~11-hour backfill",
-    "body": "Assume: 2 TB to copy, throttled to 50 MB per second to protect the live database; separately, a hash-sharded table grows from 8 to 16 shards using hash mod N.",
+    "title": "Worked example · The overnight copy",
+    "body": "At 50 MB per second, how long will a 2 TB history take? Use decimal units. Edits arriving during this entire period need to reach the new store.",
     "teaches": [
      "backfill-math",
      "reshard-moves"
     ],
     "steps": [
-     "Backfill: 2,000,000 MB ÷ 50 MB/s = 40,000 seconds, about 11 hours.",
-     "At night the throttle can rise to 150 MB/s, so a run mostly at night finishes in roughly 4 to 6 hours.",
-     "Resharding with hash mod N from 8 to 16: a key stays put only if hash mod 16 is below 8, which is half of keys, so about 50% of rows move.",
-     "With 256 logical shards mapped onto 8 machines, moving to 16 machines moves whole logical shards: half of them relocate, but no key changes its logical shard."
+     "Two terabytes equals 2,000,000 MB.",
+     "At 50 MB/s the backfill takes 40,000 seconds.",
+     "That’s a little over eleven hours before verification or pauses."
     ],
-    "note": "Throttled backfills take hours, so change capture must run the whole time; plan resharding with logical shards so data moves in large, verifiable units."
+    "note": "Track the last completed range and make it safe to run that range again. A crash at hour ten shouldn’t force you to start from the first row."
    },
    {
     "id": "t505-c5",
     "kind": "text",
-    "title": "A big-bang cutover leaves no way back",
-    "body": "Switching all reads and writes at once, straight after the backfill, bets everything on an unverified copy. Compare a sample of reads first, move traffic in steps (1%, 10%, 50%, 100%), and keep writing to the old store until the new one has run cleanly for a while, so rollback is a configuration change rather than a restore.",
+    "title": "Trap: the switch back is only a button",
+    "body": "A button can move reads back. It can’t restore writes that reached only the new store. Keep the old store current during the rollback window, verify it has caught up, then retire it when the team no longer needs that path.",
     "teaches": [
      "shadow-reads",
      "rollback"
@@ -1910,7 +2093,7 @@
     "id": "t505-a1",
     "concept": "migration-phases",
     "type": "drag_order",
-    "prompt": "Order a zero-downtime migration to a new database.",
+    "prompt": "Trace a migration in which the old store stays authoritative while you verify the new read path.",
     "items": [
      {
       "id": "s3",
@@ -1940,13 +2123,13 @@
      "s4",
      "s5"
     ],
-    "explanation": "Capture changes first, copy history, verify, move reads, and retire the old writer last."
+    "explanation": "Capture new changes before copying old records. Test the new answers, move reads gradually and hand off writes only when the destination is ready."
    },
    {
     "id": "t505-a2",
     "concept": "migration-ordering",
     "type": "multiple_choice",
-    "prompt": "Why start dual writes or CDC before the backfill rather than after it?",
+    "prompt": "Why record live changes before copying the history of an active shop?",
     "choices": [
      {
       "id": "a",
@@ -1968,13 +2151,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Without change capture running, an update to a row the backfill has already copied never reaches the new store. The backfill reads the source table, not the stream; dual writes add load rather than speed; and CDC targets need not be empty."
+    "explanation": "A customer can change an order you already copied. Without a stream of later edits or another reconciliation path the destination would keep the older version."
    },
    {
     "id": "t505-a3",
     "concept": "migration-ordering",
     "type": "multiple_choice",
-    "prompt": "The backfill copies an old version of a row after a dual write has already stored a newer one. How do you stop the overwrite?",
+    "prompt": "A slow backfill reaches the new store after a live edit. What protects the newer row?",
     "choices": [
      {
       "id": "a",
@@ -1996,22 +2179,22 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "A conditional write that keeps the higher version or updated-at makes the order of arrival irrelevant. Night runs reduce but do not remove the race, pausing dual writes loses changes, and row counts match even when contents differ."
+    "explanation": "Compare the source versions atomically at the destination. Checkpoints let a job repeat work and a version check makes that safe."
    },
    {
     "id": "t505-a4",
     "concept": "backfill-math",
     "type": "estimation",
-    "prompt": "A backfill must copy 2 TB at a throttled 50 MB per second. About how many hours does it take?",
+    "prompt": "A migration copies 2 TB at a steady 50 MB/s. Estimate the hours needed for the initial copy.",
     "unit": "hours",
     "target": 11,
     "assumptions": [
      "2 TB = 2,000,000 MB",
      "Steady 50 MB per second"
     ],
-    "formula": "2,000,000 MB ÷ 50 MB/s, then ÷ 3,600",
-    "workedAnswer": "2,000,000 ÷ 50 = 40,000 s; 40,000 ÷ 3,600 ≈ 11 hours.",
-    "explanation": "Sanity check: half a day of copying means change capture and lag monitoring must be running throughout, and the plan needs a pause-and-resume checkpoint.",
+    "formula": "Hours = megabytes ÷ rate in MB/s ÷ 3,600",
+    "workedAnswer": "2,000,000 ÷ 50 = 40,000 seconds. Divide by 3,600 to get about 11.1 hours.",
+    "explanation": "Sanity check. Each hour at this rate transfers about 180 GB. A multi-hour copy needs checkpoints and a way to capture edits while it runs.",
     "tolerance": 0.15,
     "trapAnswers": [
      1.1,
@@ -2023,7 +2206,7 @@
     "id": "t505-a5",
     "concept": "shadow-reads",
     "type": "multiple_choice",
-    "prompt": "What do shadow reads give you before the cutover?",
+    "prompt": "During a migration, customers still see answers from the old store. Why run their queries against the new store too?",
     "choices": [
      {
       "id": "a",
@@ -2045,13 +2228,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "A sample of reads also goes to the new store, and the results are compared and logged, while users still get the old store’s answer. Shadow reads add load rather than cutting latency, they are not a backup, and they do not replace the backfill."
+    "explanation": "A shadow read checks the actual records and ordering returned for a query. It adds work, so start with a sample and compare at equivalent versions."
    },
    {
     "id": "t505-a6",
     "concept": "reshard-moves",
     "type": "multiple_choice",
-    "prompt": "A table is sharded with hash(key) mod N. N goes from 8 to 16. About what share of keys must move?",
+    "prompt": "A hash-based router expands from eight to sixteen numbered destinations using the remainder rule. With uniform hashes, roughly which fraction of keys change owner?",
     "choices": [
      {
       "id": "a",
@@ -2073,13 +2256,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "A key keeps its shard only when hash mod 16 equals hash mod 8, which holds for half of all hashes. 1/8 and 1/16 are the small shares consistent hashing moves when one node joins a cluster of about that size; nearly all keys move when N grows by one, for example 8 to 9."
+    "explanation": "A remainder from zero to seven stays put. A remainder from eight to fifteen moves to a new numbered shard. Those two groups are equally likely."
    },
    {
     "id": "t505-a7",
     "concept": "rollback",
     "type": "multiple_choice",
-    "prompt": "After reads move to the new store, why keep writing to the old one for a while?",
+    "prompt": "The new database serves reads and has become the writer. Why send its changes back to the old database for a limited period?",
     "choices": [
      {
       "id": "a",
@@ -2101,24 +2284,24 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "While the old store stays current, rollback is just pointing reads back. Warm caches are a minor side effect, CDC needs one source, and the backfill must finish before reads move."
+    "explanation": "An old database missing recent edits can’t safely take over. Keep it current, check its progress and stop the new writer before reversing the switch."
    }
   ],
   "flashcards": [
    {
     "id": "t505-f1",
-    "front": "Why capture changes before backfilling?",
-    "back": "Otherwise rows changed during the backfill are copied stale and never fixed."
+    "front": "What can go missing when change capture starts after a long copy?",
+    "back": "Edits and deletions to rows copied early in the process. Record changes from a known source position before the backfill."
    },
    {
     "id": "t505-f2",
-    "front": "What stops a backfill overwriting newer data?",
-    "back": "Versioned or updated-at conditional writes: newer wins."
+    "front": "Why keep a version marker for a deleted order during migration?",
+    "back": "A stale copy arriving after the delete could recreate the order. A newer deletion marker lets the destination reject it."
    },
    {
     "id": "t505-f3",
-    "front": "hash mod N from 8 to 16 moves how much?",
-    "back": "About half the keys; logical shards avoid re-hashing keys."
+    "front": "If the number of machines changes, how do logical shards help?",
+    "back": "Stable logical shard IDs let you move and verify whole groups of keys. The routing table changes while each key keeps its logical group."
    }
   ],
   "sources": [
@@ -2141,14 +2324,14 @@
     "rollback"
    ],
    "mechanism": {
-    "title": "How a live migration proceeds",
+    "title": "Move the writer without losing a late edit",
     "steps": [
-     "Prepare the new store and schema. Add version or updated-at columns if the source lacks them, so later writes can be compared.",
-     "Start capturing changes: either the application writes to both stores (dual writes, old store first and authoritative) or CDC streams the old store’s log to the new one. Monitor the lag.",
+     "Prepare the destination schema. Use an ordered source version for each row and agree how updates and deletes will be represented. Keep a deletion marker long enough to reject an earlier snapshot that arrives after the delete. An ordinary wall clock can give ambiguous results if two changes share a timestamp.",
+     "Start change capture at a position consistent with the copy you’re about to read. A database log can provide that stream. If the app writes to both stores instead, keep one authoritative and plan to recover a failed second write. Two independent calls can leave different records behind.",
      "Backfill existing rows in small batches, ordered by primary key, with a checkpoint so the job can pause and resume. Throttle on the source database’s load, and use conditional writes so a stale copy never replaces a newer change.",
-     "Verify: compare row counts and checksums per key range, and send a sample of production reads to both stores (shadow reads), logging mismatches until the rate is zero or explained.",
+     "Verify counts, compare checksums for stable ranges and sample real query results. A newer source row can look like a mismatch if the destination is still catching up. Compare equivalent versions or recheck after the corresponding log position is applied. Avoid logging private customer details while investigating.",
      "Move reads gradually behind a flag, watching errors and latency at each step. The old store remains the writer and source of truth.",
-     "Flip the writer: the new store becomes authoritative, and changes flow back to the old store for a rollback period. Finally retire the old path and remove the dual-write code."
+     "Before handing off writes, stop or route around conflicting writers and verify that the destination has received the last source changes. Once the new database owns writes, send changes back to the previous one if rollback is required. Avoid loops where each copy republishes the other’s update."
     ]
    },
    "useWhen": [
@@ -2185,24 +2368,23 @@
     ]
    },
    "numbers": {
-    "title": "How long a 2 TB backfill takes",
+    "title": "What moves when eight machines become sixteen?",
     "assumptions": [
-     "2 TB of rows to copy",
-     "Throttle of 50 MB per second during the day",
-     "Change capture runs throughout"
+     "There are 256 logical shards spread evenly across eight machines.",
+     "The cluster stores 2 TB with equal bytes per logical shard.",
+     "The team adds eight empty machines and redistributes the logical shards evenly."
     ],
     "steps": [
-     "Daytime rate: 2,000,000 MB ÷ 50 MB/s = 40,000 seconds, about 11 hours.",
-     "At 150 MB/s overnight, the same copy needs 2,000,000 ÷ 150 ≈ 13,300 seconds, about 3.7 hours.",
-     "A run that starts in the evening at 50 MB/s for 2 hours copies 7,200 s × 50 MB/s = 360,000 MB (360 GB), leaving 1,640,000 MB for the night.",
-     "Overnight at 150 MB/s: 1,640,000 ÷ 150 ≈ 10,900 seconds, about 3 hours, so the backfill completes by early morning."
+     "Each old machine starts with 256 ÷ 8 = 32 logical shards.",
+     "After expansion, each of sixteen machines needs sixteen logical shards. Each old machine can give up sixteen.",
+     "Eight old machines move sixteen pieces each, so 128 of the 256 logical shards move. That’s about 1 TB before counting replicas."
     ],
-    "result": "A throttled 2 TB copy takes about 5 to 11 hours depending on when it runs; plan checkpoints and keep change capture running for the whole time."
+    "result": "The keys keep their logical IDs. Copy, verify and transfer ownership of each moved group, then publish the new mapping."
    },
    "india": {
-    "title": "Moving an orders table before the festive season",
+    "title": "The row count was right. The delivery day was wrong.",
     "label": "Illustrative example",
-    "body": "Imagine an Indian food-delivery company whose single orders table is nearing its write limit a few months before the festive season. The team adds CDC from the old database to a new sharded store, backfills two years of orders over several nights, and sends 1% of order-history reads to both stores for a week. Shadow reads reveal a timezone bug in delivery timestamps for a small share of rows, which is fixed before any user sees it. Reads then move in steps, and the old store stays in sync for two weeks as a rollback path. The details are illustrative."
+    "body": "A team copies two years of orders before a festival sale. Both stores report exactly the same number of rows. A customer’s order history still differs by a day because one reader interprets midnight in the wrong time zone. Run a sample of history queries against both stores while customers use the original. Include orders around local midnight and compare the displayed dates before switching readers."
    },
    "pitfalls": [
     {
@@ -2227,54 +2409,99 @@
   },
   "interactive": {
    "kind": "predict",
-   "title": "A bug found after cutover",
-   "prompt": "You switched all reads to the new database right after the backfill. A timezone bug in the copy now shows wrong order times on 5% of rows. What would most likely have caught it first?",
+   "title": "Same row count, wrong delivery time",
+   "prompt": "A time zone conversion error moved 5% of delivery times into the wrong day. Which check could have caught this before the new database started serving customers?",
    "choices": [
     {
      "id": "a",
-     "label": "Shadow reads comparing a sample of answers before cutover",
-     "feedback": "Right: compared answers would have shown the 5% mismatch while users still saw the old store."
+     "label": "Compare sampled order histories from both stores",
+     "feedback": "Include times near midnight in the sample. A visible mismatch can stop the switch even if every row is present."
     },
     {
      "id": "b",
-     "label": "Matching row counts between the two stores",
-     "feedback": "Counts match even when values inside the rows are wrong."
+     "label": "Count rows in both stores",
+     "feedback": "The date can change without any row disappearing. Matching counts don’t prove matching content."
     },
     {
      "id": "c",
-     "label": "A faster CDC pipeline with lower lag",
-     "feedback": "Lag affects freshness; the copy logic itself was wrong."
+     "label": "Increase the speed of change capture",
+     "feedback": "A faster copy can still apply the same incorrect time conversion to every affected record."
     }
    ],
    "correctId": "a",
-   "reveal": "Verification has to compare contents, not totals: checksums per key range and shadow reads on real queries, while the old store is still the one serving users and still receiving writes for rollback."
+   "reveal": "Compare the answers users receive, including boundary dates, deletions and records changed during the backfill. Keep the original path serving while you investigate mismatches."
   },
   "seeAlso": [
    {
     "topicId": 30,
-    "why": "Logical shards make resharding a move of whole units instead of re-hashing keys."
+    "why": "Choose a routing key that allows a group of related rows to move together."
    },
    {
     "topicId": 44,
-    "why": "CDC from the outbox or the database log is the usual change-capture path."
+    "why": "Compare log-based change capture with polling an outbox."
    },
    {
     "topicId": 272,
-    "why": "Schema changes inside one database use the same expand, backfill and contract steps; this lesson moves data between stores."
+    "why": "Practise a compatible schema change within one store."
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "Old data wins the race",
+   "prompt": "You’re moving an order history while the shop stays open. A live edit already copied version 9. The batch carrying version 8 arrives late. Keep the newer address.",
+   "caption": "Order 82 · destination",
+   "labels": [
+    "Live store",
+    "Copy arriving",
+    "New store"
+   ],
+   "before": [
+    "v9 · Pune",
+    "v8 · Delhi",
+    "v8 · Delhi"
+   ],
+   "actions": [
+    {
+     "label": "Let the last arrival replace the row",
+     "values": [
+      "v9 · Pune",
+      "v8 accepted",
+      "v8 · Delhi"
+     ],
+     "feedback": "The older batch finished last. Arrival time in the new store says nothing about which address the customer chose most recently."
+    },
+    {
+     "label": "Accept only a higher source version",
+     "values": [
+      "v9 · Pune",
+      "v8 ignored",
+      "v9 · Pune"
+     ],
+     "feedback": "The new store compares versions and writes in one operation. It can still load missing rows without letting a backfill reverse a live change.",
+     "solved": true
+    },
+    {
+     "label": "Check that both tables have one row",
+     "values": [
+      "1 row",
+      "1 row",
+      "v8 · Delhi"
+     ],
+     "feedback": "Both counts match. The values don’t. Compare the actual response for order 82 to catch this error."
+    }
+   ]
+  }
  },
  {
   "id": 506,
   "slug": "cell-based-architecture-and-blast-radius",
   "region": "r8-microservices",
   "order": 11,
-  "title": "Cell-Based Architecture and Blast Radius",
+  "title": "Cell-Based Architecture",
   "kind": "lesson",
   "objectives": [
-   "Split a system into independent cells that each serve a slice of customers",
-   "Estimate the blast radius of a bad deploy or a failing dependency",
-   "Use a thin router, per-cell rollouts and shuffle sharding to contain failures"
+   "Find a shared dependency that defeats isolation.",
+   "Estimate how many customers a single failed release can affect."
   ],
   "difficulty": 4,
   "durationMinutes": 14,
@@ -2287,8 +2514,8 @@
    {
     "id": "t506-c1",
     "kind": "text",
-    "title": "A cell is a whole copy of the stack",
-    "body": "A cell is a complete, independent deployment of the service (load balancer, app servers, database, cache, queues) that serves only a slice of customers. A thin routing layer maps each customer to one cell. A bad deploy, a poison request or an overloaded database then hurts only that cell’s customers, not everyone.",
+    "title": "A cell handles a whole visit",
+    "body": "A cell is a self-contained copy of the service for one group of customers. It can have its own servers, database, cache and queue. If one cell has a problem, the others can keep working without asking it for data.",
     "teaches": [
      "cell"
     ]
@@ -2296,42 +2523,43 @@
    {
     "id": "t506-c2",
     "kind": "text",
-    "title": "20 cells cap one bad deploy at 5% of customers",
-    "body": "Assume: customers are spread evenly over 20 cells; deploys go to one cell first and wait an hour before the next wave.",
+    "title": "Worked example · How far does a bad change travel?",
+    "body": "The blast radius is the set of customers a fault can affect. Divide the shops evenly across twenty independent cells. Test the change in one cell first.",
     "teaches": [
      "blast-radius",
      "cell-rollout"
     ],
     "steps": [
-     "Each cell serves 100% ÷ 20 = 5% of customers.",
-     "A bad configuration that breaks the first cell affects about 5% of customers, for as long as detection and rollback take.",
-     "The same change pushed everywhere at once would affect 100%.",
-     "Waves of 1, then 3, then 16 cells cap exposure at 5%, then 20%, before the full rollout."
+     "One cell serves 100% ÷ 20 = 5% of shops.",
+     "Stop after the first cell and 95% stay on the previous version.",
+     "Add three more cells and the new version now serves four out of twenty.",
+     "That’s 20% exposure before the final wave."
     ],
-    "note": "The cell size is the blast radius: choose it from how many customers you can afford to hurt during one incident."
+    "note": "The count measures shops. One large merchant could represent a much bigger share of requests or sales, so check the distribution too.",
+    "demo": "shop-cells"
    },
    {
     "id": "t506-c3",
     "kind": "diagram",
-    "title": "Request path in a cell architecture",
-    "body": "The router does a quick lookup and forwards; everything else happens inside one cell.",
+    "title": "Route one shop’s order",
+    "body": "The router is shared. Keep its job small so it doesn’t become the component that brings every cell down together.",
     "teaches": [
      "cell",
      "cell-router"
     ],
     "steps": [
-     "Request arrives with a customer or merchant id",
-     "Router looks up the id’s cell in a small, cached table",
-     "Request goes to that cell’s load balancer",
-     "The cell’s own services and database handle it",
-     "Response returns through the router"
+     "Identify the shop using the verified request context.",
+     "Look up its assigned cell.",
+     "Forward to that cell’s load balancer.",
+     "The cell reads its own records and handles the order.",
+     "Return the result without calling another shop’s cell."
     ]
    },
    {
     "id": "t506-c4",
     "kind": "text",
-    "title": "Keeping the router thin, and growing by adding cells",
-    "body": "The router is shared by every cell, so it must stay small: a cached customer-to-cell map and forwarding, with no business logic. Each cell has a maximum size that has been load-tested; growth means adding cells, not enlarging them, so the tested limits keep holding. Moving a customer between cells is a planned data migration.",
+    "title": "When one cell reaches capacity",
+    "body": "If a cell has been tested up to 10,000 requests per second, prepare another before you cross that limit. Put new shops there. Moving an existing shop also means transferring and verifying its data before switching the route.",
     "teaches": [
      "cell-router",
      "cell-size"
@@ -2340,8 +2568,8 @@
    {
     "id": "t506-c5",
     "kind": "text",
-    "title": "Cells that share a dependency share its blast radius",
-    "body": "Cells that all write to one global database or call one shared service are not isolated; that dependency fails them together. Keep data and critical dependencies inside each cell, and treat the few truly global pieces (the router, identity, billing aggregation) as separately hardened systems. Shuffle sharding reduces the overlap further: give each customer a random pair of workers, so that one bad customer shares both workers with few others. With 10 workers there are 10 × 9 ÷ 2 = 45 possible pairs, so only about 1 in 45 other customers loses both of its workers; the rest keep at least one.",
+    "title": "Trap: every customer shares the same fallback",
+    "body": "A shared backup worker can become another common point of failure. Shuffle sharding gives each customer a small, stable subset of workers. With ten workers there are 45 distinct pairs. If a pair fails, most other customers can still reach at least one of theirs.",
     "teaches": [
      "cell",
      "shuffle-sharding"
@@ -2353,7 +2581,7 @@
     "id": "t506-a1",
     "concept": "cell",
     "type": "multiple_choice",
-    "prompt": "In a cell-based architecture, what is a cell?",
+    "prompt": "A shop is routed to cell 7. What must that cell contain to handle its visits independently?",
     "choices": [
      {
       "id": "a",
@@ -2375,22 +2603,22 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "A cell has its own app tier, data and queues and serves some customers end to end. A zone of a shared database, a single container or a cache partition each isolate only one layer."
+    "explanation": "A cell needs the parts required to serve that customer group end to end. A cache partition alone still leaves the rest of the request path shared."
    },
    {
     "id": "t506-a2",
     "concept": "blast-radius",
     "type": "estimation",
-    "prompt": "Customers are spread evenly over 25 cells. A bad config reaches one cell. What percentage of customers is affected?",
+    "prompt": "An isolated configuration error breaks one of 25 equally sized cells. What percentage of customers does it affect?",
     "unit": "percent",
     "target": 4,
     "assumptions": [
      "25 cells of equal size",
      "The change reached exactly one cell"
     ],
-    "formula": "100% ÷ 25",
-    "workedAnswer": "100% ÷ 25 = 4% of customers.",
-    "explanation": "Design implication: the cell count sets the worst case for a contained failure, so a team that can tolerate only 2% exposure needs about 50 cells or smaller first waves.",
+    "formula": "Share affected = 100 ÷ cell count",
+    "workedAnswer": "One group out of 25 serves 4% of customers.",
+    "explanation": "Design implication. Halving the tolerated exposure requires halving the share in the first wave or containing the failure inside a smaller part of the cell.",
     "tolerance": 0.1,
     "trapAnswers": [
      25,
@@ -2401,7 +2629,7 @@
     "id": "t506-a3",
     "concept": "cell-router",
     "type": "multiple_choice",
-    "prompt": "Which component in a cell architecture must stay as thin as possible?",
+    "prompt": "Which component should contain as little business logic as possible because every cell relies on it?",
     "choices": [
      {
       "id": "a",
@@ -2423,13 +2651,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "The router sits in front of every cell, so a bug or overload there has an unlimited blast radius. Components inside a cell can be as rich as needed, because a failure there stays in the cell."
+    "explanation": "The shared router has to map a customer to the correct destination. Putting pricing or checkout rules there would put changes to one feature on every customer’s path."
    },
    {
     "id": "t506-a4",
     "concept": "cell-rollout",
     "type": "multiple_choice",
-    "prompt": "How should a deploy roll out across 20 cells?",
+    "prompt": "Which release plan lets you catch a faulty build on a small production audience before widening it?",
     "choices": [
      {
       "id": "a",
@@ -2451,13 +2679,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Waves limit exposure to one cell’s customers while the change proves itself. Deploying everywhere at once, even at a quiet hour or after staging, gives up the containment; starting with the largest cell maximises the first blast radius."
+    "explanation": "Compare the first cell with unaffected peers and stop on a clear regression. A later wave exposes more shops even when you deploy one cell at a time."
    },
    {
     "id": "t506-a5",
     "concept": "cell-size",
     "type": "multiple_choice",
-    "prompt": "Traffic doubles over a year. How does a cell architecture usually grow?",
+    "prompt": "Each cell is close to its tested limit. How can you take on more shops while preserving that limit?",
     "choices": [
      {
       "id": "a",
@@ -2479,13 +2707,13 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Adding cells keeps each one inside limits that were load-tested. Doubling each cell’s size moves it into untested territory, merging removes isolation, and the router forwards traffic rather than serving it."
+    "explanation": "Add cells of the size you’ve tested. Place new shops there and plan a migration for any existing customer that needs to move."
    },
    {
     "id": "t506-a6",
     "concept": "shuffle-sharding",
     "type": "multiple_choice",
-    "prompt": "There are 8 workers, and each customer is assigned 2 at random. A poison customer crashes both of its workers. What share of other customers lose both of theirs?",
+    "prompt": "Each customer gets a uniformly chosen pair of distinct workers from eight. One pair fails. What fraction of other customers would you expect to lose both workers?",
     "choices": [
      {
       "id": "a",
@@ -2507,13 +2735,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "There are 8 × 7 ÷ 2 = 28 possible pairs, and only customers with the same pair lose both workers. 1 in 4 is the share holding one specific worker; about 1 in 2 (13 of 28 pairs) is the share that loses at least one worker but keeps the other; 1 in 8 does not follow from the pairing."
+    "explanation": "Eight choices for the first worker and seven for the second give 56 ordered selections. Each pair occurs twice, leaving 28 pairs. Only one pair loses both."
    },
    {
     "id": "t506-a7",
     "concept": "cell-router",
     "type": "drag_order",
-    "prompt": "Order a request through a cell-based system.",
+    "prompt": "Follow one customer request from arrival to the cell that owns its data.",
     "items": [
      {
       "id": "s2",
@@ -2538,24 +2766,24 @@
      "s3",
      "s4"
     ],
-    "explanation": "The only shared step is the router lookup; the work happens inside one cell."
+    "explanation": "The shared router locates the assigned cell. Its local stack can then handle the request without relying on unrelated cells."
    }
   ],
   "flashcards": [
    {
     "id": "t506-f1",
-    "front": "What is a cell?",
-    "back": "An independent full stack serving a slice of customers, behind a thin router."
+    "front": "A service has separate app servers but one database for everyone. Which failure can still affect every group?",
+    "back": "A failure in the shared database. Trace the dependencies for the whole request to see what’s really isolated."
    },
    {
     "id": "t506-f2",
-    "front": "What sets the blast radius?",
-    "back": "The share of customers in the cells a failure or deploy reaches."
+    "front": "Does a fault in one of twenty cells always affect 5% of the traffic?",
+    "back": "No. That assumes equal traffic and a contained fault. Check both the distribution of requests and what’s shared."
    },
    {
     "id": "t506-f3",
-    "front": "How do cells grow?",
-    "back": "By adding cells of a tested size, not by enlarging existing ones."
+    "front": "Why might a customer survive if one of its two assigned workers fails?",
+    "back": "It can use the other worker, assuming that worker has enough capacity. Shuffle sharding limits how many other customers share the whole failed pair."
    }
   ],
   "sources": [
@@ -2578,12 +2806,12 @@
     "shuffle-sharding"
    ],
    "mechanism": {
-    "title": "How cells contain failures",
+    "title": "Trace the boundary of one cell",
     "steps": [
      "Choose a partition key that most requests carry and that rarely needs cross-partition work: a merchant id, a tenant id or a customer id.",
      "Build the cell: a full, independent copy of the service with its own database, cache and queues, sized to a maximum that has been load-tested.",
-     "Put a thin router in front: it maps the key to a cell through a small, cached table and forwards the request. It holds no business logic and is deployed and scaled more cautiously than anything else.",
-     "Deploy cell by cell: one cell first, then waves of more cells, with automated checks and rollback between waves.",
+     "Keep the router’s job to placement and forwarding. Cache the mapping carefully. When a customer moves, old routing information can send writes to the wrong store. Protect the handover with versioned assignments and make the previous owner stop accepting new work.",
+     "Publish a change to one cell and compare it with healthy neighbours. Set an observation window and a stopping condition before starting. Increase the number of cells only if the evidence supports it. Keep shared routing changes on their own carefully tested release path.",
      "Grow by adding cells. New customers are placed in new cells; existing customers move only through a planned migration of their data.",
      "Handle the global pieces separately: cross-cell reports read from a warehouse fed by every cell, and the few shared services (identity, the router) get extra redundancy because their failure is not contained."
     ]
@@ -2616,8 +2844,8 @@
      ],
      [
       "Cells, deployed in waves",
-      "One cell’s customers",
-      "Many stacks, a router, migrations"
+      "Customers in affected cells",
+      "Many stacks, a router and migrations"
      ],
      [
       "Cells plus shuffle sharding",
@@ -2642,9 +2870,9 @@
     "result": "Pick the number of cells from the larger of the blast-radius target and the capacity need; here containment, not traffic, decides on 20."
    },
    "india": {
-    "title": "Merchant cells for a payments platform",
+    "title": "The pharmacy next to a flash sale",
     "label": "Illustrative example",
-    "body": "Picture an Indian payments company serving hundreds of thousands of merchants. A sale event at one large marketplace merchant, or a merchant integration sending malformed requests, should not slow payments for a neighbourhood pharmacy. Placing merchants into cells by merchant id, with the very largest merchants in cells of their own, keeps such incidents local, and deploys reach one cell before the rest. Settlement reports that span merchants are built from a warehouse fed by every cell. This design is illustrative and does not describe any specific company’s system."
+    "body": "A pharmacy and a large marketplace share a payments service. A sale fills the marketplace’s job queue. Can the pharmacy still take a payment? Assign each to a different cell with its own workers, queue and store. Run the sale again and watch the pharmacy’s response times. If they still climb, look for something both cells call on each request."
    },
    "pitfalls": [
     {
@@ -2669,42 +2897,88 @@
   },
   "interactive": {
    "kind": "predict",
-   "title": "A bad config in one cell",
-   "prompt": "A bad configuration push reaches one of 20 equally sized cells before the automated check stops the rollout. What do customers see?",
+   "title": "How many shops notice?",
+   "prompt": "A release breaks one cell and the rollout stops. The router and all other dependencies stay healthy. Each of twenty cells serves the same number of shops. What’s the impact?",
    "choices": [
     {
      "id": "a",
-     "label": "About 5% are affected; the other 19 cells keep serving",
-     "feedback": "Right: each cell holds about 1/20 of customers, and the push stopped at one."
+     "label": "About 5% of shops lose service",
+     "feedback": "One cell out of twenty is affected. The remaining nineteen have their own working copies."
     },
     {
      "id": "b",
-     "label": "Everyone is affected, because all cells sit behind one router",
-     "feedback": "The router only forwards; the bad config lives in one cell’s stack."
+     "label": "Every shop fails because it uses the same router",
+     "feedback": "The router still works in this incident. The broken change ran in just one cell."
     },
     {
      "id": "c",
-     "label": "Nobody, because the router retries the requests in a healthy cell",
-     "feedback": "Other cells do not hold this cell’s customers’ data, so they cannot serve them."
+     "label": "No shop fails because any other cell can take over",
+     "feedback": "The other cells don’t necessarily have this group’s records. Independence limits the spread of the fault. Recovery for affected shops is separate."
     }
    ],
    "correctId": "a",
-   "reveal": "Cells turn a global outage into a partial one whose size you choose in advance. The price is running many stacks, a carefully guarded router and planned migrations when customers move between cells."
+   "reveal": "Count the customers in the affected cells. Then list the components those cells still share. A failure in the router or a common dependency can have a much wider reach."
   },
   "seeAlso": [
    {
     "topicId": 55,
-    "why": "Availability maths explains why limiting the affected share matters as much as uptime."
+    "why": "Compare customer impact with a service’s overall uptime."
    },
    {
     "topicId": 69,
-    "why": "Canaries and waves are how changes reach cells one at a time."
+    "why": "Decide when evidence from the first rollout is strong enough to expand."
    },
    {
     "topicId": 508,
-    "why": "Large tenants often get dedicated cells to isolate noisy neighbours."
+    "why": "Isolate a large shop’s export traffic from everyone else."
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "A small release took everyone down",
+   "prompt": "Twenty equal groups of shops run separate app servers. Your first rollout changed one shared database. Limit the next faulty change to 5% of shops.",
+   "caption": "Simulated database fault",
+   "labels": [
+    "Groups affected",
+    "Shops affected",
+    "Other groups"
+   ],
+   "before": [
+    "20 of 20",
+    "100%",
+    "Offline"
+   ],
+   "actions": [
+    {
+     "label": "Deploy to one app group first",
+     "values": [
+      "20 of 20",
+      "100%",
+      "Offline"
+     ],
+     "feedback": "The app release is smaller, but the changed database is still shared. Every group depends on the same failed component."
+    },
+    {
+     "label": "Give each group its own store and update one",
+     "values": [
+      "1 of 20",
+      "5%",
+      "Serving"
+     ],
+     "feedback": "The faulty change reaches one group’s database. Pause the rollout before the next group. This boundary only works for faults that stay inside it.",
+     "solved": true
+    },
+    {
+     "label": "Double the number of app groups",
+     "values": [
+      "40 of 40",
+      "100%",
+      "Offline"
+     ],
+     "feedback": "Each group is smaller. All forty still rely on the same database, so the same change reaches every shop."
+    }
+   ]
+  }
  },
  {
   "id": 507,
@@ -2714,9 +2988,8 @@
   "title": "Queueing, Utilisation and Little’s Law",
   "kind": "lesson",
   "objectives": [
-   "Use Little’s Law (in flight = arrival rate × time in system) to size pools and concurrency",
-   "Explain why waiting time climbs steeply as utilisation approaches 100%",
-   "Choose bounded queues and target utilisation instead of running hot"
+   "Estimate how many workers a request stream needs.",
+   "Explain why a slower dependency can fill a queue even when traffic stays flat."
   ],
   "difficulty": 2,
   "durationMinutes": 12,
@@ -2727,8 +3000,8 @@
    {
     "id": "t507-c1",
     "kind": "text",
-    "title": "Little’s Law: in flight equals rate times time",
-    "body": "For any stable system, the average number of requests inside it equals the arrival rate multiplied by the average time each spends there: L = λ × W. A service receiving 2,000 requests per second that each take 50 ms has 2,000 × 0.05 = 100 requests in flight on average. The law needs no assumptions about the traffic’s shape, which makes it the quickest sizing tool you have.",
+    "title": "Count the requests still here",
+    "body": "Imagine freezing the server clock. How many requests would you see? Little’s Law gives the average for a stable system. Multiply arrivals per second by the average time spent inside, in seconds. At 2,000 requests/s and 0.05 s each, expect 100 in flight.",
     "teaches": [
      "littles-law"
     ]
@@ -2736,25 +3009,25 @@
    {
     "id": "t507-c2",
     "kind": "text",
-    "title": "A dependency 3× slower needs 300 threads, not 100",
-    "body": "Assume: 2,000 requests per second; each holds a worker thread for 50 ms normally; the pool has 200 threads.",
+    "title": "When a slow call fills the pool",
+    "body": "Each request borrows a worker until a price service responds. You have 200 workers. Keep the arrival rate fixed and change just the response time.",
     "teaches": [
      "littles-law",
      "pool-sizing"
     ],
     "steps": [
-     "Normal: 2,000 × 0.05 = 100 threads busy on average, half the pool.",
-     "A dependency slows so each request holds its thread for 150 ms: 2,000 × 0.15 = 300 threads needed.",
-     "The pool has only 200, so requests queue for a thread, which adds waiting time, which keeps threads held longer.",
-     "Traffic did not change at all; latency alone tripled the concurrency needed."
+     "At 50 ms, the work needs 2,000 × 0.05 = 100 workers on average.",
+     "At 150 ms, it would need 2,000 × 0.15 = 300 workers to keep up.",
+     "Only 200 can run. At 150 ms each, they finish about 1,333 requests per second.",
+     "Roughly 667 more requests join the queue each second than leave it."
     ],
-    "note": "Size pools from rate × holding time with headroom, and put timeouts on slow dependencies so holding time stays bounded."
+    "note": "Waiting for a free worker adds to the customer’s delay. It doesn’t itself occupy a worker. Measure time in the queue separately from time holding the worker."
    },
    {
     "id": "t507-c3",
     "kind": "text",
-    "title": "Why 90% busy feels broken",
-    "body": "Utilisation is arrival rate divided by capacity. With random arrivals, a simple single-server model gives an average queueing delay of about utilisation ÷ (1 − utilisation) service times: 1× at 50%, 4× at 80%, 9× at 90% and 19× at 95%. The curve is gentle until about 70% and then bends sharply, which is why capacity plans target roughly 60–70% at peak rather than 95%.",
+    "title": "Why a busy server keeps you waiting",
+    "body": "When arrivals are random, a nearly full server has little time to clear bursts. In a model called M/M/1, divide the busy fraction by the spare fraction to estimate the average wait in service times. At 90% busy, that’s 0.9 ÷ 0.1 = 9.",
     "teaches": [
      "utilisation"
     ]
@@ -2762,25 +3035,25 @@
    {
     "id": "t507-c4",
     "kind": "diagram",
-    "title": "Sizing a pool with Little’s Law",
-    "body": "Measure, multiply, add headroom, and bound the queue in front.",
+    "title": "Give the next burst somewhere to go",
+    "body": "Estimate demand for the busiest period. Then decide how much room to leave, based on the waiting time your customers can tolerate.",
     "teaches": [
      "pool-sizing",
      "bounded-queue"
     ],
     "steps": [
-     "Measure the peak arrival rate",
-     "Measure how long each request holds the resource",
-     "Multiply them for the average number in use",
-     "Add headroom so utilisation stays near 70%",
-     "Bound the queue in front of the pool"
+     "Measure requests per second at peak.",
+     "Measure how long each request holds a worker.",
+     "Multiply rate by holding time in seconds.",
+     "Divide by your target utilisation and round up.",
+     "Load-test the pool and cap how much work can wait."
     ]
    },
    {
     "id": "t507-c5",
     "kind": "text",
-    "title": "An unbounded queue serves requests nobody waits for",
-    "body": "An unbounded queue does not create capacity; when arrivals exceed service rate it grows until waits pass every client’s timeout, and the server spends its time on requests nobody is waiting for. Bound the queue, reject or shed the excess quickly, and let clients back off.",
+    "title": "The customer has already left",
+    "body": "A shopper gives up after two seconds. Their request sits in line for five. Doing the work now may just delay the next shopper. Limit the queue, drop expired work when safe and ask new callers to back off.",
     "teaches": [
      "bounded-queue"
     ]
@@ -2791,7 +3064,7 @@
     "id": "t507-a1",
     "concept": "littles-law",
     "type": "estimation",
-    "prompt": "A service handles 2,000 requests per second, and each spends 50 ms in the service. On average, how many requests are in flight?",
+    "prompt": "A stable service finishes 2,000 requests each second. Each stays in the service for 50 ms on average. How many are inside at once, on average?",
     "unit": "requests",
     "target": 100,
     "assumptions": [
@@ -2800,7 +3073,7 @@
     ],
     "formula": "2,000 × 0.05",
     "workedAnswer": "2,000 × 0.05 = 100 requests in flight.",
-    "explanation": "Sanity check: if the 50 ms is mistakenly used as 50 seconds the answer becomes 100,000, and dividing instead of multiplying gives 40,000; units in seconds keep both mistakes out.",
+    "explanation": "Sanity check. Fifty milliseconds is one twentieth of a second. At this rate a twentieth of a second brings in 100 requests.",
     "tolerance": 0.1,
     "trapAnswers": [
      100000,
@@ -2812,7 +3085,7 @@
     "id": "t507-a2",
     "concept": "littles-law",
     "type": "multiple_choice",
-    "prompt": "At a steady 2,000 requests per second, a dependency’s latency rises from 50 ms to 200 ms. What happens to requests in flight?",
+    "prompt": "A service keeps finishing 2,000 requests/s. Its average response time grows from 50 to 200 ms. What happens to the average number of requests in flight?",
     "choices": [
      {
       "id": "a",
@@ -2834,13 +3107,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "In flight = 2,000 × 0.2 = 400, four times the 100 before. The rate is unchanged, but time in the system grew fourfold; doubling would need 100 ms."
+    "explanation": "The time quadruples while the rate stays fixed. Multiplying 2,000 by 0.2 seconds gives 400, up from 100."
    },
    {
     "id": "t507-a3",
     "concept": "utilisation",
     "type": "multiple_choice",
-    "prompt": "With random arrivals and a single server, roughly how long is the average queueing delay at 90% utilisation?",
+    "prompt": "In a single-server queue with Poisson arrivals and exponential service times, how long is the average wait in line at 90% utilisation?",
     "choices": [
      {
       "id": "a",
@@ -2862,13 +3135,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "Delay ≈ utilisation ÷ (1 − utilisation) = 0.9 ÷ 0.1 = 9 service times. 0.9 confuses delay with utilisation, 2 is the rough figure at about 67%, and 90 is the figure near 99%."
+    "explanation": "Divide the busy fraction by the spare fraction. Here 0.9 ÷ 0.1 = 9 average service times of waiting, before service itself."
    },
    {
     "id": "t507-a4",
     "concept": "utilisation",
     "type": "multiple_choice",
-    "prompt": "Why do capacity plans target about 60–70% utilisation at peak rather than 95%?",
+    "prompt": "Why might a team leave 30% spare capacity at peak instead of running at 95% utilisation?",
     "choices": [
      {
       "id": "a",
@@ -2876,27 +3149,27 @@
      },
      {
       "id": "b",
-      "label": "Servers wear out faster above 70% CPU"
+      "label": "A 70% target shortens each request’s service time"
      },
      {
       "id": "c",
-      "label": "Cloud providers charge extra above 70% CPU"
+      "label": "Unused CPU credits speed up downstream requests"
      },
      {
       "id": "d",
-      "label": "Metrics agents stop reporting on busy hosts"
+      "label": "A larger spare fraction evens out incoming traffic"
      }
     ],
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Queueing delay grows as utilisation ÷ (1 − utilisation), so small bursts at 95% create long queues. Hardware wear, billing and monitoring do not change at 70%."
+    "explanation": "Spare capacity helps a server clear a sudden rush before the next one arrives. The right amount depends on measured delays and how uneven the work is."
    },
    {
     "id": "t507-a5",
     "concept": "pool-sizing",
     "type": "multiple_choice",
-    "prompt": "Peak load keeps 120 workers busy on average. How large a pool keeps the peak near 70% busy?",
+    "prompt": "If peak traffic keeps 120 workers busy on average, which pool size comes closest to 70% utilisation?",
     "choices": [
      {
       "id": "a",
@@ -2918,13 +3191,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "120 ÷ 0.7 ≈ 171, so about 170 workers. 84 multiplies by 0.7 instead of dividing, 120 runs at 100% busy with long queues at every burst, and 400 sits at 30% busy and wastes capacity."
+    "explanation": "120 ÷ 0.7 ≈ 171. A pool of 170 runs about 71% busy. To meet a hard ceiling of 70%, round up to 172."
    },
    {
     "id": "t507-a6",
     "concept": "bounded-queue",
     "type": "multiple_choice",
-    "prompt": "Arrivals exceed capacity for ten minutes at a festival-sale peak. What should the queue in front of the service be?",
+    "prompt": "A sale sends more requests than the service can finish for ten minutes. Callers give up after two seconds. What queue policy helps keep accepted requests useful?",
     "choices": [
      {
       "id": "a",
@@ -2946,13 +3219,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "A bounded queue keeps waits below client timeouts and turns overload into fast rejections. An unbounded queue serves stale requests, largest-first ordering makes waits worse, and immediate client retries add load."
+    "explanation": "A short queue limits how much old work accumulates. Set the limit from the measured completion rate and the time callers can wait, then reject excess work early."
    },
    {
     "id": "t507-a7",
     "concept": "littles-law",
     "type": "drag_order",
-    "prompt": "Traffic is steady when a downstream dependency slows. Put the chain of effects in order.",
+    "prompt": "A dependency slows down and callers retry on timeout. Trace how the queue grows at a steady incoming rate.",
     "items": [
      {
       "id": "s3",
@@ -2982,24 +3255,24 @@
      "s4",
      "s5"
     ],
-    "explanation": "Latency alone drives the overload: Little’s Law turns longer holding time into more concurrency, and retries turn queueing into extra load. Timeouts and bounded queues break the chain early."
+    "explanation": "Longer service holds more workers. Once the pool fills, requests wait, time out and can return as extra attempts. Limits on waiting and retrying can interrupt that cycle."
    }
   ],
   "flashcards": [
    {
     "id": "t507-f1",
-    "front": "How does Little’s Law relate traffic, time and work in progress?",
-    "back": "In a stable system, multiply the average arrival rate by the average time each request spends in the system to get the average number of requests in flight (L = λW)."
+    "front": "How many workers do 800 requests/s need at 25 ms apiece?",
+    "back": "An average of 20 busy workers. Multiply 800 by 0.025 seconds, then allow extra room for bursts."
    },
    {
     "id": "t507-f2",
-    "front": "In the simple single-server model, how does the average wait change from 50% to 90% utilisation?",
-    "back": "At 50% utilisation the wait is one average service time. At 90% it rises to 0.9 ÷ 0.1 = 9 service times."
+    "front": "In a simple M/M/1 queue, what happens to the wait as utilisation rises from 50% to 90%?",
+    "back": "Average time in line rises from one service time to nine. That excludes the service itself."
    },
    {
     "id": "t507-f3",
-    "front": "Why put a limit on the number of waiting requests?",
-    "back": "Unbounded queues grow past client timeouts, so the server does work nobody waits for."
+    "front": "Why reject a request when there’s memory to queue it?",
+    "back": "The caller may have left before it reaches a worker. Keeping it can delay newer requests that could still finish on time."
    }
   ],
   "sources": [
@@ -3020,12 +3293,12 @@
     "bounded-queue"
    ],
    "mechanism": {
-    "title": "How queues form and how to size for them",
+    "title": "Separate the waiting room from the workers",
     "steps": [
-     "Requests arrive at some rate and each needs a resource (a thread, a connection, a CPU core) for some time. Little’s Law says the average number holding or waiting for that resource equals rate × time.",
-     "Utilisation is the fraction of capacity in use: arrival rate ÷ (number of servers × service rate per server). Below 100% the system is stable on average, but arrivals are bursty, so queues still form during bursts.",
-     "The busier the server, the less spare time it has to drain a burst before the next one, so waiting time grows non-linearly. In the single-server random-arrival model the average wait is utilisation ÷ (1 − utilisation) service times.",
-     "Pools are therefore sized from Little’s Law with headroom, aiming for around 60–70% busy at peak, and per-call timeouts keep holding times from stretching when dependencies slow down.",
+     "First draw a boundary. To count busy workers, time only the period each request holds one. To count everyone inside the service, include the wait for a worker. Little’s Law relates the average number inside that boundary to the average rate through it multiplied by the average time there.",
+     "Use a stable interval with matching arrivals and completions. If the queue keeps growing, the system has no steady average. Calculate the workers the incoming load would require instead, and compare that demand with the number you actually have.",
+     "One useful example is the M/M/1 queue. That means Poisson arrivals, independent exponential service times and one server. If utilisation is u, the average wait in line is u ÷ (1 − u) average service times. This is a separate model from Little’s Law.",
+     "With several workers drawing from one queue, the numbers change. Start with a target such as 70% busy, run a realistic burst and measure how long the slowest customers wait. Revise the target if you miss the response budget.",
      "In front of each pool sits a bounded queue. When it is full, new work is rejected immediately with a retry-after hint, which keeps latency for admitted work predictable.",
      "Monitoring tracks utilisation, queue length and wait time per pool; a growing queue at constant traffic usually means the time per request rose, not the traffic."
     ]
@@ -3041,57 +3314,57 @@
    ],
    "tradeoffs": {
     "columns": [
-     "Utilisation",
-     "Average wait (service times)",
-     "What it feels like"
+     "Utilisation in M/M/1",
+     "Average wait in line",
+     "At 10 ms per job"
     ],
     "rows": [
      [
       "50%",
-      "About 1",
-      "Responsive"
+      "1 service time",
+      "10 ms"
      ],
      [
       "70%",
-      "About 2.3",
-      "Fine, with headroom"
+      "About 2.3 service times",
+      "About 23 ms"
      ],
      [
       "80%",
-      "About 4",
-      "Noticeable at bursts"
+      "4 service times",
+      "40 ms"
      ],
      [
       "90%",
-      "About 9",
-      "Queues build quickly"
+      "9 service times",
+      "90 ms"
      ],
      [
       "95%",
-      "About 19",
-      "Timeouts begin"
+      "19 service times",
+      "190 ms"
      ]
     ]
    },
    "numbers": {
-    "title": "Sizing a checkout worker pool",
+    "title": "Reserve enough workers for checkout",
     "assumptions": [
      "Peak 3,000 checkout requests per second",
      "Each holds a worker for 40 ms",
      "Target about 70% busy at peak"
     ],
     "steps": [
-     "Average busy workers = 3,000 × 0.04 = 120.",
-     "For 70% utilisation, pool size ≈ 120 ÷ 0.7 ≈ 171, so about 175 workers.",
-     "If a payment dependency slows to 120 ms, busy workers become 3,000 × 0.12 = 360, about double the pool. Even a 100 ms timeout leaves 3,000 × 0.1 = 300 busy, so a timeout alone is not enough: a circuit breaker or fallback that fails fast must bring holding time back near 40 ms.",
-     "Queue bound: 0.5 seconds of work at 3,000 per second is about 1,500 waiting requests; beyond that, reject quickly."
+     "At 40 ms each, the requests need 3,000 × 0.04 = 120 workers on average.",
+     "120 ÷ 0.7 ≈ 171.4. Round up to 172 or deploy a convenient batch of 175.",
+     "At 120 ms, serving the same arrivals would require 360 workers. Only 175 can actually be busy.",
+     "If callers can wait half a second and the service is completing 3,000 requests/s, a queue of 1,500 represents about half a second of work. Lower the limit when the completion rate falls."
     ],
-    "result": "About 175 workers handle the peak at roughly 70% busy; bounding holding time (timeouts plus a fail-fast circuit breaker) matters as much as the pool size, because holding time drives concurrency."
+    "result": "A timeout of 100 ms still leaves demand at 300 workers. Consider failing fast when the dependency is unhealthy. Only use a fallback that meets the product’s rules."
    },
    "india": {
-    "title": "A Tatkal-style booking rush",
+    "title": "The booking rush starts at ten",
     "label": "Illustrative example",
-    "body": "Railway Tatkal booking in India opens at a fixed time each morning, so demand arrives as a wall rather than a curve. For any booking system facing such a rush, Little’s Law explains why a slow payment step is so damaging: if each booking holds a worker twice as long, twice as many workers are needed at the same arrival rate. Systems built for this shape typically put a bounded waiting room in front, admit users at the rate the booking pool can sustain, and show honest wait estimates. The numbers in this lesson are illustrative, not figures from IRCTC."
+    "body": "At 10:00, six hundred travellers a second try to book in a test system. A booking occupies a worker for half a second on average. That takes about three hundred busy workers at a steady rate. Now double the time a worker waits for payment. How soon does the waiting room grow with the same fleet? Measure completed bookings and waiting time together before promising a place in the queue."
    },
    "pitfalls": [
     {
@@ -3103,21 +3376,21 @@
      "say": "Bound holding time with timeouts first; a bigger pool just moves the queue to the dependency."
     },
     {
-     "trap": "Running at 90% or more to save money.",
-     "say": "Plan for about 60–70% at peak; the saving disappears in timeouts and retries."
+     "trap": "Treating 70% as a universal rule.",
+     "say": "Measure waits during a burst at several pool sizes. Pick the least expensive configuration that still meets your target."
     }
    ],
    "takeaways": [
-    "Little’s Law: in flight = arrival rate × time in system.",
-    "Waiting time rises steeply as utilisation nears 100%; target about 60–70% at peak.",
-    "Slower dependencies raise concurrency as surely as more traffic does.",
-    "Bound every queue and reject quickly when it is full."
+    "Use rate × time to estimate average concurrency in a stable system.",
+    "Measure how long requests wait and how long they hold workers separately.",
+    "A dependency slowdown can exhaust workers at a steady arrival rate.",
+    "Cap queues according to how long callers can wait."
    ]
   },
   "interactive": {
    "kind": "slider",
-   "title": "When does the pool run out?",
-   "prompt": "A service gets 2,000 requests per second and has 200 worker threads. Slide how long each request holds a thread and find where the pool runs out.",
+   "title": "Fill the pool without adding traffic",
+   "prompt": "Keep 2,000 requests a second and 200 workers. How long can each request hold a worker before all the capacity is spoken for?",
    "model": "thread-pool",
    "params": {
     "rps": 2000,
@@ -3131,7 +3404,7 @@
     "initial": 50,
     "unit": "ms"
    },
-   "takeaway": "Busy threads = 2,000 × the holding time in seconds. The 200-thread pool fills at 100 ms, with no change in traffic at all, and queues already bite from about 70 ms (140 threads, 70% busy). Slow dependencies, not just traffic spikes, exhaust pools, so bound holding time with timeouts."
+   "takeaway": "At 100 ms, the offered load needs all 200 workers. Beyond that the pool cannot keep up. Real traffic arrives unevenly, so measure waits even before reaching that point."
   },
   "seeAlso": [
    {
@@ -3154,19 +3427,64 @@
     "topicId": 356,
     "why": "Load shedding and backpressure are what a bounded queue does when it is full."
    }
-  ]
+  ],
+  "problem": {
+   "view": "bars",
+   "title": "Same traffic, longer queue",
+   "prompt": "You still get 2,000 requests a second. A slow dependency now holds each worker for 150 ms. Keep accepting that rate with 200 workers. An older price estimate is fine.",
+   "caption": "Workers needed at this rate",
+   "labels": [
+    "Available",
+    "Before slowdown",
+    "Needed now"
+   ],
+   "before": [
+    "200",
+    "100",
+    "300"
+   ],
+   "actions": [
+    {
+     "label": "Double the waiting room",
+     "values": [
+      "200",
+      "100",
+      "300"
+     ],
+     "feedback": "More requests can wait, but those 200 workers still can’t do the work of 300. The line keeps growing."
+    },
+    {
+     "label": "Use a cached estimate after 75 ms",
+     "values": [
+      "200",
+      "100",
+      "150"
+     ],
+     "feedback": "When the slow call releases its worker at 75 ms, demand falls to 150 workers. The price can be a little older, which is allowed here.",
+     "solved": true
+    },
+    {
+     "label": "Retry once after 150 ms",
+     "values": [
+      "200",
+      "100",
+      "600"
+     ],
+     "feedback": "If both attempts take 150 ms, each request holds a worker for 300 ms. The same traffic now demands 600 workers."
+    }
+   ]
+  }
  },
  {
   "id": 508,
   "slug": "multi-tenancy-and-noisy-neighbours",
   "region": "r8-microservices",
   "order": 12,
-  "title": "Multi-Tenancy and Noisy Neighbours",
+  "title": "Shared Services and Noisy Neighbours",
   "kind": "lesson",
   "objectives": [
-   "Compare pooled, schema-per-tenant and database-per-tenant designs",
-   "Enforce tenant isolation in queries, for example with row-level security",
-   "Stop one tenant from starving others with per-tenant limits and dedicated capacity for the largest"
+   "Protect one customer’s data and capacity from other customers.",
+   "Decide when a busy customer needs separate resources."
   ],
   "difficulty": 3,
   "durationMinutes": 14,
@@ -3178,8 +3496,8 @@
    {
     "id": "t508-c1",
     "kind": "text",
-    "title": "Three ways to share",
-    "body": "A multi-tenant service serves many customer organisations (tenants) from one product. Pooled: all tenants share tables, and every row carries a tenant_id; cheapest, weakest isolation. Schema or database per tenant: each tenant’s data is separate; stronger isolation and easier per-tenant restore, but thousands of schemas or databases are harder to migrate and monitor. Many products mix them: pooled for small tenants, dedicated for the largest.",
+    "title": "One product, many shops",
+    "body": "A tenant is a customer organisation using a shared service. In a pooled design, rows for many shops share tables. Each shop might instead have its own schema or database. Separate databases can simplify a restore. Two databases on the same machine can still compete for CPU.",
     "teaches": [
      "tenancy-models"
     ]
@@ -3187,8 +3505,8 @@
    {
     "id": "t508-c2",
     "kind": "text",
-    "title": "Isolation lives in every query",
-    "body": "In a pooled design, one query that forgets WHERE tenant_id = ? leaks another tenant’s data. Resolve the tenant from the authenticated token, never from a request parameter, and add a database-level guard such as row-level security, which filters rows by the session’s tenant even when application code forgets. Put tenant_id first in indexes so each tenant’s rows are found without scanning others.",
+    "title": "Which shop owns invoice 42?",
+    "body": "The server checks who signed in and whether that person can work for the selected shop. Use that verified shop in queries, cache keys and background jobs. In a shared table, a database row security policy can enforce the same boundary.",
     "teaches": [
      "tenant-isolation"
     ]
@@ -3196,42 +3514,43 @@
    {
     "id": "t508-c3",
     "kind": "text",
-    "title": "One tenant’s export makes everyone wait ~20 s",
-    "body": "Assume: a shared pool of 100 workers processes jobs first in, first out; one tenant enqueues 1,000 export jobs of 2 seconds each.",
+    "title": "Worked example · A small job behind a thousand big ones",
+    "body": "A hundred workers take jobs from one first-in, first-out queue. One shop submits a thousand exports, each lasting two seconds. A second shop joins behind them.",
     "teaches": [
      "noisy-neighbour",
      "tenant-limits"
     ],
     "steps": [
-     "Work ahead of the next tenant’s job: 1,000 × 2 = 2,000 worker-seconds.",
-     "Spread over 100 workers: 2,000 ÷ 100 = 20 seconds before anyone else’s job starts.",
-     "With a per-tenant cap of 10 concurrent jobs, the exporter uses at most 10 workers and the other 90 stay free for everyone else.",
-     "The exporter’s own batch now takes 2,000 ÷ 10 = 200 seconds, which is acceptable for a background export."
+     "A thousand exports consume 2,000 worker-seconds.",
+     "With all 100 workers busy, ten waves take 20 seconds.",
+     "Limit the exporter to ten and schedule other shops around it.",
+     "The exporter now takes 200 seconds. Ninety workers can take other jobs."
     ],
-    "note": "Per-tenant concurrency caps or fair queueing turn one tenant’s burst into that tenant’s own delay instead of everyone’s."
+    "note": "A cap needs a scheduler that can skip an ineligible job. A single blocked entry at the front of the queue can otherwise leave free workers idle.",
+    "demo": "export-slots"
    },
    {
     "id": "t508-c4",
     "kind": "diagram",
-    "title": "A request in a multi-tenant service",
-    "body": "The tenant is resolved once, then drives limits, routing and data access.",
+    "title": "Follow one invoice request",
+    "body": "A user might work for several shops. The selected organisation tells you what they want to open. The server has to verify their membership before using that choice.",
     "teaches": [
      "tenant-isolation",
      "tenant-limits"
     ],
     "steps": [
-     "Authenticate and resolve the tenant from the token",
-     "Apply that tenant’s rate limit and quota",
-     "Route to the tenant’s pool or dedicated cell",
-     "Query with the tenant filter enforced by row-level security",
-     "Record usage against the tenant for billing"
+     "Authenticate the user and confirm access to the shop.",
+     "Check the verified shop’s quota.",
+     "Find its shared pool or dedicated resources.",
+     "Read only the permitted invoice rows.",
+     "Record usage for the correct organisation."
     ]
    },
    {
     "id": "t508-c5",
     "kind": "text",
-    "title": "One shared pool lets the largest tenant starve the rest",
-    "body": "When a few enterprise tenants generate a large share of load, a single shared pool makes everyone’s latency depend on their batch jobs. Give the largest tenants dedicated pools or cells, keep per-tenant limits for the rest, and track usage by tenant in logs or for the top tenants only, since a tenant_id label on every metric can explode series counts.",
+    "title": "Trap: an empty database queue and a crowded job queue",
+    "body": "Moving a large customer’s rows into a separate database won’t free up export workers. Find the resource that customer is monopolising. A fair queue, an export limit or a dedicated worker pool may solve the actual problem.",
     "teaches": [
      "noisy-neighbour",
      "tenancy-models"
@@ -3243,7 +3562,7 @@
     "id": "t508-a1",
     "concept": "tenancy-models",
     "type": "multiple_choice",
-    "prompt": "Which tenancy model gives the strongest isolation between tenants?",
+    "prompt": "Which option gives a team the clearest separate database boundary for each customer’s backups and restores?",
     "choices": [
      {
       "id": "a",
@@ -3265,13 +3584,13 @@
     "correctChoiceIds": [
      "c"
     ],
-    "explanation": "A database per tenant separates data, load and restores. A schema per tenant still shares the server’s CPU and memory, and shared tables rely on every query filtering correctly, with or without tenant-prefixed cache keys."
+    "explanation": "A separate database can be backed up and restored independently. Check the hosting arrangement too if the customer needs separate CPU, memory or physical machines."
    },
    {
     "id": "t508-a2",
     "concept": "tenant-isolation",
     "type": "multiple_choice",
-    "prompt": "In a pooled, shared-table design, what most often leaks data between tenants?",
+    "prompt": "A shared table relies only on application filters. What error could let a customer see another shop’s records?",
     "choices": [
      {
       "id": "a",
@@ -3293,13 +3612,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "A missing filter returns other tenants’ rows; row-level security is the backstop. Duplicate ids, shared indexes and the key type do not expose data when queries are filtered."
+    "explanation": "An unscoped query can return rows outside the active shop. Use verified membership, enforce the scope in data access and test the database policy under the application role."
    },
    {
     "id": "t508-a3",
     "concept": "noisy-neighbour",
     "type": "estimation",
-    "prompt": "100 shared workers process jobs first in, first out. One tenant enqueues 1,000 jobs of 2 seconds each. About how many seconds does the next tenant’s job wait?",
+    "prompt": "One shop queues a thousand exports lasting two seconds each. With a hundred workers starting together, how long does the next shop’s invoice wait?",
     "unit": "seconds",
     "target": 20,
     "assumptions": [
@@ -3307,9 +3626,9 @@
      "1,000 jobs × 2 s ahead in the queue",
      "Strict first-in, first-out"
     ],
-    "formula": "1,000 × 2 s ÷ 100 workers",
-    "workedAnswer": "1,000 × 2 = 2,000 worker-seconds; 2,000 ÷ 100 = 20 seconds.",
-    "explanation": "Design implication: a 20-second stall for every other tenant from one export is why per-tenant concurrency caps or fair queues sit in front of shared workers.",
+    "formula": "Waiting time = number of full waves × time per wave",
+    "workedAnswer": "1,000 jobs fill 10 waves of 100 workers. Each wave takes 2 seconds, so the invoice waits 20 seconds.",
+    "explanation": "Design implication. A single export batch makes an unrelated customer wait for ten waves of work. Limit concurrent exports per shop and dispatch eligible jobs from other queues.",
     "tolerance": 0.15,
     "trapAnswers": [
      2000,
@@ -3321,7 +3640,7 @@
     "id": "t508-a4",
     "concept": "tenant-limits",
     "type": "multiple_choice",
-    "prompt": "One tenant’s bulk export slows every other tenant. What is the best first control?",
+    "prompt": "One customer’s exports occupy all the workers. Which change directly limits what that one customer can consume?",
     "choices": [
      {
       "id": "a",
@@ -3343,13 +3662,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "A per-tenant cap confines the burst to its owner. A bigger pool only raises the burst needed to fill it, a global limit throttles everyone equally, and 5,000 databases is a large change for a scheduling problem."
+    "explanation": "A per-customer cap paired with fair scheduling leaves capacity for other customers. A single global limit can still let the busiest shop take the entire allowance."
    },
    {
     "id": "t508-a5",
     "concept": "tenancy-models",
     "type": "multiple_choice",
-    "prompt": "One tenant generates 30% of traffic and is growing. What is a common move?",
+    "prompt": "A single customer generates a third of the traffic. Shared limits now interfere with its agreed service level. How can you contain its peaks?",
     "choices": [
      {
       "id": "a",
@@ -3371,13 +3690,13 @@
     "correctChoiceIds": [
      "a"
     ],
-    "explanation": "Dedicated capacity isolates both directions: its load cannot hurt others, and theirs cannot hurt it. Limiting a paying tenant to the average share or dropping its traffic breaks its service, and spreading its data across others spreads its load too."
+    "explanation": "A dedicated pool lets the team size and monitor this customer’s capacity independently. Check shared downstream services too."
    },
    {
     "id": "t508-a6",
     "concept": "tenant-isolation",
     "type": "multiple_choice",
-    "prompt": "Which control keeps tenants’ rows apart inside the database even if application code forgets a filter?",
+    "prompt": "Which PostgreSQL feature can restrict visible rows for an application role if the query omits its shop filter?",
     "choices": [
      {
       "id": "a",
@@ -3399,13 +3718,13 @@
     "correctChoiceIds": [
      "b"
     ],
-    "explanation": "Row-level security filters every query by the session’s tenant. A unique index on tenant_id would allow one row per tenant, connection pools do not filter rows, and foreign keys check references rather than visibility."
+    "explanation": "A row-level security policy can enforce the verified tenant context in the database. Make sure the application role is subject to the policy and the correct context is set on each transaction."
    },
    {
     "id": "t508-a7",
     "concept": "tenant-isolation",
     "type": "drag_order",
-    "prompt": "Order the handling of a request in a multi-tenant service.",
+    "prompt": "Trace an invoice lookup from verified membership to the usage record.",
     "items": [
      {
       "id": "s3",
@@ -3417,7 +3736,7 @@
      },
      {
       "id": "s1",
-      "label": "Resolve the tenant from the token"
+      "label": "Verify identity and membership in the selected shop"
      },
      {
       "id": "s4",
@@ -3435,24 +3754,24 @@
      "s4",
      "s5"
     ],
-    "explanation": "Identity first, then limits, routing and filtered data access; usage is recorded at the end."
+    "explanation": "Check the active organisation first. Use that context for limits, routing, the protected data lookup and the final usage record."
    }
   ],
   "flashcards": [
    {
     "id": "t508-f1",
-    "front": "Pooled vs database-per-tenant?",
-    "back": "Pooled is cheapest but relies on filters; separate databases isolate data and load at higher cost."
+    "front": "Does one database per tenant guarantee separate processing capacity?",
+    "back": "No. The databases can share hardware or the same worker pool. Check the resource that actually limits the service."
    },
    {
     "id": "t508-f2",
-    "front": "Where should the tenant id come from?",
-    "back": "From the authenticated token, never from a request parameter."
+    "front": "A person belongs to two organisations. Can the app accept their choice of active shop?",
+    "back": "Yes, after the server verifies that their identity is allowed to act for that shop. Carry the verified context through every access."
    },
    {
     "id": "t508-f3",
-    "front": "Fix for a noisy neighbour?",
-    "back": "Per-tenant limits or fair queueing, and dedicated capacity for the largest tenants."
+    "front": "How can one slow export keep unrelated customers waiting?",
+    "back": "It can occupy all the shared workers. Limit concurrent work by tenant and let other tenants’ jobs pass a busy queue."
    }
   ],
   "sources": [
@@ -3463,6 +3782,10 @@
    {
     "title": "AWS SaaS Lens: silo, bridge and pool isolation",
     "url": "https://docs.aws.amazon.com/wellarchitected/latest/saas-lens/silo-pool-and-bridge-models.html"
+   },
+   {
+    "title": "OWASP · Multi-tenant security",
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html"
    }
   ],
   "deep": {
@@ -3473,13 +3796,13 @@
     "tenant-limits"
    ],
    "mechanism": {
-    "title": "How a multi-tenant service isolates tenants",
+    "title": "Follow the tenant through all the shared resources",
     "steps": [
-     "Every request is authenticated, and the tenant is taken from the verified token, so a caller cannot ask for another tenant by changing a parameter.",
+     "Authenticate the caller, then establish the active organisation from trusted membership records or a validated claim. A request can identify which organisation a user wants to select. Treat it as a choice to verify. Deny the operation if the membership or action cannot be confirmed.",
      "A tenant directory records each tenant’s tier, limits and placement: which pool, schema, database or cell holds its data.",
      "Admission control applies the tenant’s rate limit and concurrency cap before any expensive work; background jobs go into per-tenant or fair-share queues.",
-     "Data access sets the tenant on the database session, and row-level security or equivalent filters every query; indexes lead with tenant_id.",
-     "The largest or most regulated tenants are placed on dedicated databases or cells, while thousands of small tenants share pooled resources.",
+     "Scope database reads and writes to the active tenant. If a connection pool reuses sessions, set a transaction-scoped context or otherwise prevent the previous customer’s context persisting. In PostgreSQL, table owners normally bypass row security. Test the policy with the actual app role, including writes and background jobs.",
+     "Include tenant identity in a shared cache key for a private object. Shop A’s invoice 42 and shop B’s invoice 42 can have the same local number. Verify access even on cache hits. Check that exported files and generated links are subject to the same separation.",
      "Usage is metered per tenant for billing and capacity planning, through logs or a usage table, keeping per-tenant metric labels for the top tenants only."
     ]
    },
@@ -3510,9 +3833,9 @@
       "Many schemas to migrate"
      ],
      [
-      "Database or cell per tenant",
-      "Strong: data and load separated",
-      "Highest; many databases to run"
+      "Database per tenant",
+      "Separate records and recovery. Hardware can be shared.",
+      "More databases to upgrade and monitor"
      ],
      [
       "Hybrid by tier",
@@ -3537,14 +3860,14 @@
     "result": "Per-tenant caps move the cost of a burst onto the tenant who caused it: 200 seconds for its own batch instead of 20 seconds for everyone."
    },
    "india": {
-    "title": "GST invoicing during filing week",
+    "title": "A small shop waits for one invoice",
     "label": "Illustrative example",
-    "body": "Picture an Indian SaaS product that prepares GST invoices and returns for thousands of small businesses and a handful of large enterprises. Load bunches before the monthly return due dates, when a large enterprise may upload hundreds of thousands of invoices at once while small shops file a few dozen. A pooled design with per-tenant upload limits and fair queues keeps small filers responsive, while the largest enterprises run on dedicated databases and worker pools sized for their peaks. Customers with data-location clauses get stores in the agreed region. The scenario is illustrative."
+    "body": "A hardware shop in Kochi wants to print one invoice. A large customer has just requested a thousand exports. Limiting the large customer to ten workers sounds promising, but the invoice still waits if the scheduler stops at the first blocked job. Let another shop take the next free slot. Check both the invoice wait and the time the export batch now needs to finish."
    },
    "pitfalls": [
     {
-     "trap": "Taking the tenant id from a header or query parameter.",
-     "say": "Derive it from the authenticated identity and set it on the database session."
+     "trap": "Treating a requested shop number as proof the user can access it.",
+     "say": "Verify membership and permission before setting the organisation for the request."
     },
     {
      "trap": "Relying only on application code to add tenant filters.",
@@ -3556,54 +3879,100 @@
     }
    ],
    "takeaways": [
-    "Choose pooled, schema or database per tenant by isolation needs and tenant size; mix them by tier.",
-    "Resolve the tenant from the token and enforce filters in the database.",
-    "Per-tenant limits and fair queues make each burst its owner’s problem.",
-    "Give the largest tenants dedicated pools or cells."
+    "Verify the active organisation before every restricted operation.",
+    "Keep the same boundary in queries, caches, files and jobs.",
+    "Limit concurrency and schedule fairly across customers.",
+    "Separate the specific resource that causes the interference."
    ]
   },
   "interactive": {
    "kind": "tradeoff",
-   "title": "Tenancy for an invoicing SaaS",
-   "prompt": "Choose a data layout for these tenants.",
+   "title": "Choose a home for each shop",
+   "prompt": "Pick a layout that meets the contract terms without making the team maintain thousands of idle databases.",
    "choices": [
     {
      "id": "a",
-     "label": "Pooled tables for small tenants and dedicated databases for the three enterprises",
-     "feedback": "Right: cheap for the long tail, isolated and region-pinned for the large contracts."
+     "label": "Pool the small shops and give the three large ones dedicated databases",
+     "feedback": "The small shops can share capacity with access controls and quotas. The large customers get the agreed placement and separation."
     },
     {
      "id": "b",
-     "label": "A separate database for each of the 5,003 tenants",
-     "feedback": "Strong isolation, but thousands of databases to migrate and monitor for little gain."
+     "label": "Run a separate database for every shop",
+     "feedback": "This can meet the isolation need, but it adds thousands of unnecessary databases to operate and upgrade."
     },
     {
      "id": "c",
-     "label": "One shared pool for everyone, enterprises included",
-     "feedback": "Enterprise batch loads would slow small shops, and the residency clauses cannot be met."
+     "label": "Put every shop in one large database",
+     "feedback": "A shared database can have access rules, but the three agreements specifically require dedicated stores."
     }
    ],
    "correctId": "a",
-   "reveal": "Tenancy is usually a hybrid: pool the long tail behind per-tenant limits and row-level security, and give large or regulated tenants their own databases or cells.",
+   "reveal": "Decide what needs separation. A dedicated database can address data placement. A dedicated worker pool protects processing capacity. Check each requirement on its own.",
    "setup": [
-    "5,000 small shops, each with little data",
-    "3 enterprises with large monthly uploads",
-    "The enterprises’ contracts require data in a named region"
+    "Five thousand small shops have modest traffic.",
+    "Three large customers upload most of the invoices.",
+    "Those three require a dedicated database in an agreed region."
    ]
   },
   "seeAlso": [
    {
     "topicId": 41,
-    "why": "Per-tenant rate limits use the same token-bucket algorithms."
+    "why": "Give each account its own allowance across servers."
    },
    {
     "topicId": 57,
-    "why": "The tenant must come from authenticated identity, then be checked on every access."
+    "why": "Check permission on an individual invoice after sign-in."
    },
    {
     "topicId": 506,
-    "why": "Cells give the largest tenants dedicated, isolated stacks."
+    "why": "Decide when a customer needs a complete independent deployment."
    }
-  ]
+  ],
+  "problem": {
+   "view": "table",
+   "title": "One shop takes all 100 workers",
+   "prompt": "A shop queues 1,000 two-second exports. Another needs one invoice now. Keep at least 90 workers available to other shops without stopping the exports.",
+   "caption": "First second of the batch",
+   "labels": [
+    "Exporter uses",
+    "Available to others",
+    "Invoice waits"
+   ],
+   "before": [
+    "100",
+    "0",
+    "20 s"
+   ],
+   "actions": [
+    {
+     "label": "Double the shared pool",
+     "values": [
+      "200",
+      "0",
+      "10 s"
+     ],
+     "feedback": "The export job can still claim every slot. The second shop waits through five waves of exports even after you double the cost."
+    },
+    {
+     "label": "Pause all exports until tonight",
+     "values": [
+      "0",
+      "100",
+      "0 s"
+     ],
+     "feedback": "The invoice runs right away, but the exporting shop has to stop. Both shops need to make progress during the day."
+    },
+    {
+     "label": "Limit each shop to ten export slots",
+     "values": [
+      "10",
+      "90",
+      "0 s"
+     ],
+     "feedback": "A fair scheduler skips jobs above the shop’s cap. The invoice can start now and the exporter keeps working, though its own batch will take longer.",
+     "solved": true
+    }
+   ]
+  }
  }
 ]

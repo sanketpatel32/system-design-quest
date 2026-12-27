@@ -1,4 +1,4 @@
-import type { Question, Topic } from '../../content/types'
+import type { Topic, TopicSummary } from '../../content/types.ts'
 
 /** Small seeded RNG so a round is stable across re-renders (and testable) */
 export function rng(seed: string) {
@@ -16,7 +16,8 @@ export function rng(seed: string) {
 const words = (s?: string) => (s ? s.trim().split(/\s+/).filter(Boolean).length : 0)
 
 /** Reading time for the cards (about 200 words a minute), rounded up, at least 1 */
-export function readingMinutes(topic: Pick<Topic, 'cards'>) {
+export function readingMinutes(topic: Pick<Topic, 'cards'> | Pick<TopicSummary, 'minutes'>) {
+  if ('minutes' in topic) return topic.minutes
   const w = topic.cards.reduce((n, c) => n + words(c.title) + words(c.body) + words(c.note) + (c.steps ?? []).reduce((a, s) => a + words(s), 0), 0)
   return Math.max(1, Math.ceil(w / 200))
 }
@@ -32,22 +33,18 @@ export function bestRun(results: boolean[]) {
   return best
 }
 
-const RIGHT = ['Nice one.', 'Spot on.', 'Clean.', 'You’ve got it.', 'Exactly right.', 'Sharp.']
-
-/** Byte's one-line reaction after a submit; combo is the run length including this answer */
-export function byteReaction(correct: boolean, combo: number, key: string) {
-  if (correct && combo >= 5) return `${combo} in a row. You’re on fire.`
-  if (correct && combo >= 3) return `${combo} in a row!`
-  return correct ? RIGHT[Math.floor(rng(key)() * RIGHT.length)]! : ''
+/** The feedback already says whether the answer was correct. Show a run only when it adds information. */
+export function byteReaction(combo: number) {
+  return combo >= 3 ? `${combo} in a row!` : ''
 }
 
 /** Questions in a quick-play round */
 export const ROUND_SIZE = 8
 
-export type PlayItem = { topicId: number; topicSlug: string; topicTitle: string; question: Question }
+export type PlayItem = { topicId: number; topicSlug: string; topicTitle: string; question: TopicSummary['questions'][number] }
 
 /** A mixed quick-play round: one question per topic, topics spread across the pool, in random order */
-export function pickRound(topics: Topic[], count: number, seed: string): PlayItem[] {
+export function pickRound(topics: TopicSummary[], count: number, seed: string): PlayItem[] {
   const r = rng(seed)
   const pool = topics.filter((t) => t.kind !== 'boss' && t.questions.length > 0)
   const shuffled = [...pool]
@@ -66,7 +63,9 @@ export function pickRound(topics: Topic[], count: number, seed: string): PlayIte
 /** Long cards read better as two short paragraphs; split at a sentence break near the middle (text unchanged) */
 export function paragraphs(body: string): string[] {
   const words = body.trim().split(/\s+/).length
-  if (words < 60) return [body]
+  // On a phone 40 words already occupy about ten lines. Keep the break
+  // between complete sentences and avoid leaving a tiny fragment on its own.
+  if (words < 40) return [body]
   const parts = body.split(/(?<=[.!?])\s+(?=[A-Z])/)
   // Re-join pieces that were split after an abbreviation
   const sentences: string[] = []
@@ -84,6 +83,7 @@ export function paragraphs(body: string): string[] {
     const gap = Math.abs(count - words / 2)
     if (gap < bestGap) { bestGap = gap; best = i + 1 }
   }
+  if (bestGap > words / 2 - 9) return [body]
   return [sentences.slice(0, best).join(' '), sentences.slice(best).join(' ')]
 }
 

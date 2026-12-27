@@ -1,348 +1,429 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Mascot } from '../components/art/Mascot'
 import { PageHero } from '../components/ui/PageHero'
-import { Link } from 'react-router-dom'
+import { StageRail } from '../components/StageRail'
+import { Calculator } from '../components/Calculator'
 import { allTopics } from '../content/catalog'
-import type { CanvasComponentType } from '../content/types'
+import { useLesson } from '../components/useLesson'
+import type { BossContent, Topic } from '../content/types'
 import { BossCanvas, type CanvasSnapshot } from '../components/BossCanvas'
-import { INTERVIEW_STAGE_MINUTES, overallDeadlineMs, remainingMs, stageDeadlineMs } from '../lib/interview/timer'
-import { badgeAfterMock } from '../lib/progression/badges'
-import { useGameStore } from '../stores/gameStore'
 import { DiagramFigure } from '../components/DiagramFigure'
+import { INTERVIEW_STAGE_MINUTES, overallDeadlineMs, remainingMs, stageAt, stageDeadlineMs } from '../lib/interview/timer'
+import type { InterviewSession } from '../lib/storage/schema'
+import { useGameStore } from '../stores/gameStore'
 
 const STAGES = [
-  { label: 'Requirements', ask: 'Ask clarifying questions. Who uses it, which flows matter, what scale, what is out of scope?' },
-  { label: 'Estimation', ask: 'Turn the scale into numbers: requests per second at peak, storage per year, bandwidth.' },
-  { label: 'API', ask: 'Sketch the main endpoints, their inputs and outputs, and how retries stay safe.' },
-  { label: 'High-level design', ask: 'Draw the request path on the canvas: clients, services, stores, queues.' },
-  { label: 'Deep dive', ask: 'Pick the riskiest part and go deep: hot keys, failure modes, consistency.' },
-  { label: 'Wrap-up', ask: 'Summarise the design, the main trade-off and what you would do next.' },
+  { label: 'Requirements', short: 'Scope' },
+  { label: 'Estimation', short: 'Estimate' },
+  { label: 'API', short: 'API' },
+  { label: 'High-level design', short: 'Design' },
+  { label: 'Deep dive', short: 'Deep dive' },
+  { label: 'Wrap-up', short: 'Wrap-up' },
 ] as const
-
+const SHORT = STAGES.map(s => s.short)
 const RUBRIC = [
-  { key: 'requirements', label: 'Requirements', def: '5: scoped core flows, scale and exclusions before designing. 1: started drawing immediately.' },
-  { key: 'estimation', label: 'Estimation', def: '5: clear assumptions, right order of magnitude, used the numbers later. 1: no numbers.' },
-  { key: 'design', label: 'Design', def: '5: complete request path with sensible stores, caches and queues. 1: boxes without data flow.' },
-  { key: 'depth', label: 'Deep dive', def: '5: found the real bottleneck and handled failure. 1: stayed at the surface.' },
-  { key: 'communication', label: 'Communication', def: '5: narrated decisions and trade-offs, managed time. 1: silent or rambling.' },
+  { key: 'requirements', label: 'Scope', ask: 'Did I agree on a user action, a target and something to leave out?', step: 0 },
+  { key: 'estimation', label: 'Estimates', ask: 'Did I use a number to justify a decision?', step: 1 },
+  { key: 'design', label: 'Design', ask: 'Can someone trace a request and its reply through my sketch?', step: 3 },
+  { key: 'depth', label: 'Failure handling', ask: 'Can I explain how my design recovers when something goes wrong?', step: 4 },
+  { key: 'communication', label: 'Communication', ask: 'Did I explain a cost and what would make me change course?', step: 5 },
 ] as const
+const scenarios = allTopics.filter(t => t.kind === 'boss')
 
-const fmt = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+type Scenario = Topic & { boss: BossContent }
+type SessionProps = { topic: Scenario; session: InterviewSession; save: (s: InterviewSession) => void }
+const notesFor = (s: InterviewSession) => s.stageNotes ?? (s.notes ? [s.notes] : [])
+const hasWork = (s: InterviewSession) => notesFor(s).some(n => n?.trim()) || !!s.draft?.nodes.length
+const clockTime = (ms: number) => {
+  const s = Math.ceil(ms / 1000)
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
 }
 
 export function InterviewPage() {
-  const bosses = allTopics.filter((t) => t.kind === 'boss')
-  const interviews = useGameStore((s) => s.interviews)
-  const upsertInterview = useGameStore((s) => s.upsertInterview)
-  const setPrefs = useGameStore((s) => s.setPreferences)
-
-  const latest = [...interviews].sort((a, b) => b.startedAt - a.startedAt)[0]
-  const [bossId, setBossId] = useState(latest?.bossId ?? bosses[0]?.id ?? 75)
-  const existing = interviews.find((i) => i.id === `mock-${bossId}`)
-  const sessionId = `mock-${bossId}`
-  const boss = bosses.find((b) => b.id === bossId)
-
-  const [startedAt, setStartedAt] = useState(existing?.startedAt ?? 0)
-  const [stageIndex, setStageIndex] = useState(existing?.stageIndex ?? 0)
-  const [stageStartedAt, setStageStartedAt] = useState(existing?.stageStartedAt ?? 0)
-  const [stageNotes, setStageNotes] = useState<string[]>(
-    existing?.stageNotes ?? (existing?.notes ? [existing.notes] : []),
-  )
-  const [canvas, setCanvas] = useState<CanvasSnapshot | undefined>(existing?.draft as CanvasSnapshot | undefined)
-  const [finished, setFinished] = useState(existing?.finished ?? false)
-  const [ratings, setRatings] = useState<Record<string, number>>(existing?.selfAssessment ?? {})
-  const [now, setNow] = useState(Date.now())
-  const [canvasOpen, setCanvasOpen] = useState(false)
-
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [])
-
-  const switchScenario = (id: number) => {
-    const s = interviews.find((i) => i.id === `mock-${id}`)
-    setBossId(id)
-    setStartedAt(s?.startedAt ?? 0)
-    setStageIndex(s?.stageIndex ?? 0)
-    setStageStartedAt(s?.stageStartedAt ?? 0)
-    setStageNotes(s?.stageNotes ?? [])
-    setCanvas(s?.draft as CanvasSnapshot | undefined)
-    setFinished(s?.finished ?? false)
-    setRatings(s?.selfAssessment ?? {})
-  }
-
-  const start = () => {
-    const ts = Date.now()
-    setStartedAt(ts)
-    setStageStartedAt(ts)
-    setStageIndex(0)
-    setFinished(false)
-    setStageNotes([])
-    setCanvas(undefined)
-    setRatings({})
+  const interviews = useGameStore(s => s.interviews)
+  const save = useGameStore(s => s.upsertInterview)
+  const setPrefs = useGameStore(s => s.setPreferences)
+  const [params, setParams] = useSearchParams()
+  const history = [...interviews].filter(i => scenarios.some(t => t.id === i.bossId)).sort((a, b) => b.startedAt - a.startedAt)
+  const slug = params.get('scenario')
+  const selected = params.get('session')
+  const session = selected ? history.find(s => s.id === selected) : !slug ? history[0] : undefined
+  const entry = scenarios.find(t => session ? t.id === session.bossId : t.slug === slug) ?? scenarios[0]!
+  const { topic: scenario, notice } = useLesson(entry)
+  const [untimed, setUntimed] = useState(false)
+  const [preview, previewStage] = useState(0)
+  if (!scenario?.boss) return notice
+  const topic = scenario as Scenario
+  const choose = (slug: string) => setParams({ scenario: slug }, { replace: true })
+  const open = (id: string) => setParams({ session: id }, { replace: true })
+  const start = (noClock: boolean) => {
+    const now = Date.now()
+    const id = `mock-${topic.id}-${now}`
     setPrefs({ hasGestureForSound: true })
-  }
-
-  useEffect(() => {
-    if (!startedAt) return
-    upsertInterview({
-      id: sessionId,
-      bossId,
-      startedAt,
-      stageIndex,
-      stageStartedAt,
-      finished,
-      notes: stageNotes.filter(Boolean).join('\n\n'),
-      stageNotes,
-      selfAssessment: ratings,
-      draft: canvas ? { nodes: canvas.nodes, edges: canvas.edges, stageAnswers: {}, updatedAt: new Date().toISOString() } : undefined,
+    save({
+      id, bossId: topic.id, startedAt: now, stageStartedAt: now, stageIndex: 0, untimed: noClock,
+      finished: false, stageNotes: [], notes: '', selfAssessment: {},
     })
-  }, [startedAt, stageIndex, stageStartedAt, finished, stageNotes, ratings, canvas, bossId, sessionId, upsertInterview])
-
-  const overallLeft = startedAt ? remainingMs(overallDeadlineMs(startedAt), now) : 0
-  const stageLeft = startedAt ? remainingMs(stageDeadlineMs(startedAt, stageIndex, stageStartedAt), now) : 0
-
-  useEffect(() => {
-    if (!startedAt || finished) return
-    if (stageLeft <= 0 && stageIndex < STAGES.length - 1) {
-      setStageIndex((i) => i + 1)
-      setStageStartedAt(Date.now())
-    }
-    if (overallLeft <= 0) setFinished(true)
-  }, [stageLeft, overallLeft, startedAt, finished, stageIndex])
-
-  const hasWork = stageNotes.some((n) => n?.trim()) || Boolean(canvas?.nodes.length)
-  const finish = () => {
-    setFinished(true)
-    // The mock badge is for real work: an empty "Finish early" earns nothing
-    if (!hasWork) return
-    useGameStore.setState({ badges: [...new Set(badgeAfterMock(useGameStore.getState().badges))] })
-    useGameStore.getState().recordActivity()
+    open(id)
   }
 
-  const goToStage = (i: number) => {
-    setStageIndex(i)
-    setStageStartedAt(Date.now())
+  if (session && !session.finished) {
+    return <LiveInterview key={session.id} topic={topic} session={session} save={save} />
   }
-
-  const suggested = useMemo(
-    () => (boss?.boss?.rubric.requiredCapabilities ?? []) as CanvasComponentType[],
-    [boss],
-  )
-  const running = Boolean(startedAt) && !finished
-  const scenario = boss?.boss
-  const briefFacts = scenario ? (
-    <dl className="grid gap-3 sm:grid-cols-3 text-sm">
-      <div><dt className="text-dim">Users want to</dt><dd className="text-chalk mt-0.5">{scenario.functionalRequirements.join('; ')}</dd></div>
-      <div><dt className="text-dim">It must</dt><dd className="text-chalk mt-0.5">{scenario.nonFunctionalRequirements.join('; ')}</dd></div>
-      <div><dt className="text-dim">Out of scope</dt><dd className="text-chalk mt-0.5">{scenario.exclusions.join('; ')}</dd></div>
-    </dl>
-  ) : null
-  const showCanvas = canvasOpen || stageIndex >= 3
-
+  const { boss } = topic
   return (
-    <div className="space-y-5">
-      <PageHero meta="Mock interview · 45 minutes" title="Interview mode" icon="interview" tone="orange">
-        One scenario, six timed stages, no hints. The reference answer appears only after you finish.
-      </PageHero>
-
-      {!running && (
-        <div className="flex flex-wrap gap-3 items-end">
-          <label className="text-sm text-dim">
-            Scenario
-            <select className="field mt-1 block min-w-[260px]" value={bossId} onChange={(e) => switchScenario(Number(e.target.value))}>
-              {bosses.map((b) => (
-                <option key={b.id} value={b.id}>{b.title}</option>
-              ))}
-            </select>
-          </label>
-          {!startedAt && (
-            <button type="button" onClick={start} className="btn-cta">Start mock</button>
-          )}
-        </div>
-      )}
-
-      {!startedAt && scenario && (
-        <section className="panel p-5 space-y-4" aria-labelledby="brief">
-          <div>
-            <h2 id="brief" className="font-display text-xl font-bold text-chalk">Brief: {boss.title}</h2>
-            <p className="text-[0.9375rem] text-chalk mt-1">
-              Your interviewer says: “Design {boss.title}.” Treat the details below as what you would learn by asking.
-            </p>
-          </div>
-          {briefFacts}
-          {scenario.estimationScenario && <p className="text-sm text-chalk"><span className="text-dim">Scale: </span>{scenario.estimationScenario}</p>}
-          <ol className="grid gap-2 sm:grid-cols-3">
-            {STAGES.map((s, i) => (
-              <li key={s.label} className="flex items-center gap-3 rounded-2xl border border-[var(--color-rail)] bg-[var(--color-ink)] px-3 py-2">
-                <span className="order-num tabular-nums" aria-hidden>{i + 1}</span>
-                <span className="text-sm text-chalk flex-1">{s.label}</span>
-                <span className="text-sm text-dim tabular-nums">{INTERVIEW_STAGE_MINUTES[i]} min</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-
-      {running && (
+    <div className="design-workspace space-y-5">
+      {session ? (
+        <Review key={session.id} topic={topic} session={session} save={save}
+          retry={() => start(!!session.untimed)} choose={() => choose(topic.slug)} />
+      ) : (
         <>
-          <section className="panel p-5 space-y-4" aria-label="Interview clock">
-            <div className="flex flex-wrap items-end gap-x-10 gap-y-3">
-              <div>
-                <p className="text-xs text-dim">{boss?.title} · time left</p>
-                <p className="font-display text-5xl font-extrabold tabular-nums text-chalk leading-none mt-1" data-testid="interview-overall-timer">
-                  {fmt(overallLeft)}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-dim">Stage {stageIndex + 1} of {STAGES.length} · {STAGES[stageIndex]!.label}</p>
-                <p className={`font-display text-3xl font-bold tabular-nums leading-none mt-1 ${stageLeft < 60_000 ? 'text-[var(--color-fault)]' : 'text-[var(--color-amber)]'}`}>
-                  {fmt(stageLeft)}
-                </p>
-              </div>
-              <div className="ml-auto flex gap-2">
-                {stageIndex < STAGES.length - 1 && (
-                  <button type="button" className="btn-quiet" onClick={() => goToStage(stageIndex + 1)}>Next stage</button>
-                )}
-                <button type="button" onClick={finish} className="btn-quiet">Finish early</button>
-              </div>
-            </div>
-            <ol className="flex gap-1" aria-label="Stages">
-              {STAGES.map((s, i) => (
-                <li key={s.label} className="flex-1" style={{ flexGrow: INTERVIEW_STAGE_MINUTES[i] }} aria-current={i === stageIndex ? 'step' : undefined}>
-                  <div className="h-3 rounded-full" style={{ background: i < stageIndex ? 'var(--color-hero)' : i === stageIndex ? 'var(--color-gem)' : 'var(--color-paper-3)' }} />
-                  <p className={`mt-1 text-[0.6875rem] truncate ${i === stageIndex ? 'text-chalk' : 'text-dim'}`}>{s.label}</p>
-                </li>
-              ))}
-            </ol>
-            <p className="text-[0.9375rem] text-chalk border-t border-[var(--color-rail)] pt-3">{STAGES[stageIndex]!.ask}</p>
-          </section>
-          <details className="panel p-4" open data-testid="interview-brief">
-            <summary className="cursor-pointer font-display text-lg text-chalk">Brief: {boss?.title}</summary>
-            <div className="mt-3 space-y-2">
-              {briefFacts}
-              {scenario?.estimationScenario && <p className="text-sm text-chalk"><span className="text-dim">Scale: </span>{scenario.estimationScenario}</p>}
-            </div>
-          </details>
-          <div>
-            <label htmlFor="mock-notes" className="block text-sm font-semibold text-chalk mb-1">
-              Notes for {STAGES[stageIndex]!.label.toLowerCase()}
+          <PageHero meta="Six stages · Timed or at your own pace" title="Mock interview" icon="interview" tone="orange">
+            Sketch a design, make your case and compare each decision with a worked example.
+          </PageHero>
+          <div className="grid items-end gap-3 sm:grid-cols-2">
+            <label className="min-w-0 font-extrabold">
+              Scenario
+              <select className="field mt-1 block w-full min-w-0 text-base" value={topic.slug} onChange={e => choose(e.currentTarget.value)}>
+                {scenarios.map(s => <option key={s.id} value={s.slug}>{s.title}</option>)}
+              </select>
             </label>
-            <textarea
-              id="mock-notes"
-              className="field w-full min-h-[130px] text-[0.9375rem] leading-relaxed"
-              value={stageNotes[stageIndex] ?? ''}
-              onChange={(e) => {
-                const next = [...stageNotes]
-                next[stageIndex] = e.target.value
-                setStageNotes(next)
-              }}
-              placeholder="Saved as you type."
-            />
+            <div role="group" aria-label="Interview timing" className="lab-conditions !my-0">
+              <button type="button" aria-pressed={!untimed} onClick={() => setUntimed(false)}>45 minutes</button>
+              <button type="button" aria-pressed={untimed} onClick={() => setUntimed(true)}>No timer</button>
+            </div>
           </div>
-          {showCanvas ? (
-            <BossCanvas key={sessionId} initial={canvas} onChange={setCanvas} suggested={suggested} />
-          ) : (
-            <button type="button" className="btn-quiet" onClick={() => setCanvasOpen(true)} data-testid="open-canvas">
-              Open the design canvas (it opens by itself at the high-level design stage)
-            </button>
-          )}
+          <section className="panel p-4 space-y-3 sm:p-6" aria-labelledby="brief">
+            <div>
+              <h2 className="text-xl font-display sm:text-2xl" id="brief">{topic.problem.title}</h2>
+              <p className="mt-2 max-w-prose sm:text-lg">{topic.bossDeep?.pitch}</p>
+            </div>
+            <div className="flex items-center flex-wrap justify-between gap-x-3 gap-y-2">
+              <p className="text-sm font-bold text-dim max-w-sm">
+                {untimed ? 'Take as long as you need. You can revisit any stage.' :
+                  'The clock keeps running if you leave. You can revisit your notes without resetting it.'}
+              </p>
+              <button type="button" className="btn-cta max-sm:w-full" onClick={() => start(untimed)}>Start mock</button>
+            </div>
+            <Brief boss={boss} />
+          </section>
+          <section className="space-y-3">
+            <h2 className="text-xl">Preview a stage</h2>
+            <StageRail label="Interview plan" current={preview} onChoose={previewStage}
+              items={STAGES.map(({ label }, i) => ({ text: label, done: false, detail: untimed ? undefined : INTERVIEW_STAGE_MINUTES[i] + ' min' }))} />
+            <p role="status" className="font-semibold"><strong>{STAGES[preview]!.label}{!untimed && ` · ${INTERVIEW_STAGE_MINUTES[preview]} min`}</strong> · {promptFor(topic, preview)}</p>
+            <Link to={`/topic/${topic.slug}?step=fix`} className="btn-text text-teal">Practise the opening problem first</Link>
+          </section>
         </>
       )}
-
-      {startedAt > 0 && finished && boss && (
-        <section className="space-y-4" aria-labelledby="mock-summary">
-          <div className="panel p-5">
-            <div className="flex items-center gap-4">
-              <Mascot mood="happy" size={84} className="anim-pop shrink-0" />
-              <div>
-                <h2 id="mock-summary" className="font-display text-3xl text-chalk mt-1">{boss.title}: your answers</h2>
-                <p className="text-sm font-extrabold text-[var(--color-clear)]">Mock finished</p>
-                <p className="font-bold text-dim">Rate each part honestly, then compare with the reference.</p>
-              </div>
-            </div>
-            <ol className="mt-3 space-y-2">
-              {STAGES.map((s, i) => (
-                <li key={s.label} className="rounded-2xl border-2 border-[var(--color-rail)] bg-white p-3">
-                  <p className="text-xs text-dim">{s.label}</p>
-                  <p className="text-sm text-chalk whitespace-pre-wrap mt-0.5">{stageNotes[i]?.trim() || 'No notes for this stage.'}</p>
-                </li>
-              ))}
-            </ol>
-            {canvas?.nodes.length ? (
-              <p className="text-sm text-dim mt-3">
-                Canvas: {canvas.nodes.map((n) => n.label).join(', ')}; {canvas.edges.length} connection{canvas.edges.length === 1 ? '' : 's'}.
-              </p>
-            ) : null}
-            {!hasWork && <p className="text-sm font-bold text-dim mt-3" data-testid="no-badge-note">No notes or canvas yet, so this mock doesn’t earn the badge. Retry and write as you go.</p>}
-          </div>
-
-          <fieldset className="panel p-5 space-y-3">
-            <legend className="font-display text-xl text-chalk px-1">Rate yourself, 1 to 5</legend>
-            {RUBRIC.map((r) => (
-              <div key={r.key} className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center border-b border-[var(--color-rail)] pb-3 last:border-0">
-                <div>
-                  <p className="text-chalk">{r.label}</p>
-                  <p className="text-xs text-dim">{r.def}</p>
-                </div>
-                <div className="flex gap-1" role="radiogroup" aria-label={`${r.label} rating`}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      role="radio"
-                      aria-checked={ratings[r.key] === n}
-                      className={`rating-btn ${ratings[r.key] === n ? 'rating-btn-on' : ''}`}
-                      onClick={() => setRatings({ ...ratings, [r.key]: n })}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </fieldset>
-
-          <details className="panel p-5" open>
-            <summary className="cursor-pointer font-display text-lg font-bold text-chalk">Reference solution</summary>
-            <div className="mt-3 space-y-4 text-sm text-chalk leading-relaxed" data-testid="reference-solution">
-              {boss.bossDeep && (
-                <div>
-                  <h3 className="font-extrabold">Estimate</h3>
-                  <ul className="mt-1 list-disc pl-5 space-y-0.5">{boss.bossDeep.capacity.steps.map((x) => <li key={x}>{x}</li>)}</ul>
-                  <p className="mt-1 font-bold">{boss.bossDeep.capacity.result}</p>
-                </div>
-              )}
-              <div>
-                <h3 className="font-extrabold">API sketch</h3>
-                <pre className="mt-1 whitespace-pre-wrap rounded-2xl border border-[var(--color-rail)] bg-paper-2 p-3 text-[0.8125rem] text-chalk">{boss.boss?.exampleApi}</pre>
-              </div>
-              {boss.bossDeep && (
-                <div>
-                  <h3 className="font-extrabold">Design</h3>
-                  <ol className="mt-1 list-decimal pl-5 space-y-0.5">{boss.bossDeep.architecture.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-                  <DiagramFigure topicId={boss.id} ascii={boss.bossDeep.architecture.diagram} label="Reference architecture" />
-                </div>
-              )}
-              {boss.bossDeep && (
-                <div>
-                  <h3 className="font-extrabold">Deep dives</h3>
-                  {boss.bossDeep.deepDives.map((d) => <p key={d.title} className="mt-1"><span className="font-bold">{d.title}. </span>{d.body}</p>)}
-                </div>
-              )}
-              <p><span className="font-extrabold">Key trade-off: </span>{boss.boss?.tradeoffAnalysis}</p>
-            </div>
-          </details>
-
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-cta" onClick={start}>Retry this scenario</button>
-            <button type="button" className="btn-quiet" onClick={() => { setStartedAt(0); setFinished(false) }}>New mock</button>
-            <Link to={`/topic/${boss.slug}`} className="btn-quiet">Open the {boss.title} boss</Link>
-          </div>
-        </section>
+      {history.length > 0 && (
+        <label className="block text-sm font-extrabold text-dim">
+          Previous mocks on this device
+          <select className="field mt-1 block w-full min-w-0 max-w-2xl text-base" value={session?.id ?? ''}
+            onChange={e => e.currentTarget.value ? open(e.currentTarget.value) : choose(topic.slug)}>
+            <option value="">Choose a saved attempt</option>
+            {history.map((s, i) =>
+              <option key={s.id} value={s.id}>
+                {scenarios.find(t => t.id === s.bossId)?.title} · {s.finished ? 'Review' : 'Resume'} · {new Date(s.startedAt).toLocaleString()} · #{history.length - i}
+              </option>)}
+          </select>
+        </label>
       )}
     </div>
   )
+}
+
+function Brief({ boss }: { boss: BossContent }) {
+  return (
+    <details className="deep-card" data-testid="interview-brief">
+      <summary>Scope and targets</summary>
+      <div className="deep-body space-y-3 text-base">
+        <div className="grid gap-4 sm:grid-cols-3">
+          {([
+            ['Actions', boss.functionalRequirements],
+            ['Targets', boss.nonFunctionalRequirements],
+            ['Out of scope', boss.exclusions],
+          ] as const).map(([title, facts]) => (
+            <div key={title}>
+              <p className="font-extrabold">{title}</p>
+              <ul className="mt-1 ps-4 list-disc space-y-1">
+                {facts.map(line => <li key={line}>{line}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <p>{boss.estimationScenario}</p>
+      </div>
+    </details>
+  )
+}
+
+function promptFor({ boss }: Scenario, stage: number) {
+  return [
+    'Who is waiting for an answer? Pick the main action, a quality target and something you’ll leave out.',
+    boss.estimationScenario + ' Estimate the peak rate and explain one decision it changes.',
+    'Sketch the request and response. ' + boss.apiPrompt,
+    'Draw the path from the caller to the service and the data it needs. Which part must finish before you reply?',
+    boss.deepDivePrompts[0],
+    'What was the hardest choice, what did it cost and what would you test first?',
+  ][stage]
+}
+
+function LiveInterview({ topic, session, save }: SessionProps) {
+  const [now, setNow] = useState(Date.now)
+  // Keep the note being edited independent of the wall clock. A store update can
+  // commit before local state, and must never swap the textarea under the cursor.
+  const [shown, show] = useState(session.stageIndex)
+  const [canvasOpen, openCanvas] = useState(!!session.draft?.nodes.length)
+  const [followUp, askMore] = useState(false)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const { stageIndex, stageStartedAt, startedAt, untimed } = session
+  const reviewing = shown !== stageIndex
+  const overall = overallDeadlineMs(startedAt)
+  const stageEnd = Math.min(overall, stageDeadlineMs(startedAt, stageIndex, stageStartedAt))
+  const notes = notesFor(session)
+  const tick = useEffectEvent(() => {
+    const time = Date.now()
+    setNow(time)
+    if (time >= overall) {
+      save({ ...session, finished: true })
+      return
+    }
+    const next = stageAt(stageIndex, stageStartedAt, time)
+    if (next.stageIndex === stageIndex) return
+    const typing = document.activeElement === input.current || document.activeElement?.closest('[data-calculation]')
+    if (!typing && !reviewing) show(next.stageIndex)
+    save({ ...session, ...next })
+  })
+  useEffect(() => {
+    if (untimed) return
+    const timer = window.setInterval(() => tick(), 1000)
+    const refresh = () => tick()
+    document.addEventListener('visibilitychange', refresh)
+    refresh()
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [untimed])
+  const move = (stage: number) => {
+    show(stage)
+    const time = Date.now()
+    setNow(time)
+    save({ ...session, stageIndex: stage, stageStartedAt: time })
+  }
+  const visit = (step: number) => {
+    if (untimed) move(step)
+    else show(step)
+  }
+  const write = (text: string) => {
+    const stageNotes = [...notes]
+    stageNotes[shown] = text
+    save({ ...session, notes: stageNotes.filter(Boolean).join('\n\n'), stageNotes })
+  }
+  const showCanvas = canvasOpen || shown === 3
+  return (
+    <div className="design-workspace space-y-4">
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-sm text-dim">{untimed ? 'Untimed mock' : 'Mock interview'}</p>
+          <h1 className="text-xl sm:text-2xl">{topic.title}</h1>
+        </div>
+        {!untimed && (
+          <div aria-label="Interview clock" role="timer" className="font-bold text-dim text-sm text-end">
+            <span className="block text-2xl font-display tabular-nums text-chalk" data-testid="interview-overall-timer">
+              {clockTime(remainingMs(overall, now))}
+            </span>
+            {SHORT[stageIndex]} · <span className="tabular-nums">{clockTime(remainingMs(stageEnd, now))}</span>
+          </div>
+        )}
+      </header>
+      <StageRail label="Interview notes" current={shown} onChoose={visit} items={SHORT.map((text, i) => ({
+        text, done: !!notes[i]?.trim() || (i === 3 && !!session.draft?.nodes.length), detail: untimed ? undefined : INTERVIEW_STAGE_MINUTES[i] + ' min',
+      }))} />
+      <div aria-live="polite">
+        {reviewing && <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-gold-soft px-3 text-sm font-bold">
+          <span>The clock is on {STAGES[stageIndex]!.label}.</span>
+          <button type="button" className="btn-text text-teal" onClick={() => show(stageIndex)}>Return to that stage</button>
+        </div>}
+        <h2 className="text-xl mt-2">Stage {shown + 1} · {STAGES[shown]!.label}</h2>
+        <p className="mt-2 max-w-prose text-lg font-bold leading-snug">
+          {shown === 4 && followUp ? topic.boss.deepDivePrompts[1] : promptFor(topic, shown)}
+        </p>
+      </div>
+      {shown === 4 && topic.boss.deepDivePrompts[1] && <button type="button" className="btn-text text-teal text-sm" onClick={() => askMore(!followUp)}>
+        {followUp ? 'Return to the first question' : 'Ask me a follow-up'}
+      </button>}
+      <Brief boss={topic.boss} />
+      <div>
+        <label className="font-extrabold flex flex-wrap justify-between items-baseline gap-x-2 mb-1" htmlFor="mock-notes">
+          Notes for {STAGES[shown]!.label.toLowerCase()}
+          <span className="text-sm text-dim font-bold">Saved on this device</span>
+        </label>
+        <textarea id="mock-notes" ref={input} rows={4} className="field w-full leading-relaxed text-base"
+          value={notes[shown] ?? ''} onChange={e => write(e.currentTarget.value)} />
+        {shown === 1 && <div data-calculation>
+          <Calculator button="Add to notes" onApply={(value, expression) => {
+            write([notes[shown]?.trimEnd(), expression + ' = ' + value].filter(Boolean).join('\n'))
+            input.current?.focus()
+          }} />
+        </div>}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {shown !== 3 && <button type="button" className="btn-text text-teal text-sm" data-testid="open-canvas" aria-expanded={showCanvas}
+          onClick={() => openCanvas(!canvasOpen)}>{showCanvas ? 'Hide canvas' : 'Open canvas'}</button>}
+        <div className="flex items-center flex-wrap gap-2 ms-auto">
+          <button type="button" className="btn-quiet btn-sm" onClick={() => save({ ...session, finished: true })}>
+            {untimed || stageIndex === STAGES.length - 1 ? 'Finish mock' : 'Finish early'}
+          </button>
+          {stageIndex < STAGES.length - 1 && !reviewing &&
+            <button type="button" className="btn-cta btn-sm" onClick={() => move(stageIndex + 1)}>Next stage</button>}
+        </div>
+      </div>
+      {showCanvas && (
+        <BossCanvas initial={session.draft as CanvasSnapshot | undefined}
+          onChange={canvas => saveDrawing(session, save, canvas)} />
+      )}
+      <p className="text-sm text-dim font-bold">
+        {untimed ? 'Choose a stage to revisit it.' : 'Switching notes keeps the clock running. Next stage moves the clock forward.'}
+      </p>
+      <Link className="btn-text text-teal" to={`/interview?scenario=${topic.slug}`} replace>Save and leave mock</Link>
+    </div>
+  )
+}
+
+function saveDrawing(session: InterviewSession, save: SessionProps['save'], canvas: CanvasSnapshot) {
+  save({ ...session, draft: { ...canvas, stageAnswers: {}, updatedAt: new Date().toISOString() } })
+}
+
+function Review({ topic, session, save, retry, choose }: SessionProps & { retry: () => void; choose: () => void }) {
+  const [stage, setStage] = useState(0)
+  const notes = notesFor(session)
+  const ratings = session.selfAssessment ?? {}
+  const drawing = session.draft?.nodes.length ? session.draft as CanvasSnapshot : undefined
+  const target = useRef<HTMLHeadingElement>(null)
+  const focusTitle = useRef(false)
+  const jump = (to: number) => {
+    if (to === stage) {
+      target.current?.focus()
+      return
+    }
+    focusTitle.current = true
+    setStage(to)
+  }
+  useLayoutEffect(() => {
+    if (focusTitle.current) {
+      target.current?.focus({ preventScroll: true })
+      target.current?.scrollIntoView({ block: 'start' })
+      focusTitle.current = false
+    }
+  }, [stage])
+  return (
+    <section className="space-y-4" aria-labelledby="mock-summary">
+      <div className="flex items-center gap-3">
+        <Mascot mood={hasWork(session) ? 'happy' : 'think'} size={68} />
+        <div>
+          <p className="font-extrabold text-sm text-teal-shadow">Mock finished</p>
+          <h1 className="text-2xl sm:text-3xl leading-tight" id="mock-summary">{topic.title}</h1>
+        </div>
+      </div>
+      {!hasWork(session) && <p className="text-sm text-dim font-bold" data-testid="no-badge-note">
+        Add notes or a sketch in your next mock to earn the interview badge.
+      </p>}
+      <div>
+        <h2 className="text-lg mb-2">Compare your answers</h2>
+        <StageRail label="Review interview stages" items={SHORT.map((text, i) => ({
+          text, done: !!notes[i]?.trim() || (i === 3 && !!drawing),
+        }))} current={stage} onChoose={setStage} />
+      </div>
+      <div>
+        <h3 className="text-xl scroll-mt-20" ref={target} tabIndex={-1}>{STAGES[stage]!.label}</h3>
+        <p className="mt-1 text-dim font-bold">{promptFor(topic, stage)}</p>
+      </div>
+      <div className={stage === 3 ? 'space-y-4' : 'grid gap-4 md:grid-cols-2'}>
+        <section className="min-w-0 rounded-2xl bg-sky-wash p-4">
+          <h4 className="font-display text-lg">Your answer</h4>
+          <p className="mt-2 whitespace-pre-wrap">{notes[stage]?.trim() || 'You left no written notes for this stage.'}</p>
+          {stage === 3 && drawing && <div className="mt-3"><BossCanvas initial={drawing} /></div>}
+        </section>
+        <section className="panel min-w-0 p-4 space-y-2" data-testid="reference-solution">
+          <h4 className="font-display text-lg">One possible answer</h4>
+          <Reference topic={topic} stage={stage} />
+        </section>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {stage > 0 && <button type="button" className="btn-quiet btn-sm" onClick={() => jump(stage - 1)}>Previous</button>}
+        {stage < STAGES.length - 1 && <button type="button" className="btn-quiet btn-sm ms-auto" onClick={() => jump(stage + 1)}>
+          Next · {SHORT[stage + 1]}
+        </button>}
+      </div>
+      <details className="deep-card">
+        <summary>Rate your interview · {RUBRIC.filter(r => ratings[r.key]).length} of {RUBRIC.length}</summary>
+        <div className="deep-body">
+          <p className="text-sm text-dim mb-2">Choose 1 for something to revisit and 5 for something you could explain to a teammate.</p>
+          {RUBRIC.map(r =>
+            <fieldset key={r.key} className="border-t-2 border-rail py-3 min-w-0">
+              <legend className="font-extrabold pe-2">{r.label}</legend>
+              <p>{r.ask}</p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <div className="flex gap-1 min-w-0">
+                  {[1, 2, 3, 4, 5].map(n =>
+                    <label key={n} className={`rating-btn relative grid place-items-center focus-within:outline-2 focus-within:outline-teal ${ratings[r.key] === n ? 'rating-btn-on' : ''}`}>
+                      <input type="radio" name={r.key} value={n} className="absolute inset-0 !size-full cursor-pointer opacity-0"
+                        checked={ratings[r.key] === n} onChange={() => save({ ...session, selfAssessment: { ...ratings, [r.key]: n } })} />
+                      {n}
+                    </label>)}
+                </div>
+                {ratings[r.key] && ratings[r.key]! < 4 &&
+                  <button type="button" className="btn-text text-teal" onClick={() => jump(r.step)}>
+                    Review {SHORT[r.step]}
+                  </button>}
+              </div>
+            </fieldset>)}
+        </div>
+      </details>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-cta" onClick={retry}>Retry this scenario</button>
+        <button type="button" className="btn-quiet" onClick={choose}>New mock</button>
+        <Link to={`/boss/${topic.slug}`} className="btn-text text-teal">Try the scored challenge</Link>
+      </div>
+    </section>
+  )
+}
+
+function Reference({ topic, stage }: { topic: Scenario; stage: number }) {
+  const { boss, bossDeep: b } = topic
+  if (!b) return <p>{boss.referenceNotes}</p>
+  switch (stage) {
+    case 0:
+      return <>
+        <p>{b.pitch}</p>
+        <ul className="list-disc ps-5 space-y-1">{[...boss.functionalRequirements, ...boss.nonFunctionalRequirements].map(text => <li key={text}>{text}</li>)}</ul>
+        <p className="text-sm font-bold text-dim">Leave out {boss.exclusions.join(' and ')}.</p>
+      </>
+    case 1:
+      return <>
+        <ol className="list-decimal ps-5 space-y-2">{b.capacity.steps.map(text => <li key={text}>{text}</li>)}</ol>
+        <p className="font-bold">{b.capacity.result}</p>
+      </>
+    case 2:
+      return <>
+        <pre className="rounded-xl p-3 text-sm whitespace-pre-wrap bg-paper-2">{boss.exampleApi}</pre>
+        <p>{topic.questions.find(q => q.tags?.includes('api'))?.explanation}</p>
+      </>
+    case 3:
+      return <>
+        <DiagramFigure topicId={topic.id} ascii={b.architecture.diagram} sketch={topic.sketch} label="Reference architecture" />
+        <ol className="list-decimal ps-5 space-y-2">{b.architecture.steps.map(text => <li key={text}>{text}</li>)}</ol>
+      </>
+    case 4:
+      return b.deepDives.map(d => <div key={d.title}><p className="font-extrabold">{d.title}</p><p>{d.body}</p></div>)
+    default:
+      return <>
+        <p>{boss.tradeoffAnalysis}</p>
+        <p className="font-extrabold">Check your closing answer</p>
+        <ul className="list-disc ps-5 space-y-1">{b.rubric.map(text => <li key={text}>{text}</li>)}</ul>
+      </>
+  }
 }

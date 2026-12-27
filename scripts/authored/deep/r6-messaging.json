@@ -7,14 +7,14 @@
       "queue-flow"
     ],
     "mechanism": {
-      "title": "The life of a message in a work queue",
+      "title": "What makes it safe to let the customer leave?",
       "steps": [
-        "The producer (for example the order service) writes a message such as “send receipt for order 123” to the queue and returns to the user immediately.",
-        "The broker stores the message durably (on disk, often replicated) and makes it visible to consumers.",
-        "A worker receives the message; the broker hides it from other workers for a visibility timeout or marks it unacknowledged.",
-        "The worker does the job and acknowledges. Only then does the broker delete the message.",
+        "Treat “send the receipt for order 123” as a piece of work with a stable ID. Save that intention with the order. A small background publisher can deliver pending entries to a message broker, the service responsible for holding and delivering jobs.",
+        "Wait for the broker’s confirmation before marking the pending entry as published. A failure at this boundary can send the same job twice. Give the worker and the downstream provider a way to recognise that both messages refer to receipt 123.",
+        "A worker claims the job. In a queue with a visibility timeout, the broker ordinarily hides that message from other workers while it’s being handled. Choose a timeout long enough for a typical delivery and extend it if the job is still making progress.",
+        "Once the provider accepts the email, save the outcome and acknowledge the job by the mechanism the queue expects. Some queues require an explicit delete. Acknowledging before the work finishes can lose the only remaining reminder after a crash.",
         "If the worker crashes or the timeout expires without an acknowledgement, the message becomes visible again and another worker retries it, so handlers must be idempotent.",
-        "After a set number of failed attempts (say 5), the message moves to a dead-letter queue (DLQ) for inspection, so one poison message does not block or loop forever."
+        "Limit attempts. A temporary network failure might recover after a delay, but a badly formatted message will keep failing. A dead-letter queue gives operators somewhere to investigate those records. Alert on the oldest waiting job as well as the queue length."
       ]
     },
     "useWhen": [
@@ -52,32 +52,31 @@
           "High-throughput event streams, many consumers"
         ],
         [
-          "Direct synchronous call",
-          "Exactly the call",
-          "n/a",
-          "When the caller needs the answer now"
+          "Direct call",
+          "Caller waits for the outcome",
+          "Application dependent",
+          "Decisions needed before continuing"
         ]
       ]
     },
     "numbers": {
-      "title": "Sizing workers for a burst",
+      "title": "When do the last emails go out?",
       "assumptions": [
-        "Sale spike: 50,000 receipt jobs per minute for 10 minutes",
-        "Each job takes 200 ms; one worker does 5 jobs per second",
-        "Acceptable backlog: cleared within 20 minutes of the spike starting"
+        "At the end of a sale 30,000 jobs are still waiting.",
+        "Two workers together complete 4,000 jobs per minute.",
+        "Normal traffic resumes at 3,000 jobs per minute."
       ],
       "steps": [
-        "Arrival rate = 50,000 ÷ 60 ≈ 833 jobs per second.",
-        "Total jobs = 50,000 × 10 = 500,000.",
-        "To finish within 20 minutes (1,200 seconds) needs 500,000 ÷ 1,200 ≈ 417 jobs per second.",
-        "Workers needed = 417 ÷ 5 ≈ 84; to keep pace with the peak instead would need 833 ÷ 5 ≈ 167."
+        "The workers have 4,000 − 3,000 = 1,000 completions per minute to spare.",
+        "At that rate the queue returns to empty in 30 minutes.",
+        "One extra worker raises capacity to 6,000 per minute. The spare capacity is now 3,000 per minute and the backlog clears in ten minutes."
       ],
-      "result": "The queue lets about 84 workers handle a peak that would otherwise need about 167, at the cost of receipts arriving up to 20 minutes late."
+      "result": "Use spare capacity to estimate the time until the whole queue empties. An individual job near the front can finish much sooner."
     },
     "india": {
-      "title": "Order confirmation SMS during a sale",
-      "label": "Illustrative estimate",
-      "body": "When a big festive sale starts at midnight, an e-commerce checkout may confirm orders far faster than its SMS provider accepts messages. Calling the SMS gateway inside checkout would make every order slow, and a provider outage would fail payments. Instead checkout commits the order, puts “send confirmation” on a queue, and returns. Workers send SMS at the provider’s permitted rate (also respecting DLT template rules for commercial SMS in India), retry on errors with backoff, and move messages with invalid numbers to a DLQ. Customers might get their SMS a minute late during the peak, which they will not notice; failed checkouts they would."
+      "title": "A sale ends before the messages do",
+      "label": "Illustrative design",
+      "body": "A shop in Surat takes orders faster than its messaging provider can send confirmations. The website immediately shows a saved order number. Workers send messages at the allowed rate and expose the age of the oldest unsent confirmation. A customer who hasn’t received a message can still open order history. When the provider recovers, the team checks that the queue is shrinking and that retries aren’t producing duplicate receipts."
     },
     "pitfalls": [
       {
@@ -90,17 +89,17 @@
       }
     ],
     "takeaways": [
-      "Queues decouple the user-facing request from slow work.",
-      "They buffer spikes so you size workers for the average plus backlog, not the peak.",
-      "Delivery is at least once; make handlers idempotent.",
-      "Always configure retries with backoff and a dead-letter queue."
+      "Put work in a queue when the caller can continue without its result.",
+      "Persist the job before relying on a future worker.",
+      "Expect a job to arrive again if its acknowledgement goes missing.",
+      "Estimate recovery using the capacity left after new arrivals."
     ],
     "extraQuestions": [
       {
         "id": "t36-d1",
         "type": "multiple_choice",
         "concept": "buffer",
-        "prompt": "500,000 jobs must be cleared within 1,200 seconds, and each worker does 5 jobs/s. About how many workers are needed?",
+        "prompt": "Each worker finishes five jobs per second. What’s the smallest team that can clear 500,000 jobs in 1,200 seconds?",
         "choices": [
           {
             "id": "a",
@@ -122,10 +121,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "500,000 ÷ 1,200 ≈ 417 jobs/s; 417 ÷ 5 ≈ 84 workers."
+        "explanation": "One worker finishes 6,000 jobs in the available time. With 83 workers 2,000 jobs remain, so you need 84."
       }
     ],
-    "diagram": "producer -> [ queue | m1 m2 m3 ... ] -> worker (ack) \n                        |  after 5 failures\n                        v\n                      [ DLQ ] -> alert, inspect, replay"
+    "diagram": "Save order 123 and its email job together.\nCheckout → confirmation in 180 ms\nJob → queue → worker → email service\nSuccess → acknowledge the job"
   },
   "37": {
     "teaches": [
@@ -135,14 +134,14 @@
       "replay"
     ],
     "mechanism": {
-      "title": "How Kafka stores and serves events",
+      "title": "Follow a record and two independent bookmarks",
       "steps": [
-        "A topic is split into partitions. Each partition is an append-only log on disk; every record gets an increasing offset.",
-        "The producer picks a partition by hashing the record key (for example order_id), so all events for one key land in one partition, in order.",
-        "Each partition has a leader broker and followers. With acks=all, a write is acknowledged once all in-sync replicas have it; with min.insync.replicas = 2 and replication factor 3, one broker can fail without losing acknowledged data.",
-        "Consumers in a consumer group split the partitions: each partition is read by exactly one consumer in the group, so parallelism is capped by the partition count.",
-        "Consumers commit their offset (position). After a crash they resume from the last committed offset, which can reprocess some records, so processing must be idempotent.",
-        "Records stay for the retention period (for example 7 days) regardless of whether they have been read, so a new consumer group or a fixed bug can replay history from an earlier offset."
+        "A broker stores a topic partition as a sequence of appended records. Each record has an offset within that partition. A reader therefore needs both the partition identifier and an offset to find a position. Two groups can be at different offsets for the same partition.",
+        "With a key-based partitioner, a producer uses an order ID to choose a partition. Keep that rule and the number of partitions stable when order matters. Changing the partition count can move future records for a key while older events remain in the original partition.",
+        "Each partition has a leader and can have followers. With acks=all, a successful write waits for all in-sync replicas. A minimum in-sync setting of two can stop the producer getting success with only one remaining copy. This gives up writes during some failures to protect the data.",
+        "In a standard consumer group, one member owns each assigned partition at a time. A member can read several partitions. Adding or removing a member can change the assignment, so a worker needs to know when to stop processing and release the partitions it had.",
+        "A committed offset normally points to the next record to read. Commit after finishing the work and a crash can repeat some work. Commit before processing and a crash can skip unfinished work. Design for a repeated delivery when the effect is outside Kafka.",
+        "A retention policy can keep old records even after readers move on. If the records still exist, a repaired reporting job can replay them from earlier offsets. Check both time and size limits, and whether compaction may have removed intermediate versions."
       ]
     },
     "useWhen": [
@@ -176,36 +175,35 @@
           "Usually best effort"
         ],
         [
-          "Scaling consumers",
-          "Up to the number of partitions",
-          "Add workers freely"
+          "Scaling readers",
+          "Limited by partition count in a standard group",
+          "Depends on available jobs and queue limits"
         ],
         [
-          "Per-message retry",
-          "Manual (retry topics)",
-          "Built in, with DLQ"
+          "Retry handling",
+          "Consumer policy or retry stream",
+          "Depends on acknowledgement and redelivery rules"
         ]
       ]
     },
     "numbers": {
-      "title": "Choosing a partition count",
+      "title": "Can a report catch up before lunch?",
       "assumptions": [
-        "Peak 60,000 events per second",
-        "One consumer instance processes 2,500 events per second",
-        "Plan for 2× growth"
+        "The report is 9 million records behind at 11:00.",
+        "New records arrive at 30,000 per second.",
+        "The analytics group can process 35,000 per second in total."
       ],
       "steps": [
-        "Consumers needed today = 60,000 ÷ 2,500 = 24.",
-        "With 2× growth = 24 × 2 = 48 consumers.",
-        "Since one partition is read by at most one consumer in a group, the topic needs at least 48 partitions.",
-        "Choose a round number such as 64 to allow headroom; increasing partitions later changes which partition a key maps to."
+        "The group clears 35,000 − 30,000 = 5,000 old records per second.",
+        "9 million ÷ 5,000 = 1,800 seconds of catch-up time, or 30 minutes.",
+        "At noon the report should be current if this rate holds and the backlog is spread across partitions the group can process in parallel."
       ],
-      "result": "Partition count caps consumer parallelism, so size it for future peak throughput divided by per-consumer throughput, with headroom."
+      "result": "Estimate the gap for each partition too. One hot key can leave a single partition behind even when the total rate looks healthy."
     },
     "india": {
-      "title": "Order events in a quick-commerce app",
-      "label": "Illustrative estimate",
-      "body": "Each order in a 10-minute grocery delivery app emits events: placed, packed, picked up, delivered. They go to an orders topic keyed by order_id, so one order’s events stay in sequence. The rider-assignment service, the customer notification service, the analytics pipeline and the fraud checker each read the topic through their own consumer group at their own pace. When the analytics team finds a bug in how they computed delivery times, they deploy the fix and replay the last seven days from the retained log instead of asking every other team to resend data."
+      "title": "Replay a week without emailing anyone",
+      "label": "Illustrative example",
+      "body": "A grocery app measured delivery time from the wrong event. The order log still has a week of records. Can the team redo the figures without sending every receipt again? Start a separate analytics group at the earlier positions, rebuild a temporary report and compare a few deliveries with their timestamps. The email group keeps its own bookmarks. Leave it running where it was."
     },
     "pitfalls": [
       {
@@ -218,42 +216,42 @@
       }
     ],
     "takeaways": [
-      "Partitions give per-key ordering and parallelism.",
-      "Consumer parallelism per group is capped by the partition count.",
-      "Retention enables replay and many independent consumer groups.",
-      "acks=all with replication factor 3 and min.insync.replicas 2 survives one broker failure."
+      "Events are ordered inside a partition.",
+      "Members of one standard group divide partitions.",
+      "Independent groups keep their own offsets.",
+      "A replay depends on retention and handlers that can process a record again."
     ],
     "extraQuestions": [
       {
         "id": "t37-d1",
         "type": "multiple_choice",
         "concept": "consumer-groups",
-        "prompt": "A topic has 12 partitions and a consumer group runs 20 instances. What happens?",
+        "prompt": "Twenty consumers share twelve busy partitions in one standard group. At the maximum assignment, how many have nothing to read?",
         "choices": [
           {
             "id": "a",
-            "label": "12 instances get partitions and 8 sit idle"
+            "label": "Eight have no assigned partition"
           },
           {
             "id": "b",
-            "label": "All 20 share every partition equally"
+            "label": "None, the group splits each partition"
           },
           {
             "id": "c",
-            "label": "Kafka adds 8 partitions automatically"
+            "label": "Twelve stay idle until a producer restarts"
           },
           {
             "id": "d",
-            "label": "Ordering is lost for every key"
+            "label": "Only one waits to coordinate the group"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Each partition goes to at most one consumer in a group, so parallelism is capped at 12."
+        "explanation": "Only twelve can own a partition at once. The other eight can take over after a reassignment, but don’t raise that limit."
       }
     ],
-    "diagram": "producer --key=order_id--> topic orders\n  P0: [0][1][2][3]... -> consumer A (group: notify)\n  P1: [0][1][2]...    -> consumer B (group: notify)\n  same partitions also read by group: analytics (own offsets)"
+    "diagram": "Orders partition    42  43  44  45\nOffsets              0   1   2   3\nEmail reads two → resumes at 2\nAnalytics reads one → resumes at 1"
   },
   "38": {
     "teaches": [
@@ -263,14 +261,14 @@
       "hybrid"
     ],
     "mechanism": {
-      "title": "Fan-out on write, fan-out on read, and the hybrid",
+      "title": "From one event to many timelines",
       "steps": [
-        "Pub/sub basics: a publisher sends an event to a topic; every subscriber receives its own copy, unlike a queue where workers compete for one copy.",
+        "A publisher sends an event to a topic. Each interested service uses its own subscription. Within a subscription, several workers may share the jobs. This distinction matters if both search and notifications need every event but each wants to process its copy only once.",
         "Fan-out on write (push): when a user posts, a worker writes the post id into the timeline cache of every follower. Reading a feed is then one fast lookup.",
-        "Fan-out on read (pull): store the post once; when a user opens their feed, fetch recent posts from everyone they follow and merge them. Writes are cheap, reads are expensive.",
+        "For fan-out on read, keep an author’s posts together. When a follower opens the feed, gather recent entries from the accounts they follow, combine them and return one page. Batch requests and reuse popular lists where possible. A visitor following a thousand people can still trigger a lot of work.",
         "Celebrity problem: an account with 10 million followers makes push cost 10 million writes per post, and the feed of people following it is delayed while workers catch up.",
-        "Hybrid: push posts from ordinary accounts; for accounts above a threshold (say 100,000 followers), skip the push and merge their recent posts at read time.",
-        "Feeds keep only the latest few hundred ids per user in cache; older pages are rebuilt from storage."
+        "The hybrid approach uses both paths. Estimate how many inserts one post would create and how often those followers actually visit. If preparing a timeline entry for every follower would crowd out other work, place the author in the group you fetch on demand.",
+        "A timeline cache can keep a short list of recent IDs. Fetch older pages from durable storage. For stable scrolling, include a unique post ID alongside the time in the cursor and handle a post appearing in both sources while an author changes delivery method."
       ]
     },
     "useWhen": [
@@ -296,16 +294,16 @@
           "Celebrity posts are very expensive"
         ],
         [
-          "Pull (fan-out on read)",
-          "One write",
-          "One query per followed account, then merge",
-          "Slow reads for heavy followers"
+          "Pull on read",
+          "Store one original",
+          "Fetch and merge recent author lists",
+          "More work on each visit"
         ],
         [
           "Hybrid",
-          "Push for normal, none for celebrities",
-          "Cache read plus a few celebrity lookups",
-          "More logic, two paths to test"
+          "Prepare most entries",
+          "Merge a few shared lists",
+          "Handle overlap when an author switches paths"
         ]
       ]
     },
@@ -324,32 +322,32 @@
       "result": "Pushing to 10 million followers takes the whole fan-out fleet 50 seconds per post; the hybrid model removes that cost."
     },
     "india": {
-      "title": "A cricketer’s post during a match",
-      "label": "Illustrative estimate",
-      "body": "When a star Indian cricketer with tens of millions of followers posts after a match, a pure push model would generate tens of millions of timeline writes in seconds, delaying posts from everyone else. Social apps handle such accounts differently: the post is stored once, and when a follower opens their feed, the app merges their pushed timeline with the latest posts from the few celebrity accounts they follow. Ordinary users, who have a few hundred followers, still get push delivery, so their friends see posts instantly. We describe the general technique; it is not a claim about any specific app’s internal thresholds."
+      "title": "One post after the final",
+      "label": "Illustrative example",
+      "body": "Ravi follows a classmate and a player with ten million fans. They post within seconds of each other after a match. Copying the player’s update to every feed could hold up the classmate’s message. Prepare the smaller feed as usual. When Ravi opens the app, merge it with the player’s recent posts. Check what he sees if a post moves between the two sources while he scrolls."
     },
     "pitfalls": [
       {
-        "trap": "Choosing pure push without addressing celebrities.",
-        "say": "“Push for accounts under about 100,000 followers; above that, pull at read time and merge.”"
+        "trap": "Picking the same threshold for every feed.",
+        "say": "Measure inserts per post and merge time per visit. Test the threshold with the busiest authors and the busiest readers."
       },
       {
-        "trap": "Confusing pub/sub with a queue.",
-        "say": "“In pub/sub each subscriber gets every event; in a queue, competing workers each get a share.”"
+        "trap": "Letting search and email compete for one event.",
+        "say": "Give each service a subscription, then divide its copy of the work among its own workers."
       }
     ],
     "takeaways": [
-      "Pub/sub copies each event to every subscriber.",
-      "Push makes reads cheap, pull makes writes cheap.",
-      "Skewed follower counts call for a hybrid.",
-      "Quantify fan-out as followers divided by worker throughput."
+      "Give independent readers their own subscriptions.",
+      "Push pays for each follower at post time.",
+      "Pull pays when someone opens the feed.",
+      "Compare the cost of one popular post with the cost of many extra lookups."
     ],
     "extraQuestions": [
       {
         "id": "t38-d1",
         "type": "multiple_choice",
         "concept": "celebrity",
-        "prompt": "Fan-out workers write 200,000 entries/s. How long does pushing one post to 10 million followers take?",
+        "prompt": "Workers can insert 200,000 timeline entries a second. How much of their time would one post to ten million followers consume?",
         "choices": [
           {
             "id": "a",
@@ -371,10 +369,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "10,000,000 ÷ 200,000 = 50 seconds of the whole fleet’s capacity."
+        "explanation": "Ten million divided by 200,000 is 50 seconds if the entire fleet works on this one post. Sharing workers with other tasks makes completion slower."
       }
     ],
-    "diagram": "post by normal user -> fan-out workers -> follower timelines (push)\npost by celebrity   -> stored once\nfeed open -> read own timeline + fetch celebrity posts -> merge by time"
+    "diagram": "Classmate → add to Ravi’s timeline now\nTeam → save once in the team’s list\nOpen feed → merge both by time → show once"
   },
   "39": {
     "teaches": [
@@ -384,13 +382,13 @@
       "exactly-once"
     ],
     "mechanism": {
-      "title": "Where duplicates and losses come from",
+      "title": "Inspect each boundary where progress gets saved",
       "steps": [
-        "At-most-once: the consumer acknowledges (or commits the offset) before processing. If it crashes mid-way, the message is gone. Simple and lossy.",
-        "At-least-once: the consumer processes, then acknowledges. If it crashes after processing but before acknowledging, the message is redelivered and processed again.",
+        "A consumer can save its position before doing the work. That prevents this consumer from replaying the record after a restart, but a crash can leave a gap between the saved bookmark and the actual work. Make sure a lost sample is acceptable if you choose this pattern.",
+        "Reversing those steps gives the opposite failure window. Suppose the database has the shipment for S7 but the last saved position says S6 is complete. On restart the next worker sees S7. It needs a way to recognise the earlier result.",
         "Producers duplicate too: if an acknowledgement from the broker is lost, the producer retries and the broker may store the message twice (Kafka’s idempotent producer removes this particular duplicate).",
-        "Exactly-once effect is built from at-least-once delivery plus idempotent processing: deduplicate by a message id, or make the write itself idempotent (upsert by key).",
-        "Kafka transactions give exactly-once within Kafka (read, process, write to another topic, commit offset atomically), but side effects outside Kafka such as sending an email still need idempotency.",
+        "Insert an event ID and apply the related database change in one transaction. If the ID already exists, check that it belongs to the same intended operation and return the recorded result. An upsert that increments a field on every call can still double-count the event.",
+        "Kafka transactions can commit consumed offsets together with records published to other Kafka topics. With the appropriate consumer isolation, other readers see committed output. An external courier or mail provider is outside this transaction. Protect that separate effect at the point where it happens.",
         "Retries use exponential backoff with jitter (for example 1 s, 2 s, 4 s with random spread) so failing consumers do not hammer a recovering dependency in sync."
       ]
     },
@@ -418,15 +416,15 @@
         ],
         [
           "At least once",
-          "No",
+          "Retry until acknowledged within the delivery contract",
           "Possible",
-          "Ack after processing, retry on failure"
+          "Acknowledge after processing"
         ],
         [
           "Exactly-once effect",
-          "No",
-          "Absorbed",
-          "At least once plus dedup or idempotent writes"
+          "Requires reliable input and recovery",
+          "Repeated attempts have one effect",
+          "Atomically record progress with the change"
         ]
       ]
     },
@@ -445,36 +443,36 @@
       "result": "Five doubling retries span about 31 seconds at most; jitter spreads the herd so the dependency can recover."
     },
     "india": {
-      "title": "Duplicate payment webhooks from a gateway",
-      "label": "Illustrative estimate",
-      "body": "Indian payment gateways deliver webhooks (for example “payment captured”) at least once and retry if your server does not return success quickly. If a merchant’s server credits the order and then times out before replying, the gateway sends the same event again. A naive handler would mark the order paid twice or send two “thank you” emails and ship twice. The fix is to record each gateway event id in a table with a unique constraint, inside the same transaction as the order update, and treat a duplicate insert as “already done”. The gateway’s retries then become harmless."
+      "title": "The courier accepted a request but the reply went missing",
+      "label": "Illustrative design",
+      "body": "A shop in Chennai sends a shipment request to a courier. The courier creates a tracking number but the shop’s connection drops before it can save it. The shop needs to look up the shipment using its original order reference, or retry with an ID the courier recognises. Recording a unique event inside the shop helps its own database. The courier needs to cooperate to avoid a second parcel."
     },
     "pitfalls": [
       {
-        "trap": "“We use exactly-once delivery.”",
-        "say": "“Delivery is at least once; I get an exactly-once effect by deduplicating on the event id in the same transaction as the update.”"
+        "trap": "Describing an entire system as exactly once.",
+        "say": "Name the effect, the place where it is recorded and what happens when the reply disappears."
       },
       {
         "trap": "Retrying without backoff.",
         "say": "“Retries use exponential backoff with jitter and a cap, then go to a DLQ.”"
       },
       {
-        "trap": "Assuming Kafka transactions make an email send exactly-once.",
-        "say": "“Kafka transactions cover reads and writes inside Kafka; the email side effect still needs its own dedup record keyed by the event id.”"
+        "trap": "Assuming a database transaction also covers a call to an outside provider.",
+        "say": "Check whether the provider accepts a stable key or offers a way to retrieve an earlier outcome."
       }
     ],
     "takeaways": [
-      "At-most-once loses, at-least-once duplicates; pick deliberately.",
-      "Exactly-once is an effect built from idempotency, not a network property.",
-      "Producers and consumers both create duplicates.",
-      "Use exponential backoff with jitter and a DLQ."
+      "The order of work and acknowledgement determines the failure window.",
+      "Duplicates can come from a producer or a consumer.",
+      "Tie a repeated operation to one recorded outcome.",
+      "Use backoff and jitter to avoid a synchronised rush."
     ],
     "extraQuestions": [
       {
         "id": "t39-d1",
         "type": "multiple_choice",
         "concept": "duplicates",
-        "prompt": "A consumer processes a message, then crashes before acknowledging it. Under at-least-once delivery, what happens?",
+        "prompt": "The queue never receives the acknowledgement after a successful update. Under at-least-once delivery, what should the worker be ready for?",
         "choices": [
           {
             "id": "a",
@@ -496,10 +494,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "Without the acknowledgement the broker redelivers, so the handler must be idempotent."
+        "explanation": "Another attempt can arrive. Check whether this event already changed the database before changing it again."
       }
     ],
-    "diagram": "process -> crash before ack -> redelivered -> process again\n            (at least once)        dedup table: event_id UNIQUE -> second time = no-op"
+    "diagram": "Shipment S7 saved → worker stops before reply\nQueue delivers S7 again → find saved result\nAcknowledge S7 without a second shipment."
   },
   "40": {
     "teaches": [
@@ -508,14 +506,14 @@
       "natural"
     ],
     "mechanism": {
-      "title": "How an idempotency key makes a retry safe",
+      "title": "Decide what a repeated request means",
       "steps": [
-        "The client generates a unique key (a UUID) for the operation, such as “pay ₹500 for order 123”, and sends it with the request in a header like Idempotency-Key.",
-        "The server, in one transaction, inserts the key into an idempotency table with status “in progress”. A unique constraint makes a second insert with the same key fail.",
-        "If the insert succeeds, the server performs the operation and stores the response (status code and body) against the key, then commits.",
-        "If the client times out and retries with the same key, the insert fails; the server returns the stored response instead of charging again.",
-        "If the first request is still in progress, the retry gets “conflict, try later” rather than running in parallel.",
-        "Keys expire after a window such as 24 hours; the server also checks that a retried key comes with the same request body, rejecting reuse of a key for a different operation."
+        "Assign one opaque key to a user action. A client can put it in an Idempotency-Key header when the API supports that convention. Keep it with the pending operation across a timeout or app restart. Generating a new value per network call loses the link between attempts.",
+        "Scope the key to the account and operation. Verify permissions and the request details before returning any previous response. Two shoppers can pick the same key string without being entitled to see one another’s orders.",
+        "If the entire effect is local, use a unique key in the transaction that saves the order. Save enough information to return the outcome again. Commit those records together. On a failure before commit, the attempt can roll back as a unit.",
+        "If two calls race, a unique insert can block while the first transaction finishes. Handle the conflict according to the database’s rules. After a successful commit, retrieve the stored outcome and verify that the later request represents the same action.",
+        "For a remote effect like a payment, the database transaction doesn’t include the provider. Save a pending operation, pass a stable key to the provider and record its response. If the provider’s response is lost, recover its status before authorising another attempt.",
+        "Choose a retention period that covers real retry delays. Once a key expires, a late retry might be treated as new. Important operations can also need a permanent business reference, such as a unique settlement ID, plus a way to reconcile uncertain outcomes."
       ]
     },
     "useWhen": [
@@ -523,7 +521,7 @@
       "Consumers of at-least-once queues and webhooks."
     ],
     "avoidWhen": [
-      "Naturally idempotent operations such as PUT setting a value or DELETE by id do not need a separate key.",
+      "A separate key can be unnecessary when setting a known resource to a fixed state. Check for extra effects such as sending a notification.",
       "Do not check and then insert in two steps without a unique constraint; two concurrent retries can both pass the check."
     ],
     "tradeoffs": {
@@ -563,21 +561,21 @@
         "Each row about 500 bytes with stored response"
       ],
       "steps": [
-        "Requests per day = 2,000 × 86,400 = 172,800,000.",
-        "Storage = 172,800,000 × 500 bytes = 86,400,000,000 bytes, about 86 GB.",
-        "That is acceptable in a database table partitioned by day, or in Redis with a 24-hour TTL if the response bodies are small."
+        "One day contains 86,400 seconds. At 2,000 distinct operations per second you store 172.8 million records.",
+        "At 500 bytes each those records take 86.4 GB in decimal units before indexes and copies.",
+        "If a client can retry for three days, a three-day window at that rate takes about 259.2 GB. Compare that with keeping only a compact reference to a permanent order."
       ],
-      "result": "Idempotency keys at 2,000 requests per second for a day need tens of gigabytes; expire them by time."
+      "result": "Base retention on how long a retry can arrive. Then size the store and decide what evidence must outlast that window."
     },
     "india": {
-      "title": "Retrying a payment on a 2G connection",
-      "label": "Illustrative estimate",
-      "body": "A user in a small town taps “Pay ₹799” in a shopping app on a weak connection. The request reaches the server and the charge succeeds, but the response is lost, so the app shows a spinner and then retries. Without an idempotency key, the retry could charge the user twice, and refunds take days. With the key generated when the user tapped Pay, the server sees the same key, finds the stored success response and returns it, and the app shows “Payment successful” once. This is the same pattern that payment APIs such as Stripe document publicly with their Idempotency-Key header."
+      "title": "A ₹799 charge with no reply",
+      "label": "Illustrative example",
+      "body": "An order for a backpack times out on a bus outside Nashik. The bank has already accepted ₹799. Retrying with a fresh key could start another purchase. Keep the first reference, check its status and recover the original receipt. Now change the basket to two backpacks and replay the old key. The service should flag the changed request so the shopper can decide whether to place a second order."
     },
     "pitfalls": [
       {
-        "trap": "“I’ll check if the order exists, then create it.”",
-        "say": "“Check-then-insert races; I insert the idempotency key under a unique constraint in the same transaction as the order.”"
+        "trap": "Claiming a local database transaction also covers the courier or payment provider.",
+        "say": "Use the provider’s operation key or status lookup and keep a durable local record for recovery."
       },
       {
         "trap": "Generating a new key on each retry.",
@@ -585,42 +583,42 @@
       }
     ],
     "takeaways": [
-      "An idempotency key turns a retry into a lookup.",
-      "Insert the key under a unique constraint, atomically with the work.",
-      "Reuse the same key for every retry of one user action.",
-      "Prefer natural keys and upserts when the business id already exists."
+      "Give each intended action one key.",
+      "Claim it atomically with a local change.",
+      "Check the account and request details before replaying a response.",
+      "Plan for a duplicate that arrives after expiry."
     ],
     "extraQuestions": [
       {
         "id": "t40-d1",
         "type": "multiple_choice",
         "concept": "atomic-key",
-        "prompt": "Why must the idempotency key be inserted under a unique constraint in the same transaction as the work?",
+        "prompt": "Two calls use the same key but different quantities. Why compare the new details with those saved for the key?",
         "choices": [
           {
             "id": "a",
-            "label": "So two concurrent retries cannot both do the work"
+            "label": "To catch an edit masquerading as a retry"
           },
           {
             "id": "b",
-            "label": "To make the request faster by skipping a lookup"
+            "label": "To let the second call overwrite the first receipt"
           },
           {
             "id": "c",
-            "label": "Because idempotency keys must be stored sorted"
+            "label": "To decide which request has the shorter body"
           },
           {
             "id": "d",
-            "label": "So the client can safely skip TLS on retries"
+            "label": "To decide whether the account needs to sign in"
           }
         ],
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "A separate check then insert races; the unique constraint makes the second attempt fail atomically."
+        "explanation": "Reject the mismatch so the client can decide whether it intended a separate action. Replaying the earlier response would describe the wrong basket."
       }
     ],
-    "diagram": "client --(key K)--> server: INSERT key K (unique) -> do work -> save response\nretry  --(key K)--> server: key exists -> return saved response (no second charge)"
+    "diagram": "Match the shopper, operation and key K7.\nSame basket → return saved order 42\nChanged basket → report a conflict\nStill processing → check again by reference"
   },
   "41": {
     "teaches": [
@@ -630,14 +628,14 @@
       "shared-limit"
     ],
     "mechanism": {
-      "title": "How the main rate-limiting algorithms decide",
+      "title": "Where does a rate limiter keep its state?",
       "steps": [
         "Fixed window: count requests per client in the current minute; reject once the count passes the limit. Simple, but a client can send a full burst at 12:00:59 and another at 12:01:00, doubling the rate briefly.",
-        "Sliding window log: keep timestamps of recent requests and count those within the last 60 seconds. Accurate, but stores one entry per request.",
-        "Sliding window counter: blend the previous and current window counts weighted by time. Close to accurate at fixed-window cost.",
+        "A sliding log keeps timestamps for accepted requests. Remove entries older than the window and count the remaining ones before admitting a request. This can enforce a precise rolling limit. Memory use grows with the number of accepted requests you retain per customer.",
+        "A sliding counter approximates the same idea with two counts. If half of the previous window still overlaps the last minute, include half its count along with the current count. This uses less memory, but a burst concentrated at one end can make the estimate inaccurate.",
         "Token bucket: a bucket holds up to B tokens and refills at R tokens per second; each request takes one token or is rejected. It allows short bursts up to B while enforcing an average rate R.",
-        "Leaky bucket: requests enter a queue drained at a fixed rate, smoothing output; excess is dropped.",
-        "In a fleet, the counters must be shared, typically in Redis with an atomic Lua script or INCR plus expiry, or approximated locally per node with the limit divided by the number of nodes."
+        "A leaky bucket used as a queue lets work out at a steady rate. A short burst may fit in the waiting room. Once it fills, reject extra requests. This is useful when a downstream provider can handle a regular pace but struggles with bursts.",
+        "In a fleet, a strict quota needs coordinated spending. A shared store can refill, check and decrement an account’s bucket atomically. Dividing a limit among servers is another option, but unused allowance on one server may be unavailable to a customer routed elsewhere."
       ]
     },
     "useWhen": [
@@ -676,53 +674,53 @@
         ],
         [
           "Token bucket",
-          "Up to bucket size",
-          "Tokens plus timestamp",
-          "Good; average and burst both controlled"
+          "Spend saved tokens up to capacity",
+          "Token count and last update time",
+          "Controls burst and refill separately"
         ]
       ]
     },
     "numbers": {
-      "title": "Token bucket for an OTP endpoint",
+      "title": "How long does a second export batch wait?",
       "assumptions": [
-        "Allow on average 1 OTP per 30 seconds per phone",
-        "Allow a burst of 3"
+        "The account has a full bucket of 20 tokens.",
+        "The refill rate is five per second.",
+        "A batch of 20 arrives immediately and another 20 arrive two seconds later."
       ],
       "steps": [
-        "Refill rate R = 1 ÷ 30 ≈ 0.033 tokens per second.",
-        "Bucket size B = 3, so a user can request 3 OTPs back to back.",
-        "After the burst, the next token arrives after 30 seconds; in 10 minutes at most 3 plus 600 ÷ 30 = 23 OTPs can be sent.",
-        "A fixed window of 3 per minute would instead allow 6 in two seconds across a minute boundary."
+        "The first batch spends the entire allowance.",
+        "After two seconds the account has 10 tokens, so half of the second batch can start.",
+        "The remaining ten need two more seconds of refills. At four seconds the account has spent forty tokens in total."
       ],
-      "result": "A token bucket of size 3 refilling every 30 seconds caps a phone at 23 OTPs in 10 minutes while still allowing an honest quick retry."
+      "result": "Decide whether the client should retry individual exports or wait until it can send the whole next batch. A request limit and an all-or-nothing batch limit are different contracts."
     },
     "india": {
-      "title": "OTP abuse on a fintech login",
-      "label": "Illustrative estimate",
-      "body": "OTP SMS cost money per message, and attackers sometimes trigger thousands of OTPs to random numbers ('SMS pumping') or to harass one person. A fintech app limits OTP requests with a token bucket per phone number and a second, looser bucket per device and per IP range, all stored in Redis so every server sees the same counts. Many Indian mobile users share carrier IP addresses through NAT, so a strict IP-only limit would block innocent users on the same carrier; per-phone and per-device limits are fairer. Rejected requests get HTTP 429 with a Retry-After header."
+      "title": "A shared connection in a college lab",
+      "label": "Illustrative design",
+      "body": "A college in Kochi has a room of students using the same public network address. One student exports a semester’s results. If the service applies a tiny quota to the address alone, the next student can be blocked even on their first request. An account allowance gives each person a fair share. A separate limit on total export work protects the service when the whole class finishes at once."
     },
     "pitfalls": [
       {
-        "trap": "Rate limiting only by IP.",
-        "say": "“Carrier NAT puts many users behind one IP, so I’d limit by user or phone first and use IP only as a loose second layer.”"
+        "trap": "Identifying every caller only by network address.",
+        "say": "Choose the account or API key for a personal quota. A network limit can serve a separate purpose."
       },
       {
-        "trap": "Keeping counters in each server’s memory.",
-        "say": "“With 20 servers behind a load balancer, local counters allow 20× the limit; I’d use Redis with an atomic script.”"
+        "trap": "Giving every server the full allowance.",
+        "say": "Share a counter and make spending atomic, or divide the allowance and account for uneven routing."
       }
     ],
     "takeaways": [
-      "Fixed windows allow double bursts at the boundary.",
-      "Token bucket controls both average rate and burst size.",
-      "Share counters across servers with atomic operations.",
-      "Choose the key carefully: user, API key or phone beats IP alone."
+      "Pick the key that represents the customer’s allowance.",
+      "Control burst size with capacity and long-term demand with the refill rate.",
+      "Look across clock boundaries when testing a fixed window.",
+      "Use a shared decision for a strict fleet-wide limit."
     ],
     "extraQuestions": [
       {
         "id": "t41-d1",
         "type": "multiple_choice",
         "concept": "token-bucket",
-        "prompt": "A token bucket has size 3 and refills one token every 30 seconds. At most how many requests pass in 10 minutes starting full?",
+        "prompt": "A bucket starts with three tokens and earns one every 30 seconds. Requests consume them immediately. Including the refill at 600 seconds, how many can pass?",
         "choices": [
           {
             "id": "a",
@@ -744,10 +742,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "3 from the full bucket plus 600 ÷ 30 = 20 refills gives 23."
+        "explanation": "There are twenty refills in that time. Add the three tokens the bucket held at the start."
       }
     ],
-    "diagram": "token bucket (B=3, R=1 per 30 s)\n [o o o] -> req -> [o o .] -> req -> [o . .] -> req -> [. . .] -> req: 429\n           +1 token every 30 s"
+    "diagram": "Requests on different app servers\n↓\nOne allowance per account\nToken available → spend one and continue\nEmpty bucket → 429 and retry guidance"
   },
   "42": {
     "teaches": [
@@ -756,14 +754,14 @@
       "snowflake"
     ],
     "mechanism": {
-      "title": "How a Snowflake-style ID is built",
+      "title": "Keep the three fields from repeating together",
       "steps": [
         "A 64-bit integer is split into fields: 1 unused sign bit, 41 bits of milliseconds since a custom epoch, 10 bits of machine id and 12 bits of sequence.",
-        "Each ID generator knows its machine id, assigned at deploy time through configuration or a coordination service, so no two generators share one.",
-        "To create an ID, read the current millisecond. If it equals the last millisecond, increment the sequence; if the sequence overflows past 4,095, wait for the next millisecond.",
+        "Give each active generator a different number. The ten bits could represent a combined location and worker number. During a deployment, check that an old process has really stopped before its replacement takes the same number. Two live owners can repeat a timestamp and sequence.",
+        "Read the current millisecond. If it equals the last one, increment the sequence using a thread-safe operation. If it advances, the sequence can start at zero again. After 4,095, wait for a new millisecond. Wrapping to zero in the same interval would produce a duplicate.",
         "Assemble the bits: timestamp shifted left by 22, machine id shifted left by 12, plus the sequence.",
-        "Because the timestamp is in the high bits, IDs sort roughly by creation time across machines, which keeps B-tree inserts near the end of the index and makes “newest first” cheap.",
-        "If the clock moves backwards (for example after an NTP correction), the generator must wait or refuse, or it could reissue an ID."
+        "The timestamp occupies the high bits. During a busy insert stream that tends to put new B-tree entries near other recent writes. Within a millisecond, a worker number can determine which ID sorts first even if that worker issued its ID later.",
+        "A clock correction can repeat timestamps. Decide how to pause or reject requests during a rollback and how a restarted generator learns its last time. An internal ID should also have a uniqueness check at the storage boundary so a generator fault is visible."
       ]
     },
     "useWhen": [
@@ -783,10 +781,10 @@
       ],
       "rows": [
         [
-          "Auto-increment",
-          "64-bit",
-          "Strictly, per database",
-          "Single database"
+          "Database sequence",
+          "Often 64 bits",
+          "Allocation order can differ from commit order",
+          "Shared allocator"
         ],
         [
           "UUIDv4",
@@ -815,32 +813,32 @@
       ]
     },
     "numbers": {
-      "title": "Capacity of the Snowflake layout",
+      "title": "When will the timestamp run out?",
       "assumptions": [
-        "41 timestamp bits in milliseconds",
-        "10 machine bits, 12 sequence bits"
+        "The clock field contains 41 bits.",
+        "Each tick stands for one millisecond since the chosen epoch.",
+        "Use 365.25 days per year for the estimate."
       ],
       "steps": [
-        "Timestamp range = 2 to the power 41 ms, about 2,199,023,255,552 ms.",
-        "Divided by about 31,557,600,000 ms per year, that is roughly 69.7 years from the chosen epoch.",
-        "Machines = 2 to the power 10, which is 1,024.",
-        "IDs per machine per millisecond = 2 to the power 12, which is 4,096, so about 4,096,000 per second per machine."
+        "The field has 2,199,023,255,552 possible ticks.",
+        "A year has about 31,557,600,000 milliseconds.",
+        "Divide ticks by milliseconds per year to get about 69.7 years of range. A system introduced 15 years after its epoch has already used about 15 years of that range."
       ],
-      "result": "The classic layout lasts about 69 years, supports 1,024 generators and about 4 million IDs per second each."
+      "result": "Document the epoch and a plan for replacing the layout. Choosing an older starting point consumes part of the available time before the first ID is issued."
     },
     "india": {
-      "title": "Order IDs for a food-delivery platform",
-      "label": "Illustrative estimate",
-      "body": "An Indian food-delivery platform creating orders across dozens of services and data centres cannot afford a single auto-increment counter: every order would wait on one database, and sequential IDs would reveal daily order volume to competitors. A Snowflake-style scheme lets each order service instance mint IDs locally. Because IDs are roughly time-ordered, the orders table’s primary key index grows at the right edge, and support tools can sort by ID instead of by a separate timestamp. The customer still sees a short friendly reference, derived separately, rather than a 19-digit number."
+      "title": "A short reference for a busy kitchen",
+      "label": "Illustrative design",
+      "body": "A takeaway shop needs a short number staff can call out at the counter. The delivery platform needs a unique reference across years of orders from many shops. Those are different requirements. The platform can keep a time-ordered internal key and assign a short, local collection number for the day. The online receipt can use a separate opaque reference with an access check."
     },
     "pitfalls": [
       {
-        "trap": "Using a single auto-increment counter for a global system.",
-        "say": "“A Snowflake-style ID lets each node generate unique, time-ordered IDs without a central round trip.”"
+        "trap": "Treating an ID as evidence that its owner is signed in.",
+        "say": "Look up the resource in the caller’s authorised scope. Use opaque references where exposing the sequence is undesirable."
       },
       {
-        "trap": "Using random UUIDv4 as the clustered primary key at a high insert rate.",
-        "say": "“Random keys scatter inserts across the whole B-tree and hurt cache locality; a time-ordered id such as UUIDv7 or Snowflake keeps inserts at the right edge.”"
+        "trap": "Assuming that sorting by ID settles the exact order of two writes.",
+        "say": "For events that must follow a strict order, use the ordering mechanism for that stream or record."
       },
       {
         "trap": "Ignoring clock skew.",
@@ -848,17 +846,17 @@
       }
     ],
     "takeaways": [
-      "Snowflake IDs pack time, machine and sequence into 64 bits.",
-      "Time in the high bits makes IDs sortable and index-friendly.",
-      "Machine ids must be unique; clock rollback must be handled.",
-      "UUIDv4 for unguessable ids, UUIDv7 or Snowflake for ordered ones."
+      "Give every active generator a distinct identity.",
+      "Use a local sequence to distinguish IDs within one tick.",
+      "Test counter exhaustion and clock rollback.",
+      "Keep public references and permission checks separate."
     ],
     "extraQuestions": [
       {
         "id": "t42-d1",
         "type": "multiple_choice",
         "concept": "snowflake",
-        "prompt": "In the classic Snowflake layout, how many IDs can one machine generate per millisecond?",
+        "prompt": "The counter starts at zero and has twelve bits. How many distinct values are available within one millisecond?",
         "choices": [
           {
             "id": "a",
@@ -880,10 +878,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "12 sequence bits give 2 to the power 12 = 4,096 IDs per millisecond per machine."
+        "explanation": "The sequence runs from 0 through 4,095 inclusive. Count zero as well to get 4,096 positions."
       }
     ],
-    "diagram": "| 0 | 41 bits: ms since epoch | 10 bits: machine | 12 bits: sequence |\n  sign   ~69 years                1,024 nodes        4,096 per ms"
+    "diagram": "Time since start + worker ID + sequence\nSame millisecond, same worker → next number\nDifferent workers → distinct active IDs"
   },
   "43": {
     "teaches": [
@@ -894,13 +892,13 @@
       "choreo-orch"
     ],
     "mechanism": {
-      "title": "Two-phase commit versus a saga, step by step",
+      "title": "Follow the decision after a coordinator failure",
       "steps": [
-        "2PC phase 1 (prepare): a coordinator asks every participant to prepare; each writes the change durably, holds its locks and votes yes or no.",
-        "2PC phase 2 (commit): if all vote yes, the coordinator logs “commit” and tells everyone to commit; any no means abort for all.",
-        "Blocking: if the coordinator crashes after participants voted yes, they must keep their locks until it recovers, because they cannot know the outcome on their own.",
-        "Saga: split the business transaction into local transactions, each committed independently (create order, reserve stock, charge payment, assign rider).",
-        "If a later step fails, run compensating actions for completed steps in reverse (refund payment, release stock, cancel order). Compensations must be idempotent and must themselves eventually succeed.",
+        "In the prepare phase the coordinator asks whether each participant can commit. A participant that votes yes records enough durable information to recover the prepared state and keeps any locks it needs. A participant that cannot prepare can vote no.",
+        "In the decision phase the coordinator records a commit only if all required participants voted yes. Otherwise it can abort. The durable decision lets a recovering coordinator repeat an instruction if a participant missed it or its response disappeared.",
+        "After preparing, a participant may not know whether the decision has been made. It can seek the outcome from a recovery mechanism. Until it can establish that outcome, releasing the resources or deciding independently risks leaving participants with conflicting results.",
+        "A saga commits each step locally. The flight supplier can accept other bookings while the trip service waits for the hotel. Other clients can see an intermediate state, so represent a temporary hold explicitly and decide what happens when it expires.",
+        "Identify which steps can be compensated, which are safe to retry and which are irreversible. Schedule an irreversible action as late as practical. A cancellation can have its own fee, so even successful compensation may not restore the original situation exactly.",
         "Orchestration: a saga coordinator service drives the steps and tracks state. Choreography: each service reacts to events and emits the next. Orchestration is easier to follow and debug as steps grow."
       ]
     },
@@ -921,18 +919,18 @@
       "rows": [
         [
           "Atomicity",
-          "All or nothing",
-          "Eventually all or compensated"
+          "One commit decision",
+          "Each step commits separately"
         ],
         [
-          "Isolation",
-          "Locks held until commit",
-          "None; intermediate states visible"
+          "Visibility",
+          "Depends on the transaction protocol and isolation",
+          "Other services can see intermediate steps"
         ],
         [
-          "Failure of coordinator",
-          "Participants block",
-          "Resume from saga log"
+          "Coordinator failure",
+          "Prepared work may have to wait",
+          "An orchestrator can resume from saved state"
         ],
         [
           "Latency",
@@ -947,46 +945,46 @@
       ]
     },
     "numbers": {
-      "title": "Lock time under 2PC",
+      "title": "How long can one busy row stay locked?",
       "assumptions": [
-        "4 participants, each 20 ms away from the coordinator",
-        "Each prepare takes 5 ms locally"
+        "Four databases prepare in parallel.",
+        "Each network round trip takes 40 ms and each local prepare takes 5 ms.",
+        "For this example the row is already locked on the first participant when the coordinator starts preparing. The decision takes another 20 ms to arrive."
       ],
       "steps": [
-        "Phase 1 takes about one round trip of 40 ms plus 5 ms of local prepare work, about 45 ms.",
-        "Phase 2 needs another 40 ms round trip, so locks are held for roughly 85 ms or more per transaction.",
-        "A row hit by 50 transactions per second would need 50 × 0.085 = 4.25 seconds of lock time every second, so they queue up and throughput collapses.",
-        "A saga commits each local step in a few milliseconds and holds no cross-service locks."
+        "Gathering the votes takes roughly 40 + 5 = 45 ms if the participants respond together.",
+        "The decision reaches the waiting participant about 20 ms later. That makes at least 65 ms with the row locked, ignoring the coordinator’s own log flush.",
+        "At 50 updates per second, that row would need 50 × 0.065 = 3.25 seconds of exclusive access in every second."
       ],
-      "result": "Cross-service 2PC holds locks for round trips; hot rows cannot sustain it, which is why microservices use sagas."
+      "result": "The requested rate won’t fit on that row. Measure the actual lock interval, including time before prepare, instead of using the entire client response time as a proxy."
     },
     "india": {
-      "title": "Booking a flight and hotel package",
-      "label": "Illustrative estimate",
-      "body": "A travel booking site in India sells a Goa package: flight, hotel and cab. The airline and hotel systems belong to other companies, so no 2PC is possible. An orchestrated saga reserves the flight seat, then the hotel room, then charges the card through a payment gateway. If the hotel step fails because the room has just gone, the orchestrator cancels the flight hold and the user sees “hotel unavailable, nothing charged”. If payment fails after both holds, it releases both. Each step and compensation is retried idempotently, and the saga’s state is persisted so a crash of the orchestrator resumes where it left off."
+      "title": "One hotel cancellation goes unanswered",
+      "label": "Illustrative example",
+      "body": "The hotel and airline both confirmed holds for a weekend in Goa. The bank declines the payment. Your service asks the hotel to cancel, but its reply disappears. Tell the customer that cancellation is in progress. Save the hotel reference and check it again, or repeat a cancellation that is safe to retry. Release the dependent reservations in the agreed order and wait for both confirmations before closing the trip."
     },
     "pitfalls": [
       {
-        "trap": "Proposing 2PC across microservices.",
-        "say": "“2PC blocks if the coordinator fails and holds locks across the network; I’d use an orchestrated saga with compensations.”"
+        "trap": "Proposing a prepare phase that a supplier doesn’t support.",
+        "say": "Check the operations each participant actually offers before choosing the transaction design."
       },
       {
-        "trap": "Forgetting that compensations can fail.",
-        "say": "“Compensations are idempotent and retried until they succeed, with alerts if they stall.”"
+        "trap": "Assuming every cancellation succeeds.",
+        "say": "Save the compensation status, retry safely and alert someone if a hold remains unresolved."
       }
     ],
     "takeaways": [
-      "2PC gives atomicity but blocks and holds locks across round trips.",
-      "Sagas commit locally and undo with compensations.",
-      "Sagas lack isolation; design for visible intermediate states.",
-      "Orchestration is easier to debug than choreography for long flows."
+      "Two-phase commit coordinates one decision among prepared participants.",
+      "A saga uses local commits and new actions to compensate.",
+      "A pending outcome needs a way to recover and a clear message to the customer.",
+      "A failed compensation needs its own retry and escalation plan."
     ],
     "extraQuestions": [
       {
         "id": "t43-d1",
         "type": "multiple_choice",
         "concept": "2pc-blocking",
-        "prompt": "Participants in 2PC have voted yes and the coordinator crashes. What happens?",
+        "prompt": "A database votes yes in two-phase commit, then loses contact with the coordinator before receiving the final decision. What is safe?",
         "choices": [
           {
             "id": "a",
@@ -1008,10 +1006,10 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "After voting yes a participant cannot decide alone, so it blocks with locks held."
+        "explanation": "A yes vote is a promise. The coordinator might already have recorded a commit. A participant can’t safely guess the decision from a timeout."
       }
     ],
-    "diagram": "saga: [create order] -> [reserve stock] -> [charge] -> [assign rider]\n fail at charge:        <- release stock <- cancel order (compensate in reverse)"
+    "diagram": "Hold flight → hold hotel → request payment\nDeclined → release room → release flight\nUnknown → check payment before cancelling"
   },
   "44": {
     "teaches": [
@@ -1021,14 +1019,14 @@
       "outbox-dupes"
     ],
     "mechanism": {
-      "title": "How the outbox pattern publishes events reliably",
+      "title": "What the relay needs to remember",
       "steps": [
         "The dual-write problem: a service writes to its database and then publishes to Kafka. If it crashes between the two, the database and the event stream disagree.",
-        "Outbox: in the same local transaction that changes business rows, insert an event row into an outbox table. Either both commit or neither does.",
-        "A relay process reads new outbox rows (by polling or by tailing the database log) and publishes them to the broker.",
-        "After the broker acknowledges, the relay marks the row as sent or advances its position. If it crashes before that, it publishes the row again, so consumers see duplicates and must be idempotent, using the event id.",
-        "Change data capture (CDC) tools such as Debezium read the database’s replication log (PostgreSQL WAL, MySQL binlog) and emit each committed change as an event, without the application writing to the broker at all.",
-        "Old outbox rows are deleted or archived after a retention period."
+        "Write a small event in the same database transaction that changes the order. Include a unique event ID, a reference to the order, the kind of change and the fields consumers need. If the payment update fails, neither the order change nor the event becomes visible.",
+        "A polling relay queries unsent rows in batches. If several workers can pick up the same batch, give them a way to claim work and recover abandoned claims. Use a key such as the order ID when a consumer needs to see one order’s events in sequence.",
+        "Wait for the broker to confirm publication before advancing the saved position. A network break at this point leaves the outcome uncertain. Keeping E7 pending means it will be retried. Reusing the same ID lets consumers recognise the duplicate even after the publisher restarts.",
+        "Log-based CDC follows a database’s change stream. In PostgreSQL that stream can be produced by logical decoding of write-ahead log records. A connector can filter for outbox inserts and send just the intended application events. Monitor how far the reader falls behind the log.",
+        "Track the age of the oldest unsent event, failed deliveries and retained log space. Archive or remove processed records only after the relay has safely moved beyond them and any replay window you need has closed. Check that restarting the connector doesn’t silently skip a batch."
       ]
     },
     "useWhen": [
@@ -1042,9 +1040,9 @@
     "tradeoffs": {
       "columns": [
         "Approach",
-        "Atomic with DB write?",
+        "What commits together?",
         "Event shape",
-        "Duplicates"
+        "Recovery risk"
       ],
       "rows": [
         [
@@ -1054,43 +1052,43 @@
           "Losses and phantom events"
         ],
         [
-          "Outbox + poller",
-          "Yes",
-          "Designed",
-          "Possible; consumers dedupe"
+          "Outbox with polling",
+          "Business row and event row",
+          "Chosen fields",
+          "Duplicate publication after a restart"
         ],
         [
-          "Outbox + CDC relay",
-          "Yes",
-          "Designed",
-          "Possible; consumers dedupe"
+          "Outbox with CDC",
+          "Business row and event row",
+          "Chosen fields",
+          "Replaying a log position"
         ],
         [
-          "Raw CDC of tables",
-          "Yes",
-          "Mirrors table schema",
-          "Possible; consumers dedupe"
+          "Raw CDC",
+          "Database changes and their log records",
+          "Mirrors internal tables",
+          "Consumers depend on schema changes"
         ]
       ]
     },
     "numbers": {
-      "title": "Polling cost of an outbox relay",
+      "title": "Can the relay keep up at the next sale?",
       "assumptions": [
-        "Relay polls every 100 ms",
-        "Average 300 events per second"
+        "A relay checks every 100 ms and fetches up to 50 events each time.",
+        "Normal traffic is 300 events/s. A sale produces 700 events/s for one minute.",
+        "Assume each batch is published before the next check."
       ],
       "steps": [
-        "Polls per second = 1 ÷ 0.1 = 10.",
-        "Events per poll on average = 300 ÷ 10 = 30.",
-        "Average extra delay is half the poll interval, about 50 ms.",
-        "A CDC relay tailing the log usually delivers in tens of milliseconds without any polling queries."
+        "Ten polls per second can move at most 500 events per second. At the normal rate each poll finds about 30 events.",
+        "During the sale, 200 events per second stay pending. That’s 12,000 after one minute.",
+        "When demand returns to 300 events per second, the spare 200 per second take another minute to clear the queue."
       ],
-      "result": "A 100 ms poller adds about 50 ms average latency and batches about 30 events per poll; CDC removes polling load."
+      "result": "The order can commit quickly even while notifications fall behind. Measure the age of the oldest event as well as the relay’s average rate."
     },
     "india": {
-      "title": "Payment captured and order confirmed",
-      "label": "Illustrative estimate",
-      "body": "When a payment succeeds in an Indian e-commerce checkout, the order service must mark the order paid and tell the warehouse, notification and loyalty-points services. If it updated the database and then crashed before publishing, the warehouse would never pack the item despite the customer being charged. With an outbox, “order paid” and the event row commit together; a relay publishes the event within milliseconds and retries until Kafka confirms. If a duplicate slips through, the warehouse ignores a second “pack order 123” because it deduplicates on the event id."
+      "title": "Two packing requests for one purchase",
+      "label": "Illustrative design",
+      "body": "An online shop saves a paid order and event E7 together. The relay publishes it and restarts before writing its bookmark. Two copies of E7 reach the warehouse. A worker inserts the event ID and creates a packing job in one local transaction. When the other copy arrives, it finds that ID already recorded. The team sees two deliveries in its logs and one parcel on the packing list."
     },
     "pitfalls": [
       {
@@ -1103,17 +1101,17 @@
       }
     ],
     "takeaways": [
-      "Dual writes to a database and a broker are not atomic.",
-      "The outbox puts the event in the same transaction as the change.",
-      "Relays and CDC are at least once; consumers must dedupe.",
-      "Publish curated events, not raw table changes, as contracts."
+      "Separate saving an event from publishing it.",
+      "Commit the change and the outbox row together.",
+      "Expect a repeat if the relay loses its progress.",
+      "Publish fields that belong to the event contract and monitor delivery lag."
     ],
     "extraQuestions": [
       {
         "id": "t44-d1",
         "type": "multiple_choice",
         "concept": "dual-write",
-        "prompt": "A service updates its database, then crashes before publishing the event to Kafka. What pattern prevents this inconsistency?",
+        "prompt": "An account update must notify a search service even after the writer restarts. Where should the pending notification be recorded?",
         "choices": [
           {
             "id": "a",
@@ -1135,9 +1133,9 @@
         "correctChoiceIds": [
           "a"
         ],
-        "explanation": "The outbox makes the event part of the same atomic commit as the update, and a relay publishes it afterwards. Publishing first fails the other way, an event for an update that never happened. In-memory retries and try blocks die with the process, which is the failure in question."
+        "explanation": "A durable outbox row committed with the account update survives a restart. Reversing the call order or adding an in-memory retry leaves a failure window."
       }
     ],
-    "diagram": "BEGIN; UPDATE orders SET paid; INSERT outbox(event); COMMIT\n relay/CDC --> Kafka --> warehouse, notifications (dedupe by event_id)"
+    "diagram": "One commit → paid order + pending event\nRelay → publish saved event → warehouse\nRepeated event ID → skip duplicate packing"
   }
 }

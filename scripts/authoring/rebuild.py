@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""Regenerate every generated lesson file in scripts/authored/, then re-apply all fixes, in order.
+"""Historical seed pipeline. This overwrites hand-written cases and explanations.
 
-    python3 scripts/authoring/rebuild.py      (npm run content:build / content:fix call this)
+    CONTENT_SEED=1 python3 scripts/authoring/rebuild.py   (only in a disposable checkout)
 
-Order matters: generators first, then each generator's *_fixes, then integrate_fixes (cross-section links),
-then quality/apply.py, so the quality edits always win, then quality/style.py (house style) last. On a clean checkout this reproduces the
-committed JSON exactly (no git diff); any step that fails stops the build.
-
-Hand-maintained files (lessons-*.json, bosses-75-114.json, tutorial-74.json, fund-*.json without a
-generator, deep/, boss-deep/, interactive/) are edited in place and never regenerated here. The legacy
-seed (build-authored-content.py + fix-content.mjs) would overwrite them; see `npm run content:seed`.
+The authored JSON now contains later editorial work. Use npm run content:build to
+assemble and audit the current lessons without regenerating the old templates.
 """
 import os
 import subprocess
@@ -29,6 +24,8 @@ STEPS = [
 
 
 def main() -> None:
+    if os.environ.get('CONTENT_SEED') != '1':
+        raise SystemExit('The old generators overwrite hand-written lessons. Use npm run content:build.')
     for folder, script in STEPS:
         cwd = os.path.join(HERE, folder)
         r = subprocess.run([sys.executable, script], cwd=cwd, capture_output=True, text=True)
