@@ -136,33 +136,31 @@ export function InterviewPage() {
 
 function Brief({ boss }: { boss: BossContent }) {
   return (
-    <details className="deep-card" data-testid="interview-brief">
-      <summary>Scope and targets</summary>
-      <div className="deep-body space-y-3 text-base">
-        <div className="grid gap-4 sm:grid-cols-3">
-          {([
-            ['Actions', boss.functionalRequirements],
-            ['Targets', boss.nonFunctionalRequirements],
-            ['Out of scope', boss.exclusions],
-          ] as const).map(([title, facts]) => (
-            <div key={title}>
-              <p className="font-extrabold">{title}</p>
-              <ul className="mt-1 ps-4 list-disc space-y-1">
-                {facts.map(line => <li key={line}>{line}</li>)}
-              </ul>
-            </div>
-          ))}
-        </div>
-        <p>{boss.estimationScenario}</p>
+    <section className="space-y-3 border-t-2 border-rail pt-3" aria-labelledby="scope-title" data-testid="interview-brief">
+      <h3 id="scope-title" className="text-lg">Scope and targets</h3>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {([
+          ['Actions', boss.functionalRequirements],
+          ['Targets', boss.nonFunctionalRequirements],
+          ['Out of scope', boss.exclusions],
+        ] as const).map(([title, facts]) => (
+          <div key={title}>
+            <h4 className="font-extrabold">{title}</h4>
+            <ul className="mt-1 ps-4 list-disc space-y-1">
+              {facts.map(line => <li key={line}>{line}</li>)}
+            </ul>
+          </div>
+        ))}
       </div>
-    </details>
+      <p className="max-w-prose"><strong>Estimation</strong> · {boss.estimationScenario}</p>
+    </section>
   )
 }
 
 function promptFor({ boss }: Scenario, stage: number) {
   return [
     'Who is waiting for an answer? Pick the main action, a quality target and something you’ll leave out.',
-    boss.estimationScenario + ' Estimate the peak rate and explain one decision it changes.',
+    'Estimate the peak rate and explain one decision it changes.',
     'Sketch the request and response. ' + boss.apiPrompt,
     'Draw the path from the caller to the service and the data it needs. Which part must finish before you reply?',
     boss.deepDivePrompts[0],
@@ -339,7 +337,7 @@ function Review({ topic, session, save, retry, choose }: SessionProps & { retry:
       </div>
       <div>
         <h3 className="text-xl scroll-mt-20" ref={target} tabIndex={-1}>{STAGES[stage]!.label}</h3>
-        <p className="mt-1 text-dim font-bold">{promptFor(topic, stage)}</p>
+        <p className="mt-1 text-dim font-bold">{stage === 1 && topic.boss.estimationScenario + ' '}{promptFor(topic, stage)}</p>
       </div>
       <div className={stage === 3 ? 'space-y-4' : 'grid gap-4 md:grid-cols-2'}>
         <section className="min-w-0 rounded-2xl bg-sky-wash p-4">
