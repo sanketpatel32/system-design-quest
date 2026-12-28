@@ -131,9 +131,10 @@ test('home Continue opens the topic you were last in, and the map agrees', async
   const all = await topics(page)
   const t = all.find((x) => x.slug === 'where-to-cache')!
   await seed(page)
-  await page.goto(`/topic/${t.slug}`)
-  await expect(page.locator('h1').first()).toBeVisible()
+  await page.goto(`/topic/${t.slug}?step=explain`)
+  await expect(page.locator('.lesson-copy h2')).toBeVisible()
   await page.goto('/')
+  await expect(page.getByTestId('section-card-system-design')).toContainText(`Continue · ${t.title}`)
   await expect(page.getByTestId('home-continue')).toContainText(t.title)
   await expect(page.getByTestId('home-continue-link')).toHaveAttribute('href', `/topic/${t.slug}`)
   await page.goto('/s/system-design')

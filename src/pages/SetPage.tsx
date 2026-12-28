@@ -20,11 +20,11 @@ function SetList({ missing }: { missing: boolean }) {
   return (
     <section className="mx-auto max-w-[64rem]">
       <div className="flex items-center justify-between flex-wrap gap-x-4">
-        <h1 className="font-display text-2xl sm:text-4xl">Three fixes</h1>
+        <h1 className="font-display text-2xl sm:text-4xl">Sets of 3</h1>
         <Link className="btn-text text-teal text-sm" to={'/find' + filter}>All problems</Link>
       </div>
       <p className="mt-1 text-dim">{missing ? 'That set couldn’t be found. Pick another one below.' :
-        'Try three linked problems at your own pace. This tab keeps your place.'}</p>
+        'Pick a set to solve three related problems. This tab keeps your place.'}</p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <select className="field !bg-card min-w-0 max-w-full" aria-label="Sets including a course" value={course ?? ''}
           onChange={e => select(e.target.value ? { s: e.target.value } : {}, { replace: true })}>
@@ -116,7 +116,7 @@ function Run({ set }: { set: ProblemSet }) {
             <ProblemLab key={current.topic.id} problem={current.topic.problem} initial={current.trial}
               onTry={trial => move(step, { ...attempts, [current.topic.id]: trial })}
               next={<>
-                <button type="button" className="btn-cta w-full" onClick={() => move(retry < 0 ? entries.length : step + 1)}>
+                <button type="button" className={current.result?.solved ? 'btn-cta w-full' : 'btn-quiet w-full'} onClick={() => move(retry < 0 ? entries.length : step + 1)}>
                   {retry < 0 || step === entries.length - 1 ? 'Review my fixes' : 'Next problem'}
                 </button>
                 <Link to={'/topic/' + current.topic.slug + '?step=explain'} state={lessonState(current.trial)}

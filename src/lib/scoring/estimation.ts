@@ -19,5 +19,5 @@ export function gradeEstimation(answer: number, target: number, tolerance = DEFA
 
 export function describeTolerance(tolerance = DEFAULT_ESTIMATION_TOLERANCE): string {
   if (tolerance === 0) return 'Exactly right'
-  return `Within ${Math.round(tolerance * 100)}%`
+  return `Within ${tolerance.toLocaleString('en', { style: 'percent', maximumSignificantDigits: 4 })}`
 }

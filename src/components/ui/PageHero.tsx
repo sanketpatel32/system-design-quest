@@ -31,7 +31,7 @@ export function PageHero({
         <NavIcon name={icon} size={44} />
       </div>
       <div className="min-w-0 flex-1">
-        <h1 className="font-display text-[1.75rem] sm:text-4xl leading-tight text-white">{title}</h1>
+        <h1 className="font-display text-2xl min-[360px]:text-[1.75rem] sm:text-4xl leading-tight text-white">{title}</h1>
         <p className="mt-1 text-sm font-extrabold text-white">{meta}</p>
         {children && <div className="mt-1 hidden font-bold text-white sm:block">{children}</div>}
       </div>

@@ -93,7 +93,7 @@ function FirstProblem() {
           {experiment && experiment.step > 1 && (
             <Link to={`/topic/${topic.slug}?step=${experiment.step}`} state={{ trial }}
               className="btn-text w-full justify-center text-sm text-teal">{experiment.sql ? 'Try it in SQL' :
-                experiment.kind === 'trace' ? 'Trace a request' : experiment.kind === 'rehearsal' ? 'Rehearse an answer' : 'Jump to the experiment'}</Link>
+                experiment.kind === 'trace' ? 'Trace a request' : experiment.kind === 'rehearsal' ? 'Rehearse an answer' : 'Open lab'}</Link>
           )}
           {series && fixed && (
             <Link to={'/sets/' + series.slug} state={{ visit: { step: 1, attempts: { [topic.id]: trial } } }}

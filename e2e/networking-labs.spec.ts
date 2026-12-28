@@ -76,7 +76,7 @@ test('leave an experiment to read, return to the same state, then reset it indep
   await expect(page.locator('.lesson-copy h2')).toBeFocused()
   await expect(demo.getByRole('status')).toContainText('Send directly')
   await page.screenshot({ path: info.outputPath('saved-trial.png') })
-  await open('Reset experiment')
+  await open('Reset lab')
   await expect(demo.getByRole('status')).toContainText('Send to the router')
   await open('Practise')
   await expect(page.getByRole('slider')).toHaveValue('23')

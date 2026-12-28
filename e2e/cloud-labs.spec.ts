@@ -21,7 +21,7 @@ test('pack a working update on the phone and recover the packing list on Back', 
   await page.getByRole('button', { name: 'Show original' }).click()
   await expect(board).toContainText('Too big')
   await page.getByRole('button', { name: 'Show result' }).click()
-  await page.getByRole('link', { name: 'Jump to the experiment' }).click()
+  await page.getByRole('link', { name: 'Open lab' }).click()
   await expect(page.getByTestId('image-download')).toBeVisible()
   await page.goBack()
   await expect(board).toContainText('60 / 100 MB')

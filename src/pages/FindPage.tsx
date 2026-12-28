@@ -4,6 +4,7 @@ import { Mascot } from '../components/art/Mascot'
 import { RegionMotif } from '../components/map/RegionMotif'
 import { IconCheck } from '../components/icons/HudIcons'
 import { isSectionId, SECTIONS, SECTION_BY_ID, sectionOfTopic, sectionPalette, shortName } from '../content/sections'
+import { finderTitle } from '../lib/ui/pageTitle'
 import { findTopics, type FinderMode } from '../lib/fun/finder'
 import { useGameStore } from '../stores/gameStore'
 import { allTopics } from '../content/catalog'
@@ -12,7 +13,7 @@ const batch = 12
 const sqlCourses = new Set(allTopics.filter(t => t.experiments.some(lab => lab.sql)).map(t => sectionOfTopic(t.id)))
 const choices = [
   ['problems', 'All problems'],
-  ['experiments', 'Experiments'],
+  ['experiments', 'Labs'],
   ['sql', 'Run SQL'],
   ['bosses', 'Boss fights'],
 ] as const
@@ -64,12 +65,17 @@ export function FindPage() {
     <div className="mx-auto max-w-[64rem] [overflow-wrap:anywhere]">
       <header className="mb-4">
         <div className="flex flex-wrap gap-x-3 items-center justify-between">
-          <h1 className="text-2xl sm:text-4xl">Find a problem</h1>
+          <h1 className="text-2xl sm:text-4xl">{finderTitle(mode)}</h1>
           <Link to={course ? '/sets?s=' + course : '/sets'} className="btn-text text-teal text-sm !px-0">Sets of 3</Link>
         </div>
-        <p className="text-dim mt-1 hidden sm:block">Start with a fix, jump into an experiment or try a design challenge.</p>
+        <p className="text-dim mt-1 text-sm sm:text-base">
+          {mode === 'experiments' ? 'Pick a lab, change one thing and see what happens.' :
+            mode === 'sql' ? 'Edit a query and run it against sample data in your browser.' :
+            mode === 'bosses' ? 'Choose a design challenge. Start with the problem, then sketch your solution.' :
+            'Search by topic or describe a problem, like “lost receipt”.'}
+        </p>
       </header>
-      <search className="block" aria-label="Find a problem">
+      <search className="block" aria-label={finderTitle(mode)}>
         <form action="/find" method="get" onSubmit={e => {
           e.preventDefault()
           rows.current?.querySelector('a')?.focus()
@@ -108,9 +114,6 @@ export function FindPage() {
           </fieldset>
         </form>
       </search>
-      {mode === 'sql' && (
-        <p className="mt-3 text-sm font-semibold text-dim">Edit a query and see the rows it returns. SQLite runs in your browser on fresh sample data.</p>
-      )}
       <div className="flex items-center justify-between min-h-12 mb-2 gap-3">
         <p role="status" className="text-sm font-extrabold text-dim">{filtered.length === 0 ? 'No matches' :
           filtered.length + (filtered.length === 1 ? ' result' : ' results')}{mode === 'bosses' && ' · System Design'}</p>

@@ -43,7 +43,7 @@ export function Vacuum() {
           {slots.includes('D') ? 'Both added' : slots.includes('C') ? 'Add D' : 'Add C'}
         </button>
       </div>
-      <p className="text-sm text-dim mt-2">A simplified heap with equal-size slots. Try Reset experiment and insert before cleaning.</p>
+      <p className="text-sm text-dim mt-2">A simplified heap with equal-size slots. Reset the lab, then try inserting before cleaning.</p>
     </div>
   )
 }

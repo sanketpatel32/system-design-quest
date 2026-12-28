@@ -295,7 +295,7 @@ test('a more expensive transfer changes which tile to move', async ({ page }, in
   await expect(state).toContainText('13 ms')
   await lab.getByRole('button', { name: /Move the newest/ }).click()
   await expect(state).toContainText('That works')
-  await lab.getByRole('button', { name: 'Jump to the experiment' }).click()
+  await lab.getByRole('button', { name: 'Open lab' }).click()
   const steal = page.getByTestId('steal-demo')
   await steal.getByRole('button', { name: /B takes/ }).click()
   await expect(steal.getByRole('status')).toContainText('Both done at 6 ms')

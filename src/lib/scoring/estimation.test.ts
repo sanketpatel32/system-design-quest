@@ -29,6 +29,8 @@ describe('per-question tolerance', () => {
   it('describes the tolerance', () => {
     expect(describeTolerance(0)).toBe('Exactly right')
     expect(describeTolerance(0.1)).toBe('Within 10%')
+    expect(describeTolerance(0.002)).toBe('Within 0.2%')
+    expect(describeTolerance(0.0002)).toBe('Within 0.02%')
     expect(describeTolerance()).toBe('Within 50%')
   })
 })

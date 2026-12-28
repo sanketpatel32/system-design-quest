@@ -37,13 +37,16 @@ export function TopicPage({ topic }: { topic?: Topic }) {
   const section = SECTION_BY_ID.get(sectionOfTopic(topic.id))!
   const mapPath = sectionPath(section.id, chapter?.id)
   const fromFinder = typeof entry?.finderSearch === 'string'
+  const finderMode = fromFinder ? new URLSearchParams(entry.finderSearch).get('mode') : null
   const fromSheet = typeof entry?.sheetSearch === 'string'
   const returnTo = entry?.fromSet ? '/sets/' + entry.fromSet.slug + (entry.fromSet.search ?? '') :
     fromFinder ? { pathname: '/find', search: entry.finderSearch } :
     fromSheet ? { pathname: '/cheat-sheet', search: entry.sheetSearch } :
     entry?.mapSearch ? { pathname: sectionPath(section.id), search: entry.mapSearch } : mapPath
   const returnState = entry?.fromSet ? { visit: entry.fromSet.visit } : undefined
-  const backLabel = entry?.fromSet ? 'Back to set' : fromFinder ? 'Back to problems' : fromSheet ? 'Back to cheat sheet' :
+  const backLabel = entry?.fromSet ? 'Back to set' :
+    finderMode === 'experiments' ? 'Back to labs' : finderMode === 'sql' ? 'Back to SQL practice' :
+    finderMode === 'bosses' ? 'Back to boss fights' : fromFinder ? 'Back to problems' : fromSheet ? 'Back to cheat sheet' :
     entry?.mapSearch ? 'Back to results' : `${shortName(section)} map`
   const hint = completed.has(topic.id) ? '' : suggestionHint(topic.id, completed)
   const pal = regionPalette(topic.region)

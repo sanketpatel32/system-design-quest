@@ -40,7 +40,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }, [xp])
   const { pathname, search, key } = useLocation()
   const selection = new URLSearchParams(search)
-  const activeTab = pathname === '/find' && selection.get('mode') !== 'experiments' ? '/'
+  const mode = selection.get('mode')
+  const activeTab = pathname === '/find' && mode !== 'experiments' ? '/'
     : nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.to
       ?? (/^\/(s|topic|quiz|boss|play|sets)\b/.test(pathname) ? '/' : null)
   const inQuiz = pathname.startsWith('/quiz/') || pathname === '/play'
@@ -70,14 +71,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
     if (to !== '/revision' && to !== '/cheat-sheet') return to
     const params = new URLSearchParams({ s: currentSection ?? 'all' })
     if (chapter) params.set('chapter', chapter.id)
-    if (to === '/revision' && pathname === to && selection.get('mode') === 'missed') params.set('mode', 'missed')
+    if (to === '/revision' && pathname === to && mode === 'missed') params.set('mode', 'missed')
     return `${to}?${params}`
   }
   // Tab title names the page and the section: "Quiz: TLS handshake · Networking Quest"
+  const title = pageTitle(pathname, currentSection, mode)
   useEffect(() => {
     if (currentSection) rememberSection(currentSection)
-    document.title = pageTitle(pathname, currentSection)
-  }, [currentSection, pathname])
+    document.title = title
+  }, [currentSection, title])
   // The XP popover closes on Escape or a click outside it
   const hudRef = useRef<HTMLDivElement>(null)
   const streakRef = useRef<HTMLSpanElement>(null)
