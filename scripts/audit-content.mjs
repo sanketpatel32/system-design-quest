@@ -75,7 +75,11 @@ const prompts = []
 // Card near-dup Jaccard threshold (strict + default). See DESIGN.md.
 const NEAR_DUP_THRESHOLD = 0.87
 
+const titleOwners = new Map()
 for (const t of topics) {
+  const title = t.title.trim().toLowerCase()
+  if (titleOwners.has(title)) errors.push(`Topic ${t.id}: title “${t.title}” also used by topic ${titleOwners.get(title)}`)
+  titleOwners.set(title, t.id)
   if (t.cards.length < 4 || t.cards.length > 6) {
     errors.push(`Topic ${t.id}: card count ${t.cards.length}`)
   }
