@@ -52,11 +52,16 @@ export function lessonAssets(): Plugin {
       ctx.server.ws.send({ type: 'full-reload' })
       return []
     },
-    transformIndexHtml() {
+    transformIndexHtml(_html, { bundle }) {
+      // Download the shell with the catalogue, but evaluate it only after initCatalog.
+      const shell = Object.values(bundle ?? {}).find(file =>
+        file.type === 'chunk' && file.facadeModuleId?.endsWith('/src/App.tsx'))
       return [{
         tag: 'link', attrs: { id: 'lesson-index', rel: 'preload', as: 'fetch', crossorigin: '', href: files.index },
         injectTo: 'head-prepend',
-      }]
+      }, ...(shell ? [{
+        tag: 'link', attrs: { rel: 'modulepreload', crossorigin: '', href: '/' + shell.fileName },
+      }] : [])]
     },
   }
 }

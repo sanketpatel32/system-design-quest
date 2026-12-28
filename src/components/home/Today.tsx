@@ -167,10 +167,27 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
 
   return (
     <section className="welcome-card mx-auto max-w-[68rem]" aria-labelledby="welcome-title" data-testid="welcome">
-      {!section && !planning && <FirstProblem />}
+      {!section && !planning && (
+        <>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4 sm:mb-5">
+            <div>
+              <p className="font-display text-xl leading-tight sm:text-3xl">Learn by fixing real problems</p>
+              <p className="mt-1 hidden font-bold text-dim sm:block">Start with this example or explore {SECTIONS.length} free courses for developers.</p>
+            </div>
+            <button type="button" className="btn-text !px-0 text-teal" onClick={() => {
+              title.current?.focus({ preventScroll: true })
+              title.current?.scrollIntoView({ block: 'start' })
+            }}>
+              <span className="sm:hidden">Explore {SECTIONS.length} free developer courses ↓</span>
+              <span className="hidden sm:inline">Choose a course ↓</span>
+            </button>
+          </div>
+          <FirstProblem />
+        </>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
         {!section && !planning ? (
-          <h2 ref={title} id="welcome-title" tabIndex={-1} className="font-display text-xl sm:text-2xl">Pick your course</h2>
+          <h2 ref={title} id="welcome-title" tabIndex={-1} className="scroll-mt-20 font-display text-xl sm:text-2xl">Pick your course</h2>
         ) : (
           <h1 ref={title} id="welcome-title" tabIndex={-1} className="scroll-mt-24 font-display text-2xl leading-tight text-chalk sm:text-3xl">
             {section ? `Your ${shortName(section)} plan` : 'Pick your course'}
@@ -186,7 +203,7 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
               const palette = sectionPalette(s.id)
               return (
                 <li key={s.id}>
-                  <button type="button" className="btn-quiet course-choice h-full w-full" id={`plan-${s.id}`}
+                  <button type="button" className="btn-quiet course-choice h-full w-full scroll-mb-24 scroll-mt-20" id={`plan-${s.id}`}
                     onClick={(event) => { previousChoice.current = event.currentTarget.id; setSection(s) }}>
                     <span className="grid size-9 shrink-0 place-items-center rounded-xl sm:size-11" style={{ background: palette.soft }}>
                       <RegionMotif regionId={s.regionIds[0]!} color={palette.deep} size={24} />

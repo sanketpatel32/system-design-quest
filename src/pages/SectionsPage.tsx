@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { chapterForTopic, chaptersFor } from '../content/chapters'
-import { SECTIONS, questName, shortName, sectionPalette, sectionPath, sectionTopics, visitedSection } from '../content/sections'
+import { SECTIONS, shortName, sectionPalette, sectionPath, sectionTopics, visitedSection } from '../content/sections'
 import { useGameStore } from '../stores/gameStore'
 import { continueTarget } from '../lib/fun/today'
 import { courseBookmark, usePractice } from '../lib/fun/practice'
@@ -76,7 +76,7 @@ function SectionLibrary() {
                       <RegionMotif regionId={s.regionIds[0]!} color={p.deep} size={24} />
                     </span>
                     <h2 className="flex-1 font-display text-lg leading-tight sm:text-xl" style={{ color: p.deep }}>
-                      <span className="sm:hidden">{shortName(s)}</span><span className="hidden sm:inline">{questName(s.id)}</span>
+                      {shortName(s)}
                     </h2>
                     {s.id === last ? <span className="shrink-0 rounded-full px-2 py-0.5 text-[0.7rem] font-extrabold" style={{ background: p.soft, color: p.deep }}>Last visited</span> : null}
                   </div>

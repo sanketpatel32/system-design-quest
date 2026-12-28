@@ -1,14 +1,15 @@
-import { Activity, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Activity, lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import type { LessonCard, Topic } from '../content/types'
 import { experimentsFor } from '../content/summary'
-import { InteractiveBlock } from './InteractiveBlock'
 import { ProblemLab } from './ProblemLab'
 import { CardDemo } from './CardDemo'
-import { ReferencePath } from './ReferencePath'
 import { paragraphs } from '../lib/fun/fun'
 import { PASS_PERCENT } from '../lib/scoring/quiz'
 import { useGameStore } from '../stores/gameStore'
+
+const InteractiveBlock = lazy(() => import('./InteractiveBlock').then(m => ({ default: m.InteractiveBlock })))
+const ReferencePath = lazy(() => import('./ReferencePath').then(m => ({ default: m.ReferencePath })))
 
 /** A case is a free experiment. Only the original zero-based card indices go into saved progress. */
 const CASE = -1
@@ -198,7 +199,9 @@ export function LessonDeck({ topic, initialIndex, answered }: {
                     {item ? <Explanation card={item} topic={topic} index={i} revision={resets[i]} /> : interactive && (
                       <>
                         <h2 className="text-xl sm:text-2xl leading-tight mb-3">{name}</h2>
-                        <InteractiveBlock key={resets[i]} item={interactive} />
+                        <Suspense fallback={<p role="status">Opening practice…</p>}>
+                          <InteractiveBlock key={resets[i]} item={interactive} />
+                        </Suspense>
                       </>
                     )}
                   </Activity>
@@ -207,7 +210,7 @@ export function LessonDeck({ topic, initialIndex, answered }: {
             })}
             {index === last && !answered && (
               <p className="mt-5 text-sm text-dim">{boss ? 'Build a design and defend it in six stages.' :
-                `Answer ${Math.ceil(questions.length * PASS_PERCENT / 100)} of ${questions.length} questions correctly to pass. You can retry.`}</p>
+                `Next up is the quiz. Get ${Math.ceil(questions.length * PASS_PERCENT / 100)} of ${questions.length} right to pass. You can retry.`}</p>
             )}
           </div>
           <div className="lesson-actions rounded-b-[18px] border-t border-rail bg-card px-4 pt-3 pb-4 sm:px-7 sm:pt-4 sm:pb-5" data-final={index === last}>
@@ -298,7 +301,11 @@ function Explanation({ card, topic, index, revision }: { card: LessonCard; topic
         {paragraphs(card.body).map((part, i) => <p key={i}>{part}</p>)}
       </div>
       {card.demo && <CardDemo key={revision} card={card} />}
-      {index === 2 && topic.boss && <ReferencePath boss={topic.boss} />}
+      {index === 2 && topic.boss && (
+        <Suspense fallback={<p role="status">Opening diagram…</p>}>
+          <ReferencePath boss={topic.boss} />
+        </Suspense>
+      )}
       {card.rehearsal && <Rehearsal exercise={card.rehearsal} />}
       {card.steps && card.demo !== 'interview' && (
         <ol className="flow mt-5" aria-label="Steps">

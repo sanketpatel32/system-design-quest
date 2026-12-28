@@ -1,5 +1,20 @@
 import { expect, test } from '@playwright/test'
 
+test('first-time phone visitors can jump straight to all eight courses above navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const link = page.getByRole('button', { name: 'Explore 8 free developer courses' })
+  await expect(link).toBeInViewport()
+  await link.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Pick your course' })).toBeFocused()
+  const courses = page.getByRole('list', { name: 'Sections' })
+  await expect(courses.getByRole('button')).toHaveCount(8)
+  await page.evaluate(() => document.fonts.ready)
+  const grid = (await courses.boundingBox())!
+  const nav = (await page.getByRole('navigation', { name: 'Main' }).boundingBox())!
+  expect(grid.y + grid.height).toBeLessThan(nav.y)
+})
+
 test('a desktop visitor can start with a problem and reach its walkthrough', async ({ page }, info) => {
   await page.setViewportSize({ width: 1400, height: 850 })
   await page.goto('/')

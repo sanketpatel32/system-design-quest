@@ -74,7 +74,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     if (to === '/revision' && pathname === to && mode === 'missed') params.set('mode', 'missed')
     return `${to}?${params}`
   }
-  // Tab title names the page and the section: "Quiz: TLS handshake · Networking Quest"
+  // Tab title names the page and the section: "Quiz: TLS handshake · Networking · Learning Quest"
   const title = pageTitle(pathname, currentSection, mode)
   useEffect(() => {
     if (currentSection) rememberSection(currentSection)

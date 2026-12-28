@@ -601,7 +601,7 @@ CREATE TABLE orders (
     example: 'INSERT INTO orders\nVALUES (42, 7, 500);',
     inspect: 'SELECT o.id, c.name AS owner, o.total FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id',
     expected: [[42, 'Maya', 500]],
-    hint: 'The middle value names a customer. ID 8 is valid too, but whose order would that be?',
+    hint: 'Check the saved order number, owner and total. The customer ID must belong to Maya.',
     solved: 'Order 42 points to Maya. A foreign key can verify that the customer exists. You still have to pick the right person.',
   },
   't263-c2': {

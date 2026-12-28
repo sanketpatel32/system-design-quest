@@ -39,9 +39,9 @@ test('no console errors or warnings and no sideways scroll at 360px', async ({ p
 test('every page has its own tab title', async ({ page }) => {
   const cases: [string, RegExp][] = [
     ['/', /^All sections · Learning Quest$/],
-    ['/s/frontend', /^Frontend Quest$/],
-    ['/topic/where-to-cache', /^Where to Cache · System Design Quest$/i],
-    ['/quiz/where-to-cache', /^Quiz: Where to Cache · System Design Quest$/i],
+    ['/s/frontend', /^Frontend · Learning Quest$/],
+    ['/topic/where-to-cache', /^Where to Cache · System Design · Learning Quest$/i],
+    ['/quiz/where-to-cache', /^Quiz: Where to Cache · System Design · Learning Quest$/i],
     ['/settings', /^Settings · /],
     ['/interview', /^Interview practice · /],
     ['/nope-not-here', /^Page not found · /],

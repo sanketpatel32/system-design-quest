@@ -23,6 +23,7 @@ export type SqlResult = {
   rows: (number | string | null)[][]
   more: boolean
   match: boolean
+  changes?: number
   feedback?: string
   plan: string[]
 }
@@ -73,8 +74,15 @@ function attempt(sqlite: Sqlite3Static, { exercise, query }: SqlRequest): SqlRep
   const sql = query.trim().replace(/;$/, '')
   if (sql.length > 2000 || sql.includes(';') || sql.includes('\0')) return { error: 'Run one short statement at a time.' }
   const read = /^(SELECT|WITH|EXPLAIN QUERY PLAN)\b/i.test(sql)
-  if (!read && !(exercise.inspect && /^(INSERT|DELETE|UPDATE)\b/i.test(sql))) {
-    return { error: exercise.inspect ? 'Try SELECT, INSERT, UPDATE or DELETE on the sample rows.' : 'This exercise accepts a single read query. Start with SELECT or WITH.' }
+  const write = /^(INSERT|DELETE|UPDATE)\b/i.test(sql)
+  if (write && !exercise.inspect) return { error: 'This exercise is read-only. Start with SELECT or WITH.' }
+  if (!read && !write) {
+    const first = sql.match(/^[a-z]+/i)?.[0]
+    const allowed = exercise.inspect ? ['SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE'] : ['SELECT', 'WITH']
+    const suggestion = first && first.length >= 3 && allowed.find(keyword => keyword.startsWith(first.toUpperCase()))
+    if (suggestion) return { error: `Check the spelling of “${first}”. Did you mean ${suggestion}?` }
+    const reason = first ? `“${first}” isn’t recognised here. Check the spelling. ` : ''
+    return { error: `${reason}Try starting with ${allowed.join(', ')}.` }
   }
   const db = new sqlite.oo1.DB(':memory:', 'c')
   const api = sqlite.capi
@@ -91,10 +99,18 @@ function attempt(sqlite: Sqlite3Static, { exercise, query }: SqlRequest): SqlRep
       ? execute(db, 'EXPLAIN QUERY PLAN ' + sql).rows.map(row => String(row.at(-1))) : []
     const direct = execute(db, sql)
     const inspect = !read && exercise.inspect
+    const changes = inspect ? db.changes() : undefined
     const result = inspect ? execute(db, inspect) : direct
     const path = !exercise.searchIndex || plan.some(line => line.startsWith('SEARCH ') && line.includes(exercise.searchIndex!))
     const match = path && !result.more && (!exercise.inspect || !read) && JSON.stringify(result.rows) === JSON.stringify(exercise.expected)
-    return { ...result, match, plan }
+    let feedback: string | undefined
+    if (exercise.inspect && read) {
+      feedback = 'This query only reads data. Change the sample rows to complete the task.'
+    } else if (inspect && !match && (changes === 0 || !result.rows.length)) {
+      feedback = changes === 0 ? 'No rows changed. Check the starting rows and which ones your statement affects.'
+        : 'No rows remain in the result. Check which rows the task needs.'
+    }
+    return { ...result, match, plan, changes, feedback }
   } catch (e) {
     const error = e instanceof Error ? e.message.replace(/^SQLITE_\w+: sqlite3 result code \d+: /, '') : 'Check the SQL and try again.'
     return { error: /interrupted/i.test(error) ? 'Query stopped after too many steps. Try a smaller result or check the join.' : error.slice(0, 240) }

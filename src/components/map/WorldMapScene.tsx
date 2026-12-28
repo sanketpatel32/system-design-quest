@@ -15,7 +15,7 @@ import { bosses as arenaTopics, BOSS_N, FUND_N, fundamentalRegions, LESSON_N as 
 import { courseBookmark, usePractice } from '../../lib/fun/practice'
 import { continueTarget } from '../../lib/fun/today'
 
-import { sectionOfTopic, SECTION_BY_ID, sectionPalette, sectionTopics, shortName, type SectionId, questName } from '../../content/sections'
+import { sectionOfTopic, SECTION_BY_ID, sectionPalette, sectionTopics, shortName, type SectionId, courseName } from '../../content/sections'
 import { sectionXp } from '../../lib/progression/sectionXp'
 import { readingMinutes, ROUND_SIZE } from '../../lib/fun/fun'
 
@@ -134,7 +134,7 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
       <section aria-labelledby="map-title" className="min-w-0">
         <div className="mb-4">
           <div className="flex items-center justify-between gap-2">
-            <h1 id="map-title" className="font-display text-2xl leading-tight sm:text-3xl lg:max-xl:text-2xl" style={{ color: sp.deep }}>{questName(section.id)}</h1>
+            <h1 id="map-title" className="font-display text-2xl leading-tight sm:text-3xl lg:max-xl:text-2xl" style={{ color: sp.deep }}>{courseName(section.id)}</h1>
             <Link to={`/play?s=${section.id}`} className="btn-text shrink-0 gap-1.5 text-sm text-teal" data-testid="section-quick-play"
               aria-label={`Quick play · ${ROUND_SIZE} mixed ${shortName(section)} questions`}>
               <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M4 2.5v11L13 8Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
@@ -396,7 +396,7 @@ function Unit({ chapter, regionId, index, statusMap, completed, nextId, kicker, 
       {chapter && !collapsed && (
         <div className="mt-4 text-center">
           <Link to={`/play?s=${sectionOfTopic(topics[0]!.id)}&chapter=${chapter.id}`} className="btn-text text-sm text-teal">
-            Practice chapter {chapter.number} · {topics.length} questions
+            Practise chapter {chapter.number} · {topics.length} questions
           </Link>
         </div>
       )}

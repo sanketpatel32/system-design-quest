@@ -150,7 +150,7 @@ test('missed questions come back on a later day and can be retired from Review',
   await expect(page.getByTestId('today-review')).toContainText('1 missed question')
   await page.goto('/revision?s=system-design&mode=missed')
   await expect(page.getByTestId('mode-missed')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('System Design Quest · Missed questions')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('System Design · Missed questions')
   await page.getByTestId('mode-cards').click()
   await expect(page.getByRole('heading', { level: 1 })).not.toContainText('all sections')
   await page.getByTestId('mode-missed').click()

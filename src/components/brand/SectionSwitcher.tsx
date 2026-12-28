@@ -1,29 +1,13 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
-import { SECTIONS, SECTION_BRAND, questName, sectionPalette, sectionPath, sectionTopics, type SectionId } from '../../content/sections'
+import { SECTIONS, courseName, sectionPalette, sectionPath, sectionTopics, type SectionId } from '../../content/sections'
 import { useCurrentSection } from '../../lib/ui/useCurrentSection'
 import { useGameStore } from '../../stores/gameStore'
 import { RegionMotif } from '../map/RegionMotif'
 import { LogoMark } from './Logo'
 
 const LANDMARK: Partial<Record<SectionId, string>> = { 'system-design': 'r1-foundations' }
-
-/** Two-tone wordmark that follows the section: "frontend" + green "quest". Swaps with a short pop (off under reduced motion). */
-function Wordmark({ word, sidebar }: { word: string | null; sidebar: boolean }) {
-  const mark = (
-    <span
-      key={word ?? 'all'}
-      data-testid="wordmark"
-      className={`wordmark-swap font-display leading-none tracking-[-0.01em] whitespace-nowrap ${sidebar ? 'wordmark-fitted' : 'text-[1.2rem] max-[399px]:text-[0.95rem] sm:text-2xl'}`}
-      style={sidebar ? ({ '--wm-chars': word ? word.length + 5 : 12 } as React.CSSProperties) : undefined}
-    >
-      <span className="text-chalk">{word ?? 'All '}</span><span className="text-wordmark">{word ? 'quest' : 'sections'}</span>
-    </span>
-  )
-  // Sidebar: the word is sized to the space left beside the logo and chevron, so "databasequest" never spills out
-  return sidebar ? <span className="wordmark-box">{mark}</span> : mark
-}
 
 type Pos = { left: number; top: number; width: number; sheet: boolean }
 
@@ -38,6 +22,7 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
   const menuRef = useRef<HTMLDivElement>(null)
   const menuId = useId()
   const current = useCurrentSection()
+  const course = current ? courseName(current) : 'All sections'
   const topicProgress = useGameStore((s) => s.topicProgress)
   const { pathname, search, key } = useLocation()
   const open = openedAt === key
@@ -129,14 +114,19 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`${current ? SECTION_BRAND[current].word + 'quest' : 'All sections'}: switch section`}
+        aria-label={`Learning Quest · ${course}: switch section`}
         data-testid={`section-switcher-${variant}`}
         onClick={() => setOpen(!open)}
         onKeyDown={onBtnKey}
       >
         <span className={sidebar ? 'flex min-w-0 flex-1 items-center gap-2' : 'inline-flex items-center gap-2 max-[399px]:gap-1.5'}>
           <LogoMark size={sidebar ? 38 : 34} className={sidebar ? '' : 'max-[399px]:h-[30px] max-[399px]:w-[30px]'} />
-          <Wordmark word={current ? SECTION_BRAND[current].word : null} sidebar={sidebar} />
+          <span className="min-w-0 text-left leading-tight">
+            <span data-testid="wordmark" className="block whitespace-nowrap font-display text-base max-[399px]:text-sm sm:text-lg">
+              <span className="text-chalk">Learning </span><span className="text-wordmark">Quest</span>
+            </span>
+            <span className="block text-xs font-extrabold text-dim">{course}</span>
+          </span>
         </span>
         <svg aria-hidden width="14" height="14" viewBox="0 0 14 14" className={`switcher-chevron shrink-0 ${open ? 'switcher-chevron-open' : ''}`}>
           <path d="M3 5.2 7 9.2l4-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -186,7 +176,7 @@ export function SectionSwitcher({ variant }: { variant: 'sidebar' | 'header' }) 
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl" style={{ background: on ? 'var(--color-card)' : p.soft }} aria-hidden>
                       <RegionMotif regionId={LANDMARK[s.id] ?? s.regionIds[0]!} color={p.deep} size={22} />
                     </span>
-                    <span className="min-w-0 flex-1 leading-tight" data-testid={`switcher-name-${s.id}`}>{questName(s.id)}</span>
+                    <span className="min-w-0 flex-1 leading-tight" data-testid={`switcher-name-${s.id}`}>{courseName(s.id)}</span>
                     <span className="switcher-pct tabular-nums" style={{ color: p.deep, background: on ? 'var(--color-card)' : p.soft }} aria-label={`${pct}% cleared`}>{pct}%</span>
                   </Link>
                 </li>

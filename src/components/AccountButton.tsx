@@ -1,45 +1,43 @@
-import { ClerkLoading, Show, SignInButton, UserButton, useUser } from '@clerk/react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { authEnabled } from '../lib/auth/clerk'
-import { displayNameFor } from '../lib/auth/displayName'
-import { CloudSync, SyncIndicator } from './CloudSync'
 
-/** Header sign-in / account control. Renders nothing when Clerk isn't configured. */
-export function AccountButton() {
-  if (!authEnabled) return null
-  return (
-    <>
-      <ClerkLoading>
-        <span className="account-skeleton" aria-hidden data-testid="account-loading" />
-      </ClerkLoading>
-      <Show when="signed-out">
-        <SignInButton mode="modal">
-          <button type="button" className="btn-cta btn-signin" data-testid="sign-in">
-            Sign in
-          </button>
-        </SignInButton>
-      </Show>
-      <CloudSync />
-      <Show when="signed-in">
-        <SyncIndicator />
-        <SignedInUser />
-      </Show>
-    </>
-  )
+const AccountControls = lazy(() => import('./AccountControls').catch(() => ({ default: SignInUnavailable })))
+
+export function SignInUnavailable() {
+  return <button type="button" className="btn-quiet btn-signin" title="Sign-in unavailable. Reload to try again."
+    onClick={() => window.location.reload()}>Reload</button>
 }
 
-function SignedInUser() {
-  const { user } = useUser()
-  const name = displayNameFor(user)
+// Only a loading hint. Clerk still verifies the session before enabling account access or sync.
+function returning() {
+  try {
+    return /(?:^|;\s*)__(?:session|client_uat)(?:_[^=;]+)?=(?!0(?:;|$))[^;]+/.test(document.cookie) ||
+      /[?&#]__clerk/.test(location.href)
+  } catch {
+    // Cookie access may be blocked in embedded browsers.
+    return false
+  }
+}
+
+export function AccountButton() {
+  return authEnabled ? <OptionalAccount /> : null
+}
+
+function OptionalAccount() {
+  const [mode, setMode] = useState(() => returning() ? 'resume' : 'guest')
+  useEffect(() => {
+    if (mode !== 'guest') return
+    const resume = () => { if (returning()) setMode('resume') }
+    window.addEventListener('focus', resume)
+    return () => window.removeEventListener('focus', resume)
+  }, [mode])
+
+  if (mode === 'guest') return (
+    <button type="button" className="btn-cta btn-signin" data-testid="sign-in" onClick={() => setMode('open')}>Sign in</button>
+  )
   return (
-    <span className="account-chip">
-      {name && (
-        <span data-testid="display-name" className="hidden md:inline max-w-[10rem] truncate pl-2 text-sm font-extrabold text-chalk" title={name}>
-          {name}
-        </span>
-      )}
-      <span className="grid h-10 w-10 place-items-center">
-        <UserButton appearance={{ elements: { avatarBox: { width: 36, height: 36 } } }} />
-      </span>
-    </span>
+    <Suspense fallback={<span className="account-skeleton" role="status" aria-label="Loading sign-in" />}>
+      <AccountControls open={mode === 'open'} />
+    </Suspense>
   )
 }

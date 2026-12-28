@@ -43,7 +43,16 @@ export const ROUND_SIZE = 8
 
 export type PlayItem = { topicId: number; topicSlug: string; topicTitle: string; question: TopicSummary['questions'][number] }
 
-/** A mixed quick-play round: one question per topic, topics spread across the pool, in random order */
+// One introductory question per course. Keep the rest of a mixed round varied.
+const introductions = [1, 801, 224, 241, 261, 281, 301, 321]
+
+export function warmupTopics(topics: TopicSummary[]) {
+  return topics.filter(t => introductions.includes(t.id))
+    .map(t => ({ ...t, questions: t.questions.filter(q => q.type === 'multiple_choice').slice(0, 1) }))
+    .filter(t => t.questions.length)
+}
+
+/** One question per topic. Chapter recaps include every topic in the chapter. */
 export function pickRound(topics: TopicSummary[], count: number, seed: string): PlayItem[] {
   const r = rng(seed)
   const pool = topics.filter((t) => t.kind !== 'boss' && t.questions.length > 0)
@@ -51,6 +60,13 @@ export function pickRound(topics: TopicSummary[], count: number, seed: string): 
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1))
     ;[shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!]
+  }
+  if (pool.length > count) {
+    const first = warmupTopics(shuffled)[0]
+    if (first) {
+      shuffled.splice(shuffled.findIndex(t => t.id === first.id), 1)
+      shuffled.unshift(first)
+    }
   }
   return shuffled.slice(0, count).map((t) => ({
     topicId: t.id,

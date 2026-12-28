@@ -11,10 +11,12 @@ import { Mascot } from './components/art/Mascot'
 const WorldMap = lazy(() => import('./components/WorldMap').then(m => ({ default: m.WorldMap })))
 const BossPage = lazy(() => import('./pages/BossPage').then(m => ({ default: m.BossPage })))
 const InterviewPage = lazy(() => import('./pages/InterviewPage').then(m => ({ default: m.InterviewPage })))
-const TopicPage = lazy(() => import('./pages/TopicPage').then(m => ({ default: m.TopicPage })))
+const loadTopicPage = () => import('./pages/TopicPage')
+const TopicPage = lazy(() => loadTopicPage().then(m => ({ default: m.TopicPage })))
 const FindPage = lazy(() => import('./pages/FindPage').then(m => ({ default: m.FindPage })))
 const SetPage = lazy(() => import('./pages/SetPage').then(m => ({ default: m.SetPage })))
-const QuizPage = lazy(() => import('./pages/QuizPage').then(m => ({ default: m.QuizPage })))
+const loadQuizPage = () => import('./pages/QuizPage')
+const QuizPage = lazy(() => loadQuizPage().then(m => ({ default: m.QuizPage })))
 const PlayPage = lazy(() => import('./pages/PlayPage').then(m => ({ default: m.PlayPage })))
 const RevisionPage = lazy(() => import('./pages/RevisionPage').then(m => ({ default: m.RevisionPage })))
 const CheatSheetPage = lazy(() => import('./pages/CheatSheetPage').then(m => ({ default: m.CheatSheetPage })))
@@ -146,6 +148,12 @@ function AppRoutes() {
   const entry = route?.area && ['topic', 'quiz', 'boss'].includes(route.area)
     ? allTopics.find(t => t.slug === route.slug) : undefined
   const { topic, notice } = useLesson(entry)
+  // Fetch the route code alongside the lesson JSON. PageBoundary handles import failures on render.
+  useEffect(() => {
+    if (!entry) return
+    if (route?.area === 'topic') void loadTopicPage().catch(() => {})
+    if (route?.area === 'quiz') void loadQuizPage().catch(() => {})
+  }, [entry, route?.area])
   const hydrate = useGameStore((s) => s.hydrate)
   const hydrated = useGameStore((s) => s.hydrated)
 

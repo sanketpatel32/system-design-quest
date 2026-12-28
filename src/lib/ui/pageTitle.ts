@@ -1,10 +1,10 @@
 import { allTopics } from '../../content/catalog'
 import { sets } from '../../content/sets'
-import { questName, type SectionId } from '../../content/sections'
+import { courseName, type SectionId } from '../../content/sections'
 
-/** Tab titles: "Where to cache · System Design Quest", "Quiz: TLS handshake · Networking Quest", "Page not found · …" */
+/** Tab titles: "Where to cache · System Design · Learning Quest", "Quiz: TLS handshake · Networking · Learning Quest", "Page not found · …" */
 export function pageTitle(pathname: string, section: SectionId | null | undefined, mode?: string | null): string {
-  const quest = section ? questName(section) : 'Learning Quest'
+  const quest = section ? courseName(section) + ' · Learning Quest' : 'Learning Quest'
   const [, kind, slug] = pathname.split('/')
   let decoded = slug
   try { if (slug) decoded = decodeURIComponent(slug) } catch { /* A partial URL is a missing page. */ }

@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { seed } from './helpers'
 
-const NAMES = ['System Design Quest', 'Frontend Quest', 'Backend Quest', 'Networking Quest', 'Databases Quest', 'OS & Concurrency Quest', 'Security Quest', 'Cloud & DevOps Quest']
-const WORDS: Record<string, string> = { 'system-design': 'design', frontend: 'frontend', backend: 'backend', networking: 'network', databases: 'database', 'os-concurrency': 'os', security: 'security', 'cloud-devops': 'cloud' }
+const NAMES = ['System Design', 'Frontend', 'Backend', 'Networking', 'Databases', 'OS & Concurrency', 'Security', 'Cloud & DevOps']
+const IDS = ['system-design', 'frontend', 'backend', 'networking', 'databases', 'os-concurrency', 'security', 'cloud-devops']
 
 /** No switcher entry is cut off: every name fits its box */
 async function expectNoTruncation(page: import('@playwright/test').Page) {
@@ -78,21 +78,22 @@ test('section switcher is a full-width sheet under the header on phones', async 
   await expect(page).toHaveURL(/\/$/)
 })
 
-test('wordmark and tab title follow the section, and the header fits at 360px', async ({ page }) => {
+test('brand stays constant while the subtitle and tab identify the course, and the header fits at 360px', async ({ page }) => {
   await seed(page)
   for (const [w, h] of [[1280, 900], [360, 780]] as const) {
     await page.setViewportSize({ width: w, height: h })
-    for (const [id, word] of Object.entries(WORDS)) {
+    for (const [i, id] of IDS.entries()) {
       await page.goto(`/s/${id}`)
       const mark = page.locator('[data-testid="wordmark"]:visible').first()
-      await expect(mark).toHaveText(`${word}quest`)
-      await expect(page).toHaveTitle(NAMES[Object.keys(WORDS).indexOf(id)]!)
+      await expect(mark).toHaveText('Learning Quest')
+      await expect(mark.locator('..')).toContainText(NAMES[i]!)
+      await expect(page).toHaveTitle(`${NAMES[i]} · Learning Quest`)
       const overflow = await page.locator('.shell-header > div').evaluate((el) => el.scrollWidth - el.clientWidth)
       expect(overflow).toBeLessThanOrEqual(0)
     }
   }
   await page.goto('/')
-  await expect(page.locator('[data-testid="wordmark"]:visible').first()).toHaveText('All sections')
+  await expect(page.locator('[data-testid="wordmark"]:visible').first()).toHaveText('Learning Quest')
   await page.goto('/revision?s=frontend')
-  await expect(page).toHaveTitle('Review · Frontend Quest')
+  await expect(page).toHaveTitle('Review · Frontend · Learning Quest')
 })
