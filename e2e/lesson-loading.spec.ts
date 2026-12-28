@@ -41,12 +41,13 @@ test('a delayed response from an abandoned lesson cannot overwrite the next scre
   await received.promise
   await expect(page.getByRole('status').filter({ hasText: /Opening Cookies/ })).toBeVisible()
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Learn' }).click()
-  await expect(page.getByTestId('starter')).toBeVisible()
+  const home = page.getByRole('heading', { name: 'Choose a section', level: 1 })
+  await expect(home).toBeInViewport()
   const complete = page.waitForResponse(lesson)
   held.resolve()
   await complete
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByTestId('starter')).toBeVisible()
+  await expect(home).toBeInViewport()
   await expect(page.getByTestId('topic-title')).toHaveCount(0)
 })
 
