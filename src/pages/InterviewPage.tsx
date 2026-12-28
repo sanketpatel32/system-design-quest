@@ -96,7 +96,7 @@ export function InterviewPage() {
           </div>
           <section className="panel p-4 space-y-3 sm:p-6" aria-labelledby="brief">
             <div>
-              <h2 className="text-xl font-display sm:text-2xl" id="brief">{topic.problem.title}</h2>
+              <h2 className="text-xl font-display sm:text-2xl" id="brief">{topic.title}</h2>
               <p className="mt-2 max-w-prose sm:text-lg">{topic.bossDeep?.pitch}</p>
             </div>
             <div className="flex items-center flex-wrap justify-between gap-x-3 gap-y-2">
@@ -416,7 +416,14 @@ function Reference({ topic, stage }: { topic: Scenario; stage: number }) {
         <ol className="list-decimal ps-5 space-y-2">{b.architecture.steps.map(text => <li key={text}>{text}</li>)}</ol>
       </>
     case 4:
-      return b.deepDives.map(d => <div key={d.title}><p className="font-extrabold">{d.title}</p><p>{d.body}</p></div>)
+      return <>
+        <p>{boss.deepDiveAnswers[0]}</p>
+        {boss.deepDivePrompts[1] && <div>
+          <p className="font-extrabold">Follow-up</p>
+          <p>{boss.deepDivePrompts[1]}</p>
+          <p className="mt-2">{boss.deepDiveAnswers[1]}</p>
+        </div>}
+      </>
     default:
       return <>
         <p>{boss.tradeoffAnalysis}</p>
