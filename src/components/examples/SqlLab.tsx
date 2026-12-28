@@ -124,11 +124,14 @@ export function SqlLab({ card }: { card: LessonCard }) {
             <p className="p-3 bg-wrong-wash text-chalk rounded-xl">
               {reply.error.includes('FOREIGN KEY') ? 'That ID has no matching row in the other table.' :
                 reply.error.includes('UNIQUE') ? 'That key is already in use.' :
-                  reply.error.includes('CHECK constraint') ? 'This value breaks a rule on the row.' : 'SQLite couldn’t run that.'}
+                  reply.error.includes('CHECK constraint') ? 'This value breaks a rule on the row.' :
+                    reply.error.includes('starting keyword') ? 'Check the first word.' : 'SQLite couldn’t run that.'}
               <code className="block mt-1">{reply.error}</code>
             </p> :
             <p className={'rounded-xl p-3 ' + (reply.match ? 'bg-right-wash' : 'bg-card')}>
-              <strong className="block">{reply.match ? exercise.searchIndex ? 'Rows and plan match the goal' : 'Rows match the goal' : reply.more ? 'First 12 rows' :
+              <strong className="block">{reply.match ? exercise.searchIndex ? 'Rows and plan match the goal' : 'Rows match the goal' :
+                reply.changes !== undefined ? reply.changes === 1 ? '1 row affected' : reply.changes + ' rows affected' :
+                reply.more ? 'First 12 rows' :
                 reply.rows.length === 1 ? '1 row returned' : reply.rows.length + ' rows returned'}</strong>
               {reply.match ? exercise.solved : reply.feedback ?? exercise.hint}
             </p>)}

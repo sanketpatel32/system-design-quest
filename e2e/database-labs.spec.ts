@@ -15,6 +15,16 @@ test('run real SQL from the order import, find a valid but wrong owner and repai
   await run.click()
   await expect(lab.getByRole('status')).toContainText('FOREIGN KEY')
   expect(modules.length).toBeGreaterThan(0)
+  for (const [query, outcome] of [
+    ['INSER INTO orders VALUES (42, 7, 500);', /INSER.*spelling/],
+    ['DELETE FROM orders;', /0 rows affected.*No rows changed/],
+    ['SELECT * FROM orders;', /0 rows returned.*only reads data/],
+  ] as const) {
+    await sql.fill(query)
+    await run.click()
+    await expect(lab.getByRole('status')).toContainText(outcome)
+    await expect(lab.getByRole('status')).not.toContainText('ID 8')
+  }
   await sql.fill('INSERT INTO orders VALUES (42, 8, 500);')
   await sql.press('Control+Enter')
   await expect(lab.getByRole('cell', { name: 'Asha', exact: true })).toBeVisible()
