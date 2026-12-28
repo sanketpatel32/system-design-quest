@@ -84,6 +84,7 @@ function Display({ problem, change, assign, sent, trial, run }: {
         {view === 'screen' && <span className="window-dots" aria-hidden><i /><i /><i /></span>}
         {view === 'terminal' && <span aria-hidden>$_</span>}
         {experiment?.kind === 'scores' ? 'Replay the last ball' : caption}
+        {view === 'trace' && <span className="trace-state">{change ? 'After' : 'Before'}</span>}
       </figcaption>
       {view === 'receipt' && <Pizza />}
       {experiment?.kind === 'pack' && <StationBoard values={values} config={experiment} />}
@@ -252,8 +253,9 @@ export function ProblemLab({ problem: base, next, heading: Heading = 'h2', initi
     const scene = board.current.getBoundingClientRect()
     const start = scene.top
     const end = answer.bottom
-    // Leave space for the next action as well on single-column layouts.
-    const reserve = answer.top >= scene.bottom ? 150 : 0
+    // Keep the next action visible without scrolling past a prompt that still fits.
+    const nextBottom = result.current.nextElementSibling?.getBoundingClientRect().bottom ?? end
+    const reserve = answer.top >= scene.bottom ? Math.min(150, nextBottom - end) : 0
     // Keep the visible change and its explanation together on short screens.
     if (end - start <= window.innerHeight - 164) {
       if (start < 64 || end + reserve > window.innerHeight - 84) board.current.scrollIntoView({ block: 'start' })
@@ -280,55 +282,59 @@ export function ProblemLab({ problem: base, next, heading: Heading = 'h2', initi
             </div>
           )}
           <p>{problem.prompt}</p>
-          <div className="lab-board" ref={board} data-view={problem.view} data-state={state} data-control={control?.kind}>
-            <Display key={control?.kind === 'links' ? original ? 'before' : action : 'board'}
-              problem={problem} change={original ? undefined : choice} trial={trial} run={run}
-              sent={original ? 0 : assignments.length}
-              assign={index => run({ assignments: [...(original ? [] : assignments), index] })} />
-            {control?.kind === 'dispatch' && (
-              <div className="lab-allocate">
-                <span role="status">{original ? 0 : choice && !manual ? control.jobs : assignments.length} / {control.jobs} sent</span>
-                <button type="button" className="btn-text text-teal" disabled={!assignments.length || original}
-                  onClick={() => run({ assignments: assignments.slice(0, -1) })}>Undo</button>
-                <button type="button" className="btn-text text-teal" disabled={!choice} onClick={() => run({})}>Reset</button>
-              </div>
-            )}
+          <div className="lab-model">
+            <div className="lab-board" ref={board} data-view={problem.view} data-state={state} data-control={control?.kind}>
+              <Display key={control?.kind === 'links' ? original ? 'before' : action : 'board'}
+                problem={problem} change={original ? undefined : choice} trial={trial} run={run}
+                sent={original ? 0 : assignments.length}
+                assign={index => run({ assignments: [...(original ? [] : assignments), index] })} />
+              {control?.kind === 'dispatch' && (
+                <div className="lab-allocate">
+                  <span role="status">{original ? 0 : choice && !manual ? control.jobs : assignments.length} / {control.jobs} sent</span>
+                  <button type="button" className="btn-text text-teal" disabled={!assignments.length || original}
+                    onClick={() => run({ assignments: assignments.slice(0, -1) })}>Undo</button>
+                  <button type="button" className="btn-text text-teal" disabled={!choice} onClick={() => run({})}>Reset</button>
+                </div>
+              )}
+            </div>
+            {choice?.retry && !original && <RetryControl retries={retries} setRetries={n => run({ action, retries: n })} />}
           </div>
-          {choice?.retry && !original && <RetryControl retries={retries} setRetries={n => run({ action, retries: n })} />}
         </div>
         <div className="lab-controls" data-state={state}>
-          <div className="flex flex-wrap items-center justify-between gap-x-2">
-            <p className="font-display text-lg" id={id + '-prompt'}>
-              {control?.kind === 'inspect' ? control.instruction : problem.view === 'chat' ? 'Your reply' :
-                control?.kind === 'share' ? 'Try an export rule' : control?.kind === 'pack' ? 'Try a packing list' :
-                  control?.kind === 'dispatch' ? 'Test a rule' : choice ? 'Try another fix' : 'Try a change'}
-            </p>
-            {choice && (
-              <button type="button" className="btn-text text-teal text-sm" onClick={() => {
-                interacted.current = true
-                showOriginal(v => !v)
-              }} aria-pressed={original}>
-                {original ? 'Show result' : 'Show original'}
-              </button>
-            )}
-          </div>
-          <div className="grid gap-3" role="group" aria-labelledby={id + '-prompt'}>
-            {problem.actions.map((change, index) => {
-              const picked = index === action && !original
-              return (
-                <button type="button" key={change.label} aria-pressed={picked} className="choice-row lab-choice"
-                  data-outcome={picked ? change.solved ? 'solved' : 'miss' : undefined}
-                  onClick={() => run({ action: index, retries: change.retry ? retries : 1, alternate: trial.alternate, shot: trial.shot })}>
-                  <span aria-hidden className="change-mark">
-                    {picked && change.solved ? <IconCheck size={18} color="currentColor" /> :
-                      <svg width="17" height="17" viewBox="0 0 18 18"><path d="M5 3l9 6-9 6Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>}
-                  </span>
-                  <span>{change.label}
-                    {control?.kind === 'inspect' && <span className="block text-sm font-semibold">{control.details[index]}</span>}
-                  </span>
+          <div className="lab-actions">
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
+              <p className="font-display text-lg" id={id + '-prompt'}>
+                {control?.kind === 'inspect' ? control.instruction : problem.view === 'chat' ? 'Your reply' :
+                  control?.kind === 'share' ? 'Try an export rule' : control?.kind === 'pack' ? 'Try a packing list' :
+                    control?.kind === 'dispatch' ? 'Test a rule' : choice ? 'Try another fix' : 'Try a change'}
+              </p>
+              {choice && (
+                <button type="button" className="btn-text text-teal text-sm" onClick={() => {
+                  interacted.current = true
+                  showOriginal(v => !v)
+                }} aria-pressed={original}>
+                  {original ? 'Show result' : 'Show original'}
                 </button>
-              )
-            })}
+              )}
+            </div>
+            <div className="grid gap-3" role="group" aria-labelledby={id + '-prompt'}>
+              {problem.actions.map((change, index) => {
+                const picked = index === action && !original
+                return (
+                  <button type="button" key={change.label} aria-pressed={picked} className="choice-row lab-choice"
+                    data-outcome={picked ? change.solved ? 'solved' : 'miss' : undefined}
+                    onClick={() => run({ action: index, retries: change.retry ? retries : 1, alternate: trial.alternate, shot: trial.shot })}>
+                    <span aria-hidden className="change-mark">
+                      {picked && change.solved ? <IconCheck size={18} color="currentColor" /> :
+                        <svg width="17" height="17" viewBox="0 0 18 18"><path d="M5 3l9 6-9 6Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>}
+                    </span>
+                    <span>{change.label}
+                      {control?.kind === 'inspect' && <span className="block text-sm font-semibold">{control.details[index]}</span>}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
           <div ref={result} tabIndex={-1} className="lab-answer" role="status" aria-atomic="true" data-testid="case-result">
             {choice && (
