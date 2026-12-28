@@ -4,11 +4,10 @@ import { allTopics, regions, topicsById } from '../../content/catalog'
 import { chapterForTopic, chaptersFor } from '../../content/chapters'
 import { learningRegions, unitOf } from '../../content/numbering'
 import { SECTIONS, SECTION_BY_ID, sectionOfTopic, sectionPalette, sectionPath, shortName, visitedSection, type Section } from '../../content/sections'
-import { useGameStore, useStreak } from '../../stores/gameStore'
+import { useGameStore } from '../../stores/gameStore'
 import { readingMinutes, rng } from '../../lib/fun/fun'
 import { courseBookmark, GOALS, dismissWelcome, dueMistakes, setGoal, todayCount, usePractice } from '../../lib/fun/practice'
 import { continueTarget, dueCardCount } from '../../lib/fun/today'
-import { Mascot } from '../art/Mascot'
 import { IconCheck } from '../icons/HudIcons'
 import { RegionMotif } from '../map/RegionMotif'
 import { ProblemLab } from '../ProblemLab'
@@ -16,19 +15,18 @@ import { trialResult, type Trial } from '../../lib/interactive/experiments'
 import { sets } from '../../content/sets'
 
 const starters = [224, 801, 15, 243, 261, 281, 301, 321]
-type Picker = { id: number; filter: string; attempts: Record<number, Trial>; freshMix: boolean }
+type Picker = { id: number; filter: string; attempts: Record<number, Trial> }
 
-function FirstProblem({ returning = false }: { returning?: boolean }) {
+function FirstProblem() {
   const location = useLocation()
   const navigate = useNavigate()
   const saved = location.state?.picker as Picker | undefined
-  const freshMix = saved?.freshMix ?? !returning
   const [sample] = useState(() => {
     const random = rng(new Date().toDateString())
-    const others = allTopics.filter(t => !freshMix || !starters.includes(t.id))
+    const others = allTopics.filter(t => !starters.includes(t.id))
       .map(t => ({ id: t.id, sort: random() })).sort((a, b) => a.sort - b.sort)
       .map(t => t.id)
-    return freshMix ? [...starters, ...others] : others
+    return [...starters, ...others]
   })
   const filter = saved?.filter && sample.some(id => sectionOfTopic(id) === saved.filter) ? saved.filter : ''
   const attempts = saved?.attempts ?? {}
@@ -44,7 +42,7 @@ function FirstProblem({ returning = false }: { returning?: boolean }) {
   // Keep the daily deck in this history entry. Back restores the same problem
   // and choices without writing experiments to progress or adding extra stops.
   const remember = (id: number, course: string, trials = attempts) => {
-    const picker: Picker = { id, filter: course, attempts: trials, freshMix }
+    const picker: Picker = { id, filter: course, attempts: trials }
     navigate(location.pathname + location.search + location.hash, { replace: true, state: { ...location.state, picker } })
   }
   const show = (i: number) => {
@@ -86,7 +84,7 @@ function FirstProblem({ returning = false }: { returning?: boolean }) {
           </button>
         </div>
       </div>
-      <ProblemLab key={topic.id} heading={returning ? 'h2' : 'h1'} problem={topic.problem}
+      <ProblemLab key={topic.id} heading="h1" problem={topic.problem}
         initial={attempts[topic.id]} onTry={trial => remember(topic.id, filter, { ...attempts, [topic.id]: trial })}
         next={<>
           <Link to={`/topic/${topic.slug}?step=explain`} state={{ trial }} className="btn-cta w-full">
@@ -259,70 +257,58 @@ function Welcome({ onBrowse, planning }: { onBrowse: () => void; planning: boole
   )
 }
 
-/** Returning learner: pick up where you left off, and see today's goal, streak and what's due */
-function TodayPanel() {
+function TodayPanel({ onPlan }: { onPlan: () => void }) {
   const state = useGameStore()
   const p = usePractice()
-  const streak = useStreak()
   const section = p.last && topicsById.has(p.last.id) ? SECTION_BY_ID.get(sectionOfTopic(p.last.id)) : null
   const target = section && continueTarget(state, courseBookmark(p, section.id), section.id)
-  const chapter = target && chapterForTopic(target.topic.id)
   const count = todayCount(p)
   const missed = dueMistakes(p).length
   const cards = dueCardCount(state)
   const due = missed + cards
   const cardCount = `${cards} flashcard${cards === 1 ? '' : 's'}`
   const missedCount = `${missed} missed question${missed === 1 ? '' : 's'}`
-  const pal = section && sectionPalette(section.id)
-  const nudge = count >= p.goal ? 'Daily goal reached!'
-    : count === 0 && streak > 0 ? `Keep your ${streak}-day streak going` : 'Daily question goal'
   return (
-    <div className={target ? 'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_22rem]' : ''} data-testid="today">
-      {target && section && pal && (
-        <section className="panel @container flex flex-wrap items-center gap-4 p-4 sm:p-5" aria-labelledby="continue-title" style={{ borderColor: pal.bright, boxShadow: `0 4px 0 ${pal.bright}` }} data-testid="home-continue">
-          <Mascot mood="idle" size={64} className="hidden shrink-0 @[34rem]:block" />
-          <div className="min-w-0 flex-[1_1_15rem]">
-            <Link to={sectionPath(section.id, chapter?.id)} className="btn-text -my-3 gap-1 !px-0 text-sm" style={{ color: pal.deep }}>
-              {shortName(section)}{chapter && target.resumed ? ` · Chapter ${chapter.number}` : ' · Course map'}
-              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </Link>
-            <h2 id="continue-title" className="my-1 font-display text-xl sm:text-2xl leading-tight text-chalk [overflow-wrap:anywhere]">{target.topic.title}</h2>
-            <p className="text-sm font-bold text-dim" data-testid="home-continue-detail">{target.detail}</p>
-          </div>
-          <Link to={target.to} className="btn-cta w-full @[29rem]:w-auto" data-testid="home-continue-link">{target.cta}</Link>
-        </section>
-      )}
-      <section className={`panel grid content-center gap-3 p-3 sm:gap-4 sm:p-5 ${target ? '' : 'md:grid-cols-2'}`} aria-labelledby="today-title" data-testid="today-goal">
-        <h2 id="today-title" className="sr-only">Today</h2>
-        <div className="flex items-center gap-3">
-          {p.goal > 0 && <GoalRing count={count} goal={p.goal} />}
-          <div className="min-w-0 flex-1">
-            <p className="font-display text-xl text-chalk tabular-nums" data-testid="today-count">{p.goal && count <= p.goal ? `${count} of ${p.goal} today` : `${count} answered today`}</p>
-            {p.goal > 0 && <p className="text-sm font-bold text-dim">{nudge}</p>}
-          </div>
+    <aside className="min-w-0 text-sm font-bold text-dim lg:pt-2" aria-label="Practice" data-testid="today">
+      {target && section && (
+        <div className="mb-4" data-testid="home-continue">
+          <p>{shortName(section)}</p>
+          <Link to={target.to} className="block py-1 [overflow-wrap:anywhere]" data-testid="home-continue-link">
+            <span className="block font-display text-base leading-tight text-chalk">{target.topic.title}</span>
+            <span className="mt-1 block font-extrabold text-teal">{target.cta} →</span>
+          </Link>
         </div>
-        <Link to={missed && !cards ? '/revision?s=all&mode=missed' : '/revision?s=all'} className="today-review" data-testid="today-review">
-          <span className="font-extrabold text-chalk">
-            {due ? `${cards && missed ? due : cards ? cardCount : missedCount} to review` : 'Review is clear'}
-          </span>
-          {cards && missed ? (
-            <span className="text-sm font-bold text-dim">{cardCount} · {missedCount}</span>
-          ) : !due && !p.mistakes.length && !p.last ? (
-            <span className="text-sm font-bold text-dim">Finish a lesson to add flashcards.</span>
-          ) : null}
-        </Link>
-      </section>
-    </div>
+      )}
+      <div className="flex items-center gap-2">
+        {p.goal > 0 && <GoalRing count={count} goal={p.goal} size={32} />}
+        <p className="tabular-nums" data-testid="today-count">{p.goal && count <= p.goal ? `${count} of ${p.goal} today` : `${count} answered today`}</p>
+      </div>
+      <Link to={missed && !cards ? '/revision?s=all&mode=missed' : '/revision?s=all'} className="today-review mt-2" data-testid="today-review">
+        <span className="font-extrabold text-chalk">
+          {due ? `${cards && missed ? due : cards ? cardCount : missedCount} to review` : 'Review is clear'}
+        </span>
+        {cards && missed ? <span>{cardCount} · {missedCount}</span> : null}
+      </Link>
+      <nav aria-label="Practice shortcuts" className="mt-3 flex flex-wrap gap-x-4 text-teal lg:flex-col lg:items-start">
+        <button type="button" className="btn-text !px-0" onClick={onPlan}>Plan a lesson</button>
+        <Link className="btn-text !px-0" to="/play" data-testid="quick-play-card">Quick play</Link>
+        <Link className="btn-text !px-0" to="/sets">Sets of 3</Link>
+        <Link className="btn-text !px-0" to="/find?mode=experiments">Browse labs</Link>
+        <Link className="btn-text !px-0" to="/find?mode=sql">Practise SQL</Link>
+      </nav>
+    </aside>
   )
 }
 
 export function HomeToday({ children }: { children: ReactNode }) {
+  const { state } = useLocation()
   const [planning, setPlanning] = useState(false)
   const p = usePractice()
   const xp = useGameStore((s) => s.xp)
   const lessons = useGameStore((s) => s.lessonProgress)
   const fresh = !p.last && !visitedSection() && xp === 0 && Object.keys(lessons).length === 0 && Object.keys(p.days).length === 0
-  if (planning || (!p.welcomeDone && fresh)) {
+  // Back from a starter walkthrough restores that trial, even after the lesson records a visit.
+  if (planning || (!p.welcomeDone && (fresh || state?.picker))) {
     return <Welcome planning={planning} onBrowse={() => {
       dismissWelcome()
       setPlanning(false)
@@ -330,19 +316,9 @@ export function HomeToday({ children }: { children: ReactNode }) {
     }} />
   }
   return (
-    <div className="space-y-4 sm:space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-display text-2xl text-chalk sm:text-4xl">Your practice</h1>
-        <button type="button" className="btn-text text-teal max-sm:text-sm" onClick={() => setPlanning(true)}>Plan a lesson</button>
-      </div>
-      <TodayPanel />
-      <nav aria-label="Short practice" className="flex flex-wrap justify-between items-center gap-x-2 text-sm sm:justify-start sm:gap-x-6">
-        <Link className="btn-text text-teal" to="/sets">Sets of 3</Link>
-        <Link className="btn-text text-teal" to="/find?mode=experiments">Browse labs</Link>
-        <Link className="btn-text text-teal" to="/find?mode=sql">Practise SQL</Link>
-      </nav>
-      <FirstProblem returning />
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_13rem]">
       {children}
+      <TodayPanel onPlan={() => setPlanning(true)} />
     </div>
   )
 }

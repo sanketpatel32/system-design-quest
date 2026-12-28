@@ -6,7 +6,6 @@ import { continueTarget } from '../lib/fun/today'
 import { courseBookmark, usePractice } from '../lib/fun/practice'
 import { sectionXp } from '../lib/progression/sectionXp'
 import { RegionMotif } from '../components/map/RegionMotif'
-import { ROUND_SIZE } from '../lib/fun/fun'
 import { HomeToday } from '../components/home/Today'
 
 function Ring({ done, total, colour, id }: { done: number; total: number; colour: string; id: string }) {
@@ -29,11 +28,11 @@ function Banner({ id, regionIds, soft, deep, bright, done, total }: { id: string
   return (
     <div className="relative hidden sm:flex h-20 items-center gap-3 overflow-hidden rounded-t-[14px] px-5" style={{ background: soft }} aria-hidden>
       {glyphs.map((g, i) => (
-        <span key={g} className="grid place-items-center rounded-2xl bg-white" style={{ width: i ? 40 : 52, height: i ? 40 : 52, boxShadow: `0 3px 0 ${bright}55` }}>
+        <span key={g} className="grid shrink-0 place-items-center rounded-2xl bg-white" style={{ width: i ? 40 : 52, height: i ? 40 : 52, boxShadow: `0 3px 0 ${bright}55` }}>
           <RegionMotif regionId={g} color={deep} size={i ? 24 : 32} />
         </span>
       ))}
-      <svg className="ml-auto" width="112" height="44" viewBox="0 0 112 44">
+      <svg className="ml-auto min-w-0" width="112" height="44" viewBox="0 0 112 44">
         <path d="M8 34 C 28 6, 44 6, 56 22 S 86 40, 104 10" fill="none" stroke={bright} strokeOpacity="0.45" strokeWidth="3" strokeDasharray="2 6" strokeLinecap="round" />
         {[[8, 34], [32, 14], [56, 22], [80, 32], [104, 10]].slice(0, dots).map(([x, y], i) => (
           <circle key={i} cx={x} cy={y} r={i < lit ? 7 : 6} fill={i < lit ? bright : 'var(--color-card)'} stroke={i < lit ? deep : bright} strokeWidth="2.5" />
@@ -54,15 +53,9 @@ function SectionLibrary() {
   const practice = usePractice()
   const last = visitedSection()
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-2 sm:pt-2">
-        <h2 id="sections-title" tabIndex={-1} className="scroll-mt-24 font-display text-xl sm:text-3xl text-chalk">Choose a section</h2>
-        <Link to="/play" className="btn-text gap-1 text-sm text-teal" data-testid="quick-play-card">
-          <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M4 2.5v11L13 8Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
-          Quick play <span className="max-sm:sr-only font-bold text-dim">· {ROUND_SIZE} mixed questions</span>
-        </Link>
-      </div>
-      <ul className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4" aria-label="Sections">
+    <div className="@container">
+      <h1 id="sections-title" tabIndex={-1} className="mb-4 scroll-mt-24 font-display text-2xl text-chalk sm:mb-6 sm:text-4xl">Choose a section</h1>
+      <ul className="grid grid-cols-1 gap-3 sm:gap-4 @min-[30rem]:grid-cols-2 @min-[54rem]:grid-cols-3" aria-label="Sections">
         {SECTIONS.map((s) => {
           const topics = sectionTopics(s.id)
           const chapters = chaptersFor(s.id)
@@ -81,9 +74,9 @@ function SectionLibrary() {
                     <span className="grid size-9 place-items-center rounded-xl sm:hidden" style={{ background: p.soft }}>
                       <RegionMotif regionId={s.regionIds[0]!} color={p.deep} size={24} />
                     </span>
-                    <h3 className="flex-1 font-display text-lg leading-tight sm:text-xl" style={{ color: p.deep }}>
+                    <h2 className="flex-1 font-display text-lg leading-tight sm:text-xl" style={{ color: p.deep }}>
                       <span className="sm:hidden">{shortName(s)}</span><span className="hidden sm:inline">{questName(s.id)}</span>
-                    </h3>
+                    </h2>
                     {s.id === last ? <span className="shrink-0 rounded-full px-2 py-0.5 text-[0.7rem] font-extrabold" style={{ background: p.soft, color: p.deep }}>Last visited</span> : null}
                   </div>
                   <p className="hidden text-sm text-dim sm:block">{s.blurb}</p>
@@ -105,6 +98,6 @@ function SectionLibrary() {
           )
         })}
       </ul>
-    </>
+    </div>
   )
 }
