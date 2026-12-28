@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { allTopics } from '../../content/catalog'
-import { bestRun, byteReaction, pickRound, readingMinutes } from './fun'
+import { bestRun, byteReaction, pickRound, readingMinutes, warmupTopics } from './fun'
 
 describe('fun helpers', () => {
   it('reading time is at least a minute and grows with words', () => {
@@ -18,6 +18,13 @@ describe('fun helpers', () => {
     expect(byteReaction(6)).toBe('6 in a row!')
     expect(byteReaction(0)).toBe('')
     expect(byteReaction(1)).toBe('')
+  })
+  it('opens a mixed round with a short multiple-choice question from the warm-up', () => {
+    const openers = warmupTopics(allTopics).map(t => t.questions[0]!.id)
+    expect(openers).toHaveLength(8)
+    for (let i = 0; i < 30; i++) {
+      expect(openers).toContain(pickRound(allTopics, 8, String(i))[0]!.question.id)
+    }
   })
   it('a round mixes distinct non-boss topics and is stable for a seed', () => {
     const a = pickRound(allTopics, 8, 's1')

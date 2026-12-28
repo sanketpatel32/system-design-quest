@@ -7,18 +7,10 @@ import { RoundQuestion } from '../components/QuestionRenderer'
 import { loadLesson } from '../content/lessons'
 import { Mascot } from '../components/art/Mascot'
 import { ComboChip } from '../components/ui/ComboChip'
-import { ROUND_SIZE, bestRun, byteReaction, pickRound } from '../lib/fun/fun'
+import { ROUND_SIZE, bestRun, byteReaction, pickRound, warmupTopics } from '../lib/fun/fun'
 import { recordAnswer } from '../lib/fun/practice'
-import { suggestedOrder } from '../lib/fun/today'
 import { ShareResult } from '../components/ui/ShareResult'
 import { useGameStore } from '../stores/gameStore'
-import type { TopicSummary } from '../content/types'
-
-/** Warm-up pool: the opening lessons of every section, multiple choice only, so a first try is quick and fair */
-const warmupTopics = (): TopicSummary[] =>
-  SECTIONS.flatMap((x) => suggestedOrder(x.id).slice(0, 2))
-    .map((t) => ({ ...t, questions: t.questions.filter((q) => q.type === 'multiple_choice') }))
-
 
 const newSeed = () => Math.random().toString(36).slice(2)
 
@@ -34,7 +26,7 @@ export function PlayPage() {
   const returnPath = section ? sectionPath(section, chapter?.id) : '/'
   const size = chapter ? chapter.topics.length : warmup ? 3 : Math.min(15, Math.max(3, Number(params.get('n')) || ROUND_SIZE))
   const round = useMemo(
-    () => pickRound(chapter?.topics ?? (warmup ? warmupTopics() : section ? sectionTopics(section) : allTopics), size, `${warmup ? 'warmup' : section ?? 'all'}-${seed}`),
+    () => pickRound(chapter?.topics ?? (warmup ? warmupTopics(allTopics) : section ? sectionTopics(section) : allTopics), size, `${warmup ? 'warmup' : section ?? 'all'}-${seed}`),
     [chapter, section, seed, size, warmup],
   )
   const markActive = useGameStore((st) => st.markActive)

@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { SECTIONS, questName, pageSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
+import { SECTIONS, courseName, pageSection, sectionPalette, sectionTopics, type SectionId } from '../content/sections'
 import { chapterForTopic, chapterPosition, chaptersFor } from '../content/chapters'
 import { Choice, Range } from '../components/examples/LabControls'
 import { fmt } from '../lib/interactive/models'
@@ -82,7 +82,7 @@ function CourseSheet({ id }: { id: SectionId }) {
   return (
     <div className="space-y-4 sm:space-y-5">
       <PageHero meta={design ? 'Size a service or check a design choice.' : 'Look up a rule or try it from memory.'}
-        title={`${questName(id)} cheat sheet`} icon="cheat" tone="purple" />
+        title={`${courseName(id)} cheat sheet`} icon="cheat" tone="purple" />
       <div role="group" aria-label="Use the cheat sheet" className="sheet-views">
         {modes.map(([key, title]) => (
           <button key={key} type="button" aria-pressed={mode === key} onClick={() => apply('mode', key)}>

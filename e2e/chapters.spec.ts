@@ -122,7 +122,7 @@ test('switching courses preserves an independent bookmark and chapter directory'
 
 test('a chapter recap stays in that course and draws one question per lesson', async ({ page }) => {
   await page.goto('/s/networking')
-  await page.getByRole('link', { name: 'Practice chapter 1 · 3 questions' }).click()
+  await page.getByRole('link', { name: 'Practise chapter 1 · 3 questions' }).click()
   await expect(page.getByText(/Chapter 1 recap · Packets and addresses/)).toBeVisible()
   await expect(page.getByRole('progressbar', { name: 'Round progress' })).toHaveAttribute('aria-valuemax', '3')
   await expect(page.getByRole('group', { name: 'Pick what to mix' })).toHaveCount(0)

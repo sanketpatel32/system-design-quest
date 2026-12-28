@@ -1,5 +1,5 @@
 /**
- * designquest mark: Byte's head as a chunky green tile. The antenna is a tiny system diagram
+ * Learning Quest mark: Byte's head as a chunky green tile. The antenna is a tiny system diagram
  * (one node fanning out to two), and the face screen is the "server" the whole course is about.
  */
 export function LogoMark({ size = 40, className = '' }: { size?: number; className?: string }) {

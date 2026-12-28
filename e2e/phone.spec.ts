@@ -61,6 +61,16 @@ test.describe('phone diagrams', () => {
   })
 })
 
+test('portrait lesson diagrams keep their labels at a readable scale', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/topic/the-system-design-interview')
+  const figure = page.getByTestId('sketch-figure')
+  await figure.scrollIntoViewIfNeeded()
+  const img = figure.locator('.sketch-img')
+  await expect.poll(() => img.evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(750)
+  await expect(figure.locator('figcaption p')).toBeVisible()
+})
+
 test('a failed diagram has a description, a retry and a keyboard-accessible reading view', async ({ page }) => {
   await page.route('**/diagrams/243.svg', route => route.abort(), { times: 1 })
   await page.goto('/topic/subnets-and-cidr')

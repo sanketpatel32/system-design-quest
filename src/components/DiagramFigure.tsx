@@ -91,7 +91,7 @@ export function DiagramFigure({ topicId, ascii, label, sketch }: {
               aria-label={`Open the diagram full screen: ${label}`} aria-describedby={id + '-alt'} data-testid="diagram-zoom">
               {arrow ? <Highlight src={src} sketch={sketch} arrow={arrow} /> :
                 <img src={src} alt={sketch.alt} width={sketch.width} height={sketch.height} loading="lazy" decoding="async"
-                  className="sketch-img" style={{ maxWidth: sketch.width }} onError={() => setFailed(true)} />}
+                  className="sketch-img" style={{ maxWidth: sketch.width * 1.25 }} onError={() => setFailed(true)} />}
               <span className="sketch-zoom-hint" aria-hidden>
                 <svg width="16" height="16" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" strokeWidth="3" /><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
                 Zoom
@@ -129,9 +129,9 @@ export function DiagramFigure({ topicId, ascii, label, sketch }: {
         {open && <DiagramViewer src={src} entry={sketch} label={label} id={id} />}
       </dialog>
       <figcaption className="sketch-caption">
+        {!failed && <p id={id + '-alt'} className="basis-full text-base font-semibold text-chalk">{sketch.alt}</p>}
         <details className="sketch-ascii">
           <summary>Read the diagram</summary>
-          {!failed && <p id={id + '-alt'} className="text-base font-semibold text-chalk mb-2">{sketch.alt}</p>}
           <ol className="list-decimal ps-6 text-chalk space-y-1 text-[0.9375rem] mb-2 [overflow-wrap:anywhere]">
             {sketch.arrows.map((a, i) => <li key={i}><Connection sketch={sketch} arrow={a} /></li>)}
           </ol>

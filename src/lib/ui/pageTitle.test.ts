@@ -6,11 +6,11 @@ describe('pageTitle', () => {
   const t = allTopics[0]!
   it('names the quest on home and section maps', () => {
     expect(pageTitle('/', null)).toBe('All sections · Learning Quest')
-    expect(pageTitle('/s/frontend', 'frontend')).toBe('Frontend Quest')
+    expect(pageTitle('/s/frontend', 'frontend')).toBe('Frontend · Learning Quest')
   })
   it('names the page and topic', () => {
-    expect(pageTitle(`/topic/${t.slug}`, 'system-design')).toBe(`${t.title} · System Design Quest`)
-    expect(pageTitle(`/quiz/${t.slug}`, 'system-design')).toBe(`Quiz: ${t.title} · System Design Quest`)
+    expect(pageTitle(`/topic/${t.slug}`, 'system-design')).toBe(`${t.title} · System Design · Learning Quest`)
+    expect(pageTitle(`/quiz/${t.slug}`, 'system-design')).toBe(`Quiz: ${t.title} · System Design · Learning Quest`)
     expect(pageTitle('/settings', null)).toBe('Settings · Learning Quest')
   })
   it('matches the selected activity even when the path stays the same', () => {

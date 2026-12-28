@@ -225,7 +225,7 @@ function Quiz({ topic }: { topic: Topic }) {
               <div className="flex flex-col items-center gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
                 {next && <Link to={resume?.to ?? `/topic/${next.slug}`} className="btn-cta min-w-[220px]">{resume?.resumed ? resume.cta : nextChapter ? `Start chapter ${nextChapter.number}` : claim ? 'Continue' : `Next: ${next.title}`}</Link>}
                 <Link to={milestone ? '/' : sectionPath(section, chapter?.id)} className="btn-quiet min-w-[220px]">{milestone ? 'Finish for today' : 'Back to map'}</Link>
-                <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practice again</button>
+                <button type="button" className="btn-quiet min-w-[220px]" onClick={retry} data-testid="practice-again">Practise again</button>
               </div>
               {milestone && <Link to={`/revision?s=${section}&chapter=${chapter.id}`} className="btn-text text-teal">Review chapter {chapter.number} flashcards</Link>}
             </div>

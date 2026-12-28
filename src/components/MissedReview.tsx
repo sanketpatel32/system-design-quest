@@ -34,7 +34,7 @@ export function MissedReview({ due, mistakes, playPath }: { due: Mistake[]; mist
           {queue.length ? 'Correct answers return less often. Missed questions return tomorrow. ' : 'Questions you miss in quizzes and quick play appear here the next day. '}
           {nextDue ? `Next review · ${new Date(nextDue).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}.` : ''}
         </p>
-        <Link to={playPath} className="btn-quiet mt-4">{playPath.includes('chapter=') ? 'Practice chapter' : 'Quick play'}</Link>
+        <Link to={playPath} className="btn-quiet mt-4">{playPath.includes('chapter=') ? 'Practise chapter' : 'Quick play'}</Link>
       </div>
     )
   }

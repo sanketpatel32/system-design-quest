@@ -14,19 +14,6 @@ export type Section = {
   regionIds: RegionMeta['id'][]
 }
 
-/** Display name ("Frontend Quest") and the first half of the two-tone wordmark ("frontend" + "quest") */
-export const SECTION_BRAND: Record<SectionId, { questName: string; word: string }> = {
-  'system-design': { questName: 'System Design Quest', word: 'design' },
-  frontend: { questName: 'Frontend Quest', word: 'frontend' },
-  backend: { questName: 'Backend Quest', word: 'backend' },
-  networking: { questName: 'Networking Quest', word: 'network' },
-  databases: { questName: 'Databases Quest', word: 'database' },
-  'os-concurrency': { questName: 'OS & Concurrency Quest', word: 'os' },
-  security: { questName: 'Security Quest', word: 'security' },
-  'cloud-devops': { questName: 'Cloud & DevOps Quest', word: 'cloud' },
-}
-export const questName = (id: SectionId) => SECTION_BRAND[id].questName
-
 /** First-class sections. Topic IDs never move between sections, so saved progress (keyed by topic id) is unaffected. */
 export const ALL_SECTIONS: Section[] = [
   { id: 'system-design', name: 'System Design', blurb: 'Stop two gates accepting the same ticket. Sketch the design and defend it in a mock interview.', regionIds: regions.filter((r) => r.track !== 'fundamentals').map((r) => r.id) },
@@ -65,6 +52,7 @@ export function sectionPalette(id: SectionId) {
 
 /** "OS & Concurrency" rather than "Operating Systems & Concurrency" where space is tight */
 export const shortName = (s: Pick<Section, 'name' | 'short'>) => s.short ?? s.name
+export const courseName = (id: SectionId) => shortName(SECTION_BY_ID.get(id)!)
 
 export const sectionPath = (id: SectionId, chapterId?: string) =>
   chapterId ? `/s/${id}?chapter=${encodeURIComponent(chapterId)}` : `/s/${id}`

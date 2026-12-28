@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PageHero } from '../components/ui/PageHero'
 import { Mascot } from '../components/art/Mascot'
 import { Link, useSearchParams } from 'react-router-dom'
-import { SECTION_BY_ID, isSectionId, questName, sectionPath, visitedSection, sectionOfTopic, type SectionId } from '../content/sections'
+import { SECTION_BY_ID, isSectionId, courseName, sectionPath, visitedSection, sectionOfTopic, type SectionId } from '../content/sections'
 import { chaptersFor, chapterForTopic } from '../content/chapters'
 import { regions, topicsById } from '../content/catalog'
 import { studiedTopics } from '../lib/fun/today'
@@ -42,8 +42,8 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
     return n
   }, { replace: true })
   const title = mode === 'missed'
-    ? section === 'all' ? 'Missed questions: all sections' : `${questName(section)} · Missed questions`
-    : section === 'all' ? 'Review: all sections' : `${questName(section)} review`
+    ? section === 'all' ? 'Missed questions: all sections' : `${courseName(section)} · Missed questions`
+    : section === 'all' ? 'Review: all sections' : `${courseName(section)} review`
   const chapters = section === 'all' ? [] : chaptersFor(section)
   const [unit, setUnit] = useState('all')
   const requested = params.get('chapter') ?? ''

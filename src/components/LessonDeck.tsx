@@ -207,7 +207,7 @@ export function LessonDeck({ topic, initialIndex, answered }: {
             })}
             {index === last && !answered && (
               <p className="mt-5 text-sm text-dim">{boss ? 'Build a design and defend it in six stages.' :
-                `Answer ${Math.ceil(questions.length * PASS_PERCENT / 100)} of ${questions.length} questions correctly to pass. You can retry.`}</p>
+                `Next up is the quiz. Get ${Math.ceil(questions.length * PASS_PERCENT / 100)} of ${questions.length} right to pass. You can retry.`}</p>
             )}
           </div>
           <div className="lesson-actions rounded-b-[18px] border-t border-rail bg-card px-4 pt-3 pb-4 sm:px-7 sm:pt-4 sm:pb-5" data-final={index === last}>
