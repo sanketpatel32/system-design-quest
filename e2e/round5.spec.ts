@@ -93,7 +93,7 @@ test('skipping the intro focuses the sections and leaves the review queue clear'
   await expect(page.getByTestId('section-card-system-design')).toBeInViewport()
   const shortcuts = page.getByRole('complementary', { name: 'Practice' })
   await expect(shortcuts.getByRole('link', { name: 'Sets of 3' })).toHaveAttribute('href', '/sets')
-  await expect(shortcuts.getByRole('link', { name: 'Browse labs' })).toHaveAttribute('href', '/find?mode=experiments')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Labs' })).toHaveAttribute('href', '/find?mode=experiments')
   await expect(shortcuts.getByRole('link', { name: 'Practise SQL' })).toHaveAttribute('href', '/find?mode=sql')
   await expect(page.getByTestId('home-continue')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Choose a section' })).toBeFocused()

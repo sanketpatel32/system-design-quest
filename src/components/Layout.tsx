@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { chaptersFor } from '../content/chapters'
-import { rememberSection } from '../content/sections'
+import { isSectionId, rememberSection } from '../content/sections'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useGameStore, useLevel, useStreak } from '../stores/gameStore'
 import { BADGE_LABELS } from '../lib/progression/badges'
@@ -16,6 +16,7 @@ import { todayCount, usePractice } from '../lib/fun/practice'
 
 const nav = [
   { to: '/', label: 'Learn', icon: 'map' },
+  { to: '/find', label: 'Labs', icon: 'labs' },
   { to: '/revision', label: 'Review', icon: 'review' },
   { to: '/cheat-sheet', label: 'Cheat sheet', icon: 'cheat' },
   { to: '/interview', label: 'Interview', icon: 'interview' },
@@ -38,8 +39,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
     prevXp.current = xp
   }, [xp])
   const { pathname, search, key } = useLocation()
-  const activeTab = nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.to
-    ?? (/^\/(s|topic|quiz|boss|play|find|sets)\b/.test(pathname) ? '/' : null)
+  const selection = new URLSearchParams(search)
+  const activeTab = pathname === '/find' && selection.get('mode') !== 'experiments' ? '/'
+    : nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.to
+      ?? (/^\/(s|topic|quiz|boss|play|sets)\b/.test(pathname) ? '/' : null)
   const inQuiz = pathname.startsWith('/quiz/') || pathname === '/play'
   const navigate = useNavigate()
   useEffect(() => {
@@ -57,10 +60,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', find)
   }, [inQuiz, navigate, pathname])
   const currentSection = useCurrentSection()
-  const selection = new URLSearchParams(search)
   const selectedId = selection.get('chapter')
   const chapter = currentSection && chaptersFor(currentSection).find((c) => c.id === selectedId)
   const tabPath = (to: string) => {
+    if (to === '/find') {
+      const course = currentSection ?? (/^\/(find|sets)\b/.test(pathname) ? selection.get('s') : null)
+      return isSectionId(course ?? undefined) ? `/find?s=${course}&mode=experiments` : '/find?mode=experiments'
+    }
     if (to !== '/revision' && to !== '/cheat-sheet') return to
     const params = new URLSearchParams({ s: currentSection ?? 'all' })
     if (chapter) params.set('chapter', chapter.id)
@@ -103,7 +109,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           document.getElementById('content')?.focus({ preventScroll: true })
           window.scrollTo(0, 0)
         }}>Skip to content</a>
-      <aside className="sidebar hidden lg:flex">
+      <aside className="sidebar hidden overflow-y-auto overscroll-contain lg:flex">
         <div className="flex"><SectionSwitcher variant="sidebar" /></div>
         <nav className="mt-4 flex flex-col gap-1.5" aria-label="Main">
           {nav.map((item) => (
@@ -201,7 +207,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         {nav.map((item) => (
           <Link key={item.to} to={tabPath(item.to)} aria-current={item.to === activeTab ? 'page' : undefined} className={`tab ${activeTab === item.to ? 'tab-active' : ''}`}>
             <span className="tab-icon"><NavIcon name={item.icon} size={24} /></span>
-            <span className="short:sr-only">{item.label === 'Cheat sheet' ? 'Sheet' : item.label}</span>
+            <span className="px-1 short:sr-only">{item.label === 'Cheat sheet' ? 'Sheet' : item.label}</span>
           </Link>
         ))}
       </nav>

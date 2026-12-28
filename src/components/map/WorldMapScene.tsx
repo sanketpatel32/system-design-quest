@@ -190,13 +190,6 @@ export function WorldMapScene({ sectionId = 'system-design' }: { sectionId?: Sec
                 {v === 'path' ? 'Path' : 'List'}
               </button>
             ))}
-            <Link to={'/find?s=' + section.id + '&mode=experiments'} aria-label={'Browse ' + shortName(section) + ' labs'}
-              className="btn-text text-sm !px-2 sm:!px-3 gap-1 text-teal">
-              Labs
-              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                <path d="M3 11l8-8m-6 0h6v6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </Link>
           </div>
           {chapters.length > 0 && (
             <select aria-label="Go to chapter" className="field min-w-[7.2rem] flex-1 !border-rail !bg-card max-sm:!ps-2 lg:hidden" value=""

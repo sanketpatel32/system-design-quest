@@ -103,13 +103,21 @@ export function IconCastle({ size = 40 }: { size?: number }) {
 }
 
 /* Navigation icons */
-export function NavIcon({ name, size = 24 }: { name: 'map' | 'review' | 'cheat' | 'interview' | 'settings'; size?: number }) {
+export function NavIcon({ name, size = 24 }: { name: 'map' | 'labs' | 'review' | 'cheat' | 'interview' | 'settings'; size?: number }) {
   const p: Record<string, React.ReactNode> = {
     map: (
       <>
         <path d="M3 6.5 8.5 4l7 2.5L21 4v13.5L15.5 20l-7-2.5L3 20z" fill="#58CC02" />
         <path d="M8.5 4v13.5M15.5 6.5V20" stroke="#3C8A02" strokeWidth="1.8" />
         <circle cx="12" cy="10.5" r="2.4" fill="#FFC800" stroke="#fff" strokeWidth="1.4" />
+      </>
+    ),
+    labs: (
+      <>
+        <path d="M9 3h6v6l6 9a2.5 2.5 0 0 1-2 4H5a2.5 2.5 0 0 1-2-4l6-9Z" fill="#27B8A7" />
+        <path d="M8 3h8" stroke="#168678" strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M7 16l3-5V5h4v6l2 3c-4-2-5 3-9 2Z" fill="#D3FFF6" />
+        <circle cx="14" cy="18" r="1.4" fill="#fff" />
       </>
     ),
     review: (

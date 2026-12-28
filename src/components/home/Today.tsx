@@ -293,7 +293,6 @@ function TodayPanel({ onPlan }: { onPlan: () => void }) {
         <button type="button" className="btn-text !px-0" onClick={onPlan}>Plan a lesson</button>
         <Link className="btn-text !px-0" to="/play" data-testid="quick-play-card">Quick play</Link>
         <Link className="btn-text !px-0" to="/sets">Sets of 3</Link>
-        <Link className="btn-text !px-0" to="/find?mode=experiments">Browse labs</Link>
         <Link className="btn-text !px-0" to="/find?mode=sql">Practise SQL</Link>
       </nav>
     </aside>

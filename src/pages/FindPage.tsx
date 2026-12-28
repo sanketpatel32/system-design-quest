@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { startTransition, useLayoutEffect, useOptimistic, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Mascot } from '../components/art/Mascot'
 import { RegionMotif } from '../components/map/RegionMotif'
@@ -18,10 +18,9 @@ const choices = [
 ] as const
 
 export function FindPage() {
-  const [initial, setParams] = useSearchParams()
-  // Keep the controls synchronous. The router can still be rendering the
-  // previous keystroke when the learner picks a course or clicks a result.
-  const [params, setFilters] = useState(initial)
+  const [urlParams, setParams] = useSearchParams()
+  // Show keystrokes immediately while following the URL on Labs and Back.
+  const [params, setFilters] = useOptimistic(urlParams)
   const search = params.toString()
   const progress = useGameStore(s => s.topicProgress)
   const field = useRef<HTMLInputElement>(null)
@@ -37,8 +36,10 @@ export function FindPage() {
   const more = filtered.length - shown.length
 
   function apply(next: URLSearchParams) {
-    setFilters(next)
-    setParams(next, { replace: true })
+    startTransition(() => {
+      setFilters(next)
+      setParams(next, { replace: true })
+    })
   }
   function filter(key: string, value: string) {
     const next = new URLSearchParams(params)
