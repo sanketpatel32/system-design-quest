@@ -109,6 +109,25 @@ test('boss canvas submit shows score breakdown', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /^Score /i })).toBeVisible({ timeout: 15000 })
 })
 
+test('phone review keeps the answer and ratings clear of the bottom navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.goto('/topic/where-to-cache?step=6')
+  await expect(page.getByTestId('lesson-recap')).toBeVisible()
+  await page.goto('/revision?s=all')
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const reveal = page.getByRole('button', { name: 'Show answer' })
+  await expect(reveal).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const before = (await reveal.boundingBox())!
+  expect(before.y + before.height).toBeLessThan((await nav.boundingBox())!.y)
+  await reveal.click()
+  const ratings = page.getByRole('group', { name: 'How well did you remember it?' })
+  await expect(ratings.getByRole('button')).toHaveCount(4)
+  const after = (await ratings.boundingBox())!
+  expect(after.y + after.height).toBeLessThan((await nav.boundingBox())!.y)
+  await expect(page.locator('[data-card-focus]')).toBeInViewport({ ratio: 1 })
+})
+
 test('revision rating schedules the next due date and survives a reload', async ({ page }) => {
   await seed(page, { extra: { lessonProgress: { 1: { card: 2, viewed: true } } } })
   await page.goto('/revision')

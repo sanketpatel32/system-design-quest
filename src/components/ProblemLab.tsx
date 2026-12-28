@@ -84,7 +84,7 @@ function Display({ problem, change, assign, sent, trial, run }: {
         {view === 'screen' && <span className="window-dots" aria-hidden><i /><i /><i /></span>}
         {view === 'terminal' && <span aria-hidden>$_</span>}
         {experiment?.kind === 'scores' ? 'Replay the last ball' : caption}
-        {view === 'trace' && <span className="trace-state">{change ? 'After' : 'Before'}</span>}
+        <span className="scene-state">{change ? 'Result' : 'Original'}</span>
       </figcaption>
       {view === 'receipt' && <Pizza />}
       {experiment?.kind === 'pack' && <StationBoard values={values} config={experiment} />}
@@ -306,8 +306,9 @@ export function ProblemLab({ problem: base, next, heading: Heading = 'h2', initi
               <p className="font-display text-lg" id={id + '-prompt'}>
                 {control?.kind === 'inspect' ? control.instruction : problem.view === 'chat' ? 'Your reply' :
                   control?.kind === 'share' ? 'Try an export rule' : control?.kind === 'pack' ? 'Try a packing list' :
-                    control?.kind === 'dispatch' ? 'Test a rule' : choice ? 'Try another fix' : 'Try a change'}
+                    control?.kind === 'dispatch' ? 'Test a rule' : state === 'solved' ? 'Compare fixes' : choice ? 'Try another fix' : 'Choose a fix'}
               </p>
+              {!choice && Heading === 'h1' && <span className="text-sm font-bold text-dim">Unlimited tries</span>}
               {choice && (
                 <button type="button" className="btn-text text-teal text-sm" onClick={() => {
                   interacted.current = true
@@ -325,8 +326,11 @@ export function ProblemLab({ problem: base, next, heading: Heading = 'h2', initi
                     data-outcome={picked ? change.solved ? 'solved' : 'miss' : undefined}
                     onClick={() => run({ action: index, retries: change.retry ? retries : 1, alternate: trial.alternate, shot: trial.shot })}>
                     <span aria-hidden className="change-mark">
-                      {picked && change.solved ? <IconCheck size={18} color="currentColor" /> :
-                        <svg width="17" height="17" viewBox="0 0 18 18"><path d="M5 3l9 6-9 6Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>}
+                      {!picked ? (
+                        <svg width="17" height="17" viewBox="0 0 18 18"><path d="M5 3l9 6-9 6Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
+                      ) : change.solved ? <IconCheck size={18} color="currentColor" /> : (
+                        <svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 4l8 8m0-8-8 8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" /></svg>
+                      )}
                     </span>
                     <span>{change.label}
                       {control?.kind === 'inspect' && <span className="block text-sm font-semibold">{control.details[index]}</span>}
@@ -341,7 +345,8 @@ export function ProblemLab({ problem: base, next, heading: Heading = 'h2', initi
               <div className={state}>
                 <Mascot mood={state === 'solved' ? 'happy' : 'think'} size={48} />
                 <p><strong>{original ? 'Original state' : choice.solved ? 'That works' :
-                  manual && control?.kind === 'dispatch' && !inProgress ? 'Some jobs have to wait' : choice.label}</strong>
+                  manual && control?.kind === 'dispatch' && !inProgress ? 'Some jobs have to wait' :
+                  manual ? choice.label : 'Not fixed yet'}</strong>
                   {original ? problem.prompt : choice.feedback}
                 </p>
               </div>

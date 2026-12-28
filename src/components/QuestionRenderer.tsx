@@ -31,7 +31,7 @@ const TYPE_LABEL: Record<Question['type'], string> = {
   spot_bottleneck: 'Spot the bottleneck',
   drag_order: 'Put in order',
   estimation: 'Estimate',
-  tradeoff: 'Make the call',
+  tradeoff: 'Choose an approach and explain why',
 }
 
 /** Deterministic scramble: authored items are stored in the correct order, so showing them as-is leaks the answer. */
@@ -402,7 +402,7 @@ export function QuestionRenderer({ question, onSubmit, locked, initialAnswer, ho
               </span>
             </span>
             <span className="mt-1.5 block text-xs text-dim" data-testid="estimation-tolerance">
-              {question.tolerance === 0 ? 'Needs the exact number.' : `${describeTolerance(question.tolerance)} of the target counts as correct.`}
+              {question.tolerance === 0 ? 'Enter the exact number.' : `${describeTolerance(question.tolerance)} of the target is correct.`}
             </span>
           </label>
           {!submitted && <Calculator nonNegative onApply={value => {

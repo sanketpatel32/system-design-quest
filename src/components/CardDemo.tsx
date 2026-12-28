@@ -309,7 +309,7 @@ class DemoBoundary extends Component<{ children: ReactNode }> {
     if (!this.state.failed) return this.props.children
     return (
       <div className="card-demo" role="alert">
-        <p className="font-bold">This experiment couldn’t open.</p>
+        <p className="font-bold">This lab couldn’t open.</p>
         <p className="text-sm">You can keep reading, or refresh the page to try again.</p>
         <button type="button" className="btn-quiet btn-sm mt-2" onClick={() => window.location.reload()}>Refresh page</button>
       </div>
@@ -322,7 +322,7 @@ export function CardDemo({ card }: Props) {
   const Activity = demos[card.demo]
   return (
     <DemoBoundary key={card.demo}>
-      <Suspense fallback={<div className="card-demo min-h-44 font-bold" role="status">Opening experiment…</div>}>
+      <Suspense fallback={<div className="card-demo min-h-44 font-bold" role="status">Opening lab…</div>}>
         <Activity card={card} />
       </Suspense>
     </DemoBoundary>

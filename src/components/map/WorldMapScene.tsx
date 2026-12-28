@@ -602,7 +602,7 @@ function Onboarding({ chapters }: { chapters: boolean }) {
         <summary className="min-h-11 cursor-pointer py-3 text-sm font-extrabold text-teal">How lessons and quizzes work</summary>
         <ul className="mb-3 grid gap-3 text-[0.9375rem] sm:grid-cols-2">
           {[
-            ['Lessons', 'Try a fix, compare outcomes or go straight to the quiz. Experiments cost no hearts.', 'var(--color-hero)'],
+            ['Lessons', 'Choose a fix and see what changes. You can retry fixes and labs without losing hearts.', 'var(--color-hero)'],
             ['Hearts', 'Each quiz starts with 3 hearts. You lose one per miss and can keep playing at zero.', 'var(--color-heart)'],
             ['Review', 'Finish a lesson or answer a quiz question to add flashcards. Missed questions return the next day.', 'var(--color-gem)'],
             chapters ? ['Chapters', 'Pass each quiz in a chapter to complete it. Stop there or keep going. Your progress is saved.', 'var(--color-gold)'] : ['Bosses', `Try any of ${arenaTopics.length} design problems in System Design. Each stage gets its own score.`, 'var(--color-gold)'],

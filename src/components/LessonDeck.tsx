@@ -103,10 +103,10 @@ export function LessonDeck({ topic, initialIndex, answered }: {
   const suggested = labs.find(lab => lab.sql) ?? labs[0]
   const demoIndex = suggested ? suggested.step - 1 : -1
   const activity = (i: number) => cards[i]?.demo === 'sql' ? 'SQL exercise' :
-    cards[i]?.demo ? 'Experiment' : cards[i]?.rehearsal ? 'Rehearsal' :
+    cards[i]?.demo ? 'Lab' : cards[i]?.rehearsal ? 'Rehearsal' :
     cards[i] && boss && i === 2 ? 'Sketch' : i === cards.length ? 'Practice' : null
   const first = () => setIndex(0)
-  const resetLabel = card?.demo ? 'experiment' : atPractice && interactive?.kind === 'slider' ? 'practice' : null
+  const resetLabel = card?.demo ? 'lab' : atPractice && interactive?.kind === 'slider' ? 'practice' : null
   return (
     <div ref={deck} className="lesson-workspace scroll-mt-[4.5rem] short:scroll-mt-2">
       <div className="lesson-track" role="group" aria-label="Lesson steps">
@@ -129,7 +129,7 @@ export function LessonDeck({ topic, initialIndex, answered }: {
               <span className="step-count" aria-hidden>{lab.step}</span>
               <span>
                 <span className="block text-xs font-extrabold text-teal-shadow">
-                  {lab.sql ? 'Run SQL' : lab.kind === 'trace' ? 'Trace a request' : lab.kind === 'rehearsal' ? 'Rehearse an answer' : 'Experiment'}
+                  {lab.sql ? 'Run SQL' : lab.kind === 'trace' ? 'Trace a request' : lab.kind === 'rehearsal' ? 'Rehearse an answer' : 'Lab'}
                 </span>
                 {lab.title}
               </span>
@@ -167,7 +167,7 @@ export function LessonDeck({ topic, initialIndex, answered }: {
                   aria-describedby={`step-${demoIndex}`} onClick={() => setIndex(demoIndex)}>
                   <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M4 2.5v11L13 8Z" fill="currentColor" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" /></svg>
                   {suggested?.sql ? 'Try it in SQL' : suggested?.kind === 'trace' ? 'Trace a request' :
-                    suggested?.kind === 'rehearsal' ? 'Rehearse an answer' : 'Jump to the experiment'}
+                    suggested?.kind === 'rehearsal' ? 'Rehearse an answer' : 'Open lab'}
                 </button>
               )}
             </>
@@ -177,7 +177,7 @@ export function LessonDeck({ topic, initialIndex, answered }: {
         <article className="lesson-deck panel flex min-w-0 flex-col" hidden={atCase}>
           <div className="flex-1 px-4 pt-4 pb-5 sm:px-7 sm:pt-6 sm:pb-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm font-extrabold text-dim">
-              <span className="tabular-nums">Card {index + 1} of {total}</span>
+              <span className="tabular-nums">Card {index + 1} of {total}{resetLabel && ` · ${activity(index)}`}</span>
               {resetLabel ? (
                 <button type="button" className="btn-text text-teal text-sm -my-3 gap-1.5"
                   onClick={() => reset({ ...resets, [index]: (resets[index] ?? 0) + 1 })}>

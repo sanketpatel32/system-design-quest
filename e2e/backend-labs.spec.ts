@@ -132,7 +132,7 @@ test('the request timeline can meet the deadline, then miss it if grouped reads 
   const lab = page.getByTestId('problem-lab')
   await lab.getByRole('button', { name: /six lines/ }).click()
   await expect(lab.getByTestId('case-result')).toContainText('130 ms')
-  await lab.getByRole('button', { name: /Jump to the experiment/ }).click()
+  await lab.getByRole('button', { name: /Open lab/ }).click()
   const demo = page.getByTestId('timing-demo')
   const status = demo.getByRole('status')
   await expect(status).toContainText('480 ms')

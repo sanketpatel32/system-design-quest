@@ -19,7 +19,7 @@ test('a private note stays on the birthday card and out of both courier exports'
   await check('Card').press('Space')
   await expect(result).toContainText('That works')
   await page.screenshot({ path: info.outputPath('note.png') })
-  await lab.getByRole('link', { name: 'Jump to the experiment' }).click()
+  await lab.getByRole('link', { name: 'Open lab' }).click()
   const demo = page.getByTestId('gift-flow')
   await demo.getByLabel(/Weekly export/).uncheck()
   await expect(demo.getByRole('status')).toContainText('Both courier copies are clear')

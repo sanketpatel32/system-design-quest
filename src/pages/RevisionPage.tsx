@@ -88,6 +88,7 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
 
   const current = queue[0]
   const card = useRef<HTMLDivElement>(null)
+  const ratings = useRef<HTMLDivElement>(null)
   const moveFocus = useRef(false)
   useLayoutEffect(() => {
     if (!moveFocus.current || !card.current) return
@@ -95,7 +96,8 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
     // Reveal the answer from the top, even when it is longer than the screen.
     const target = card.current.querySelector<HTMLElement>('[data-card-focus]')
     target?.focus({ preventScroll: true })
-    card.current.scrollIntoView({ block: 'nearest' })
+    const end = ratings.current ?? card.current
+    end.scrollIntoView({ block: 'nearest' })
     if (target && target.getBoundingClientRect().top < 64) target.scrollIntoView({ block: 'start' })
   }, [flipped, reviewed])
 
@@ -131,22 +133,22 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
   return (
     <div className="space-y-4 sm:space-y-6 max-w-3xl mx-auto">
       <PageHero
-        meta={mode === 'missed' ? 'Answer correctly on three review days to retire a question.' : 'Try to answer from memory before you turn a card over.'}
+        meta={mode === 'missed' ? 'Get a question right on three review days to finish it.' : 'Recall the answer, then check it.'}
         title={title}
         icon="review" tone="sky"
         aside={<div className="hidden sm:block rounded-2xl bg-white px-4 py-2 text-center"><p className="font-display text-3xl text-teal tabular-nums">{mode === 'missed' ? missedDue.length : queue.length}</p><p className="text-xs font-extrabold text-dim">due now</p></div>}>
         {mode === 'missed'
           ? 'A miss brings the question back tomorrow.'
-          : 'Choose how easy it was to remember. That sets the next review date.'}
+          : 'Your rating decides when the card comes back.'}
       </PageHero>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="What to review">
-        <button type="button" className={`play-pill ${mode === 'cards' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'cards'} onClick={() => setMode('cards')} data-testid="mode-cards">Flashcards · {queue.length}</button>
-        <button type="button" className={`play-pill ${mode === 'missed' ? 'play-pill-on' : ''}`} aria-pressed={mode === 'missed'} onClick={() => setMode('missed')} data-testid="mode-missed">Missed questions · {missedDue.length}</button>
+      <div className="sheet-views review-views" role="group" aria-label="What to review">
+        <button type="button" aria-pressed={mode === 'cards'} onClick={() => setMode('cards')} data-testid="mode-cards">Flashcards · {queue.length}</button>
+        <button type="button" aria-pressed={mode === 'missed'} onClick={() => setMode('missed')} data-testid="mode-missed">Missed questions · {missedDue.length}</button>
       </div>
       {(unitOptions.length > 1 || reviewed > 0) && <div className="flex flex-wrap items-end justify-between gap-3">
-        {unitOptions.length > 1 && <label className="min-w-0 max-w-full text-sm font-extrabold text-dim">
+        {unitOptions.length > 1 && <label className="flex min-w-0 max-w-full items-center gap-2 text-sm font-extrabold text-dim">
           {chapters.length ? 'Chapter' : 'Unit'}
-          <select className="field mt-1 block w-full" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <select className="field min-w-0" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="all">All {label}s</option>
             {unitOptions.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
@@ -179,16 +181,17 @@ function ReviewSession({ section }: { section: SectionId | 'all' }) {
           <p className="text-sm font-extrabold" style={{ color: accent }}>
             {topicsById.get(current.topicId)?.title}
           </p>
-          <p className="font-display text-2xl sm:text-3xl text-chalk mt-4 leading-snug">{current.flashcard.front}</p>
+          <p className="font-display text-xl sm:text-3xl text-chalk mt-2 sm:mt-4 leading-snug">{current.flashcard.front}</p>
           {flipped ? (
-            <p data-card-focus tabIndex={-1} className="scroll-mt-20 anim-pop mt-4 rounded-2xl bg-[var(--color-sky)] p-4 sm:text-[1.125rem] font-bold text-chalk leading-relaxed">{current.flashcard.back}</p>
+            <p data-card-focus tabIndex={-1} className="scroll-mt-20 anim-pop mt-4 rounded-2xl bg-sky-wash p-4 sm:text-[1.125rem] font-bold text-chalk leading-relaxed"><strong className="block text-sm text-teal-shadow">Answer</strong>{current.flashcard.back}</p>
           ) : (
-            <button type="button" data-card-focus className="btn-sky mt-5 scroll-mt-20 w-full sm:w-auto sm:min-w-[240px]" onClick={() => { moveFocus.current = true; setFlipped(true) }}>
+            <button type="button" data-card-focus className="btn-cta mt-4 scroll-mt-20 w-full sm:w-auto sm:min-w-[240px]" onClick={() => { moveFocus.current = true; setFlipped(true) }}>
               Show answer
             </button>
           )}
           {flipped && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-6" role="group" aria-label="Rate your recall">
+          <div ref={ratings} className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4 scroll-mb-2" role="group" aria-labelledby="recall-rating">
+            <p className="col-span-full font-extrabold" id="recall-rating">How well did you remember it?</p>
             {RATINGS.map(({ r, label, hint }) => (
               <button key={r} type="button" onClick={() => rate(r)} className={`rate-btn rate-${r}`}>
                 <span className="font-display text-lg">{label}</span>

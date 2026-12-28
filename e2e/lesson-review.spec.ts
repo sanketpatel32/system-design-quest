@@ -120,6 +120,6 @@ test('a design challenge can return to its request trace and search results', as
   await page.getByTestId('skip-to-quiz').click()
   await page.getByRole('link', { name: /Problem and brief/ }).click()
   await expect(page.getByRole('region', { name: 'Trace a request' })).toBeVisible()
-  await page.getByRole('link', { name: 'Back to problems' }).first().click()
+  await page.getByRole('link', { name: 'Back to boss fights' }).first().click()
   await expect(row).toBeFocused()
 })

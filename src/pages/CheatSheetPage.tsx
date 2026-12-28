@@ -164,7 +164,7 @@ function Recall({ topics, card, update, back }: {
         <span>{topic.title}</span><span className="whitespace-nowrap tabular-nums">{index + 1} of {cards.length}</span>
       </p>
       <h2 className="text-xl sm:text-2xl my-4 scroll-mt-20 leading-tight" tabIndex={-1} ref={title}>{prompt.front}</h2>
-      <div role="status" aria-atomic>{flipped && <p className="my-4 text-lg rounded-xl bg-right-wash p-4 text-chalk">{prompt.back}</p>}</div>
+      <div role="status" aria-atomic>{flipped && <p className="my-4 text-lg rounded-xl bg-sky-wash p-4 text-chalk"><strong className="block text-sm text-teal-shadow">Answer</strong>{prompt.back}</p>}</div>
       <div className="flex items-center gap-2">
         <button type="button" className="btn-quiet !px-4" aria-label="Previous card" disabled={!index} onClick={() => go(index - 1)}>←</button>
         <button type="button" className={`flex-1 !px-2 ${flipped ? 'btn-quiet' : 'btn-cta'}`} aria-expanded={flipped}
@@ -176,7 +176,7 @@ function Recall({ topics, card, update, back }: {
         <Link to={`/topic/${topic.slug}?step=fix`} state={back} data-sheet-topic={topic.slug} className="btn-text">Try the problem →</Link>
         {index === cards.length - 1 && <button className="btn-text" type="button" onClick={() => go(0)}>Back to the first card</button>}
       </div>
-      <p className="text-sm text-dim">This self-test leaves your review dates unchanged.</p>
+      <p className="text-sm text-dim">Practice only. This won’t change your review dates.</p>
     </section>
   )
 }

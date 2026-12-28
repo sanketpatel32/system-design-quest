@@ -61,7 +61,8 @@ function SectionLibrary() {
           const chapters = chaptersFor(s.id)
           const done = topics.filter((t) => topicProgress[t.id]?.completed).length
           const unfinished = (t: { id: number }) => !topicProgress[t.id]?.completed
-          const next = continueTarget(state, courseBookmark(practice, s.id), s.id)?.topic ?? topics.find(unfinished)
+          const target = continueTarget(state, courseBookmark(practice, s.id), s.id)
+          const next = target?.topic ?? topics.find(unfinished)
           const chapter = next && chapterForTopic(next.id)
           const cleared = chapters.filter((c) => !c.topics.some(unfinished)).length
           const p = sectionPalette(s.id)
@@ -88,7 +89,7 @@ function SectionLibrary() {
                         {done ? `${done} of ${topics.length} topics · ${sectionXp(s.id, topicProgress)} XP` : `${topics.length} topics`}
                       </p>
                       <p className="text-sm font-bold [overflow-wrap:anywhere]" style={{ color: p.deep }}>
-                        {chapter ? `Chapter ${chapter.number} · ${chapter.title}` : next ? `${done ? 'Up next' : 'First lesson'} · ${next.title}` : 'Course complete'}
+                        {chapter ? `Chapter ${chapter.number} · ${chapter.title}` : next ? `${target?.resumed ? 'Continue' : 'Up next'} · ${next.title}` : 'Course complete'}
                       </p>
                     </div>
                   </div>
