@@ -19,6 +19,17 @@ test('home can run the first problem without fetching any full course or canvas'
   expect(urls.filter(url => /topics\.json|BossCanvas|xyflow/.test(url))).toEqual([])
 })
 
+test('a guest can start a lesson before downloading sign-in, practice or the design canvas', async ({ page }) => {
+  const urls: string[] = []
+  page.on('request', request => urls.push(request.url()))
+  await page.goto('/topic/the-system-design-interview?step=fix')
+  await expect(page.getByTestId('problem-lab')).toBeVisible()
+  expect(urls.filter(url => /AccountControls|@clerk|clerk-js|InteractiveBlock|ReferencePath|BossCanvas/.test(url))).toEqual([])
+  await page.getByRole('button', { name: 'Practise', exact: true }).click()
+  await expect(page.getByText(/Next up is the quiz/)).toBeVisible()
+  await expect.poll(() => urls.some(url => url.includes('InteractiveBlock'))).toBe(true)
+})
+
 test('one failed lesson can be retried without losing the deep link or the course map', async ({ page }) => {
   await page.route(lesson, route => route.fulfill({ status: 503 }), { times: 1 })
   await page.goto('/topic/list-virtualization?step=2')
