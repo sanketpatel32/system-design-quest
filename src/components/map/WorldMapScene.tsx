@@ -642,20 +642,21 @@ function Curriculum({ chapters, statusMap, needle, fund, areas }: { statusMap: M
         {needle ? count ? `${count} result${count === 1 ? '' : 's'}` : 'No matching topics' : fund ? 'All topics' : 'All lessons and bosses'}
       </h2>
       {needle && !count && <p className="text-dim [overflow-wrap:anywhere]">No lesson or problem matches “{needle}”. Try a shorter phrase or clear the search.</p>}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {/* A new search reveals every match, even if a previous result was folded. */}
+      <div key={needle} className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
         {matches.map(({ r, all, topics }, i) => {
           if (!topics.length) return null
           const done = all.filter((t) => statusMap.get(t.id) === 'completed').length
           const p = regionPalette(r.id)
           return (
-            <div key={chapters[i]?.id ?? r.id} className="panel min-w-0 overflow-hidden">
-              <div className="flex items-center gap-2 px-4 py-3 text-white" style={{ background: p.deep }}>
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-display text-lg leading-tight">{r.id === 'boss-arena' ? 'Boss fights' : r.name}</h3>
-                  <p className="text-xs font-extrabold text-white">{r.id === 'boss-arena' ? 'Practice track' : fund ? r.subtitle : `Unit ${i + 1}`}</p>
-                </div>
+            <details key={chapters[i]?.id ?? r.id} open={!!needle} className="panel lesson-goals min-w-0 overflow-hidden">
+              <summary className="flex cursor-pointer items-center gap-3 px-4 py-3 text-white focus-visible:outline-white! focus-visible:-outline-offset-4!" style={{ background: p.deep }}>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-display text-lg leading-tight">{r.id === 'boss-arena' ? 'Boss fights' : r.name}</span>
+                  <span className="block text-xs font-extrabold">{r.id === 'boss-arena' ? 'Practice track' : fund ? r.subtitle : `Unit ${i + 1}`}</span>
+                </span>
                 <span className="text-sm font-extrabold tabular-nums">{done}/{all.length}</span>
-              </div>
+              </summary>
               <ol className="p-2">
                 {topics.map((t) => {
                   const st = statusMap.get(t.id) ?? 'available'
@@ -681,7 +682,7 @@ function Curriculum({ chapters, statusMap, needle, fund, areas }: { statusMap: M
                   )
                 })}
               </ol>
-            </div>
+            </details>
           )
         })}
       </div>
