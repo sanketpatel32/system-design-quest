@@ -89,6 +89,8 @@ function ScrollToTop({ waiting }: { waiting: boolean }) {
     if (pathname.startsWith('/s/') && from.startsWith('/topic/')) {
       const row = document.querySelector<HTMLAnchorElement>(`#curriculum a[href="${CSS.escape(from)}"]`)
       if (row) {
+        const group = row.closest('details')
+        if (group) group.open = true
         row.scrollIntoView({ block: 'center' })
         row.focus({ preventScroll: true })
         return
