@@ -124,8 +124,7 @@ export function SqlLab({ card }: { card: LessonCard }) {
             <p className="p-3 bg-wrong-wash text-chalk rounded-xl">
               {reply.error.includes('FOREIGN KEY') ? 'That ID has no matching row in the other table.' :
                 reply.error.includes('UNIQUE') ? 'That key is already in use.' :
-                  reply.error.includes('CHECK constraint') ? 'This value breaks a rule on the row.' :
-                    reply.error.includes('starting keyword') ? 'Check the first word.' : 'SQLite couldn’t run that.'}
+                  reply.error.includes('CHECK constraint') ? 'This value breaks a rule on the row.' : null}
               <code className="block mt-1">{reply.error}</code>
             </p> :
             <p className={'rounded-xl p-3 ' + (reply.match ? 'bg-right-wash' : 'bg-card')}>

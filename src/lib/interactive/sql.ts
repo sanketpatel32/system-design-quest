@@ -74,15 +74,15 @@ function attempt(sqlite: Sqlite3Static, { exercise, query }: SqlRequest): SqlRep
   const sql = query.trim().replace(/;$/, '')
   if (sql.length > 2000 || sql.includes(';') || sql.includes('\0')) return { error: 'Run one short statement at a time.' }
   const read = /^(SELECT|WITH|EXPLAIN QUERY PLAN)\b/i.test(sql)
-  if (!read && !(exercise.inspect && /^(INSERT|DELETE|UPDATE)\b/i.test(sql))) {
+  const write = /^(INSERT|DELETE|UPDATE)\b/i.test(sql)
+  if (write && !exercise.inspect) return { error: 'This exercise is read-only. Start with SELECT or WITH.' }
+  if (!read && !write) {
     const first = sql.match(/^[a-z]+/i)?.[0]
-    if (!exercise.inspect && /^(INSERT|DELETE|UPDATE)\b/i.test(sql)) {
-      return { error: 'This exercise is read-only. Start with SELECT or WITH.' }
-    }
-    const allowed = exercise.inspect ? 'SELECT, WITH, INSERT, UPDATE or DELETE' : 'SELECT or WITH'
-    return { error: first
-      ? `“${first}” isn’t a supported starting keyword here. Check the spelling or start with ${allowed}.`
-      : `Start your statement with ${allowed}.` }
+    const allowed = exercise.inspect ? ['SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE'] : ['SELECT', 'WITH']
+    const suggestion = first && first.length >= 3 && allowed.find(keyword => keyword.startsWith(first.toUpperCase()))
+    if (suggestion) return { error: `Check the spelling of “${first}”. Did you mean ${suggestion}?` }
+    const reason = first ? `“${first}” isn’t recognised here. Check the spelling. ` : ''
+    return { error: `${reason}Try starting with ${allowed.join(', ')}.` }
   }
   const db = new sqlite.oo1.DB(':memory:', 'c')
   const api = sqlite.capi

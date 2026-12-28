@@ -25,7 +25,7 @@ describe('SQLite exercises', () => {
     const execute = (query: string) => runSql(sqlite, { exercise, query })
     expect(execute(exercise.starter)).toMatchObject({ error: expect.stringMatching(/FOREIGN KEY/) })
     expect(execute('INSERT INTO orders VALUES (42, 8, 500)')).toMatchObject({ match: false, rows: [[42, 'Asha', 500]] })
-    expect(execute('INSER INTO orders VALUES (42, 7, 500);')).toMatchObject({ error: expect.stringMatching(/INSER.*spelling/) })
+    expect(execute('INSER INTO orders VALUES (42, 7, 500);')).toMatchObject({ error: expect.stringMatching(/spelling.*INSER.*Did you mean INSERT/) })
     expect(execute('SELECT * FROM orders')).toMatchObject({ match: false, rows: [], feedback: expect.stringContaining('only reads') })
     expect(execute('DELETE FROM orders;')).toMatchObject({ match: false, rows: [], changes: 0, feedback: expect.stringContaining('No rows changed') })
     expect(execute('SELECT 1; SELECT 2;')).toMatchObject({ error: expect.any(String) })

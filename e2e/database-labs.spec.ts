@@ -16,7 +16,7 @@ test('run real SQL from the order import, find a valid but wrong owner and repai
   await expect(lab.getByRole('status')).toContainText('FOREIGN KEY')
   expect(modules.length).toBeGreaterThan(0)
   for (const [query, outcome] of [
-    ['INSER INTO orders VALUES (42, 7, 500);', /INSER.*spelling/],
+    ['INSER INTO orders VALUES (42, 7, 500);', /spelling.*INSER.*Did you mean INSERT/],
     ['DELETE FROM orders;', /0 rows affected.*No rows changed/],
     ['SELECT * FROM orders;', /0 rows returned.*only reads data/],
   ] as const) {
